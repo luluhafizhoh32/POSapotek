@@ -92,10 +92,10 @@ export async function ambilRingkasanLayanan(pengguna: KonteksPengguna) {
     hasil['pengajuan_menunggu'] = Number(pengajuanRes.rows[0]?.cnt ?? 0);
     hasil['near_expired_batch'] = nearExpiredBatch;
     hasil['kedaluwarsa_batch'] = kedaluwarsaBatch;
-    hasil['omzet_hari_ini'] = keUangBulat(penjualanRes.rows[0]?.omzet ?? 0);
     hasil['notifikasi_belum_dibaca'] = notifikasiBelumDibaca;
 
     if (peran === 'pemilik') {
+      hasil['omzet_hari_ini'] = keUangBulat(penjualanRes.rows[0]?.omzet ?? 0);
       hasil['jumlah_transaksi_hari_ini'] = Number(penjualanRes.rows[0]?.jumlah ?? 0);
     }
 

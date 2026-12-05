@@ -196,5 +196,31 @@ describe('Modul AI PharmaPOS (Cek Interaksi & AI Insight)', () => {
       headers: { authorization: `Bearer ${tokenApa}` },
     });
     expect(daftarDitolak.json().data.some((r: { id: number }) => r.id === dTolak.id)).toBe(true);
+
+    // Revisi 2: Peran APA dilarang akses laporan operasional/omzet/AI insight, tapi boleh defekta & golongan khusus
+    for (const url of [
+      '/api/v1/laporan/omzet',
+      '/api/v1/laporan/margin-kategori',
+      '/api/v1/laporan/fast-slow',
+      '/api/v1/ai/insight',
+    ]) {
+      const r = await app.inject({
+        method: 'GET',
+        url,
+        headers: { authorization: `Bearer ${tokenApa}` },
+      });
+      expect(r.statusCode).toBe(403);
+    }
+
+    const tanyaApa = await app.inject({
+      method: 'POST',
+      url: '/api/v1/ai/tanya',
+      headers: { authorization: `Bearer ${tokenApa}` },
+      payload: { pertanyaan: 'Berapa omzet dan laba bulan ini?' },
+    });
+    expect(tanyaApa.statusCode).toBe(200);
+    expect(tanyaApa.json().data.fakta.omzet_bulan_ini).toBeNull();
+    expect(tanyaApa.json().data.fakta.laba_kotor_bulan_ini).toBeNull();
+    expect(tanyaApa.json().data.jawaban).toContain('tidak memiliki akses ke angka keuangan');
   });
 });

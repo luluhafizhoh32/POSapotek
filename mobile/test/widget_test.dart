@@ -258,7 +258,7 @@ void main() {
     for (final entry in {
       'kasir': ['Penjualan', 'Riwayat', 'Antrean', 'Akun'],
       'staf_gudang': ['Penerimaan', 'Opname', 'Pengajuan', 'Lainnya'],
-      'apa': ['Pengesahan', 'Near-expired', 'Laporan', 'Lainnya'],
+      'apa': ['Pengesahan', 'Cek AI', 'Near-expired', 'Lainnya'],
       'pemilik': ['Beranda', 'Laporan', 'Keuangan', 'Lainnya'],
     }.entries) {
       final db = BasisDataLokal.memori();

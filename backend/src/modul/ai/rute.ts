@@ -158,10 +158,10 @@ export async function ruteAi(app: FastifyInstance): Promise<void> {
     },
   );
 
-  // 2. AI Insight Dashboard: Tren 7 Hari, Distribusi Metode Pembayaran, Demand Forecasting & RFM
+  // 2. AI Insight Dashboard: Tren 7 Hari, Distribusi Metode Pembayaran, Demand Forecasting & Analisis ABC
   app.get(
     '/ai/insight',
-    { preHandler: [autentikasi, izinkanPeran(['pemilik', 'apa'])] },
+    { preHandler: [autentikasi, izinkanPeran(['pemilik'])] },
     async (request, reply) => {
       const apotekId = request.pengguna!.apotekId;
       const sekarang = Jam.sekarang();
@@ -379,10 +379,11 @@ export async function ruteAi(app: FastifyInstance): Promise<void> {
         );
         const omzet = Number(penjRes.rows[0]!.omzet);
         const hpp = Number(penjRes.rows[0]!.hpp);
+        const tanpaAksesKeuangan = u.peran === 'staf_gudang' || u.peran === 'apa';
         return {
           periode,
-          omzet_bulan_ini: u.peran === 'staf_gudang' ? null : omzet,
-          laba_kotor_bulan_ini: u.peran === 'staf_gudang' ? null : omzet - hpp,
+          omzet_bulan_ini: tanpaAksesKeuangan ? null : omzet,
+          laba_kotor_bulan_ini: tanpaAksesKeuangan ? null : omzet - hpp,
           transaksi_bulan_ini: Number(penjRes.rows[0]!.trx),
           barang_defekta: Number(defektaRes.rows[0]!.jumlah),
           batch_near_expired_90h: Number(neRes.rows[0]!.jumlah),

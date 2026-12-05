@@ -24,19 +24,19 @@ export async function ruteLaporan(app: FastifyInstance): Promise<void> {
   const gudangApaPemilik = [autentikasi, izinkanPeran(['staf_gudang', 'apa', 'pemilik'])];
   const hanyaPemilik = [autentikasi, izinkanPeran(['pemilik'])];
 
-  app.get('/laporan/omzet', { preHandler: apaAtauPemilik }, async (request, reply) => {
+  app.get('/laporan/omzet', { preHandler: hanyaPemilik }, async (request, reply) => {
     const query = validasiZod(skemaOmzetQuery, request.query);
     const data = await laporanOmzetLayanan(request.pengguna!.apotekId, query);
     return reply.status(200).send({ data });
   });
 
-  app.get('/laporan/margin-kategori', { preHandler: apaAtauPemilik }, async (request, reply) => {
+  app.get('/laporan/margin-kategori', { preHandler: hanyaPemilik }, async (request, reply) => {
     const query = validasiZod(skemaRentangTanggal, request.query);
     const data = await laporanMarginKategoriLayanan(request.pengguna!.apotekId, query);
     return reply.status(200).send({ data });
   });
 
-  app.get('/laporan/fast-slow', { preHandler: apaAtauPemilik }, async (request, reply) => {
+  app.get('/laporan/fast-slow', { preHandler: hanyaPemilik }, async (request, reply) => {
     const query = validasiZod(skemaRentangTanggal, request.query);
     const data = await laporanFastSlowLayanan(request.pengguna!.apotekId, query);
     return reply.status(200).send({ data });

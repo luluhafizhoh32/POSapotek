@@ -309,12 +309,6 @@ class _CangkangUtamaState extends ConsumerState<CangkangUtama>
             badge: 0,
           ),
           (
-            label: 'Laporan',
-            ikon: LucideIcons.barChart3,
-            layar: const LayarLaporanOperasional(),
-            badge: 0,
-          ),
-          (
             label: 'Lainnya',
             ikon: LucideIcons.menu,
             layar: _LayarLainnya(
