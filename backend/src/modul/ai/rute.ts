@@ -241,88 +241,129 @@ export async function ruteAi(app: FastifyInstance): Promise<void> {
           return { kode: m.kode, label: m.label, jumlah, total, persen };
         });
 
-        // AI Demand Forecasting (proyeksi permintaan 7 hari ke depan per SKU)
+        // AI Demand Forecasting (murni dari rata-rata penjualan nyata 30 hari terakhir)
         const forecastRes = await client.query<{
           id: string;
           nama: string;
           satuan: string;
           stok_total: string;
-          terjual_30h: string;
+          terjual_30h_num: string;
         }>(
-          `SELECT * FROM (
-             SELECT
-               b.id::text AS id,
-               b.nama,
-               b.satuan,
-               COALESCE((SELECT SUM(bb.stok) FROM batch_barang bb WHERE bb.barang_id = b.id), 0)::text AS stok_total,
-               COALESCE((
-                 SELECT SUM(bp.jumlah)
-                 FROM baris_penjualan bp
-                 JOIN penjualan p ON p.id = bp.penjualan_id
-                 WHERE bp.barang_id = b.id
-                   AND (p.waktu AT TIME ZONE 'Asia/Jakarta')::date >= ($1::date - INTERVAL '30 days')
-               ), 0) AS terjual_30h_num
-             FROM barang b
-             WHERE b.aktif = true
-           ) sub
-           ORDER BY sub.terjual_30h_num DESC, sub.id::bigint ASC
+          `SELECT
+             b.id::text AS id,
+             b.nama,
+             b.satuan,
+             COALESCE((SELECT SUM(bb.stok) FROM batch_barang bb WHERE bb.barang_id = b.id), 0)::text AS stok_total,
+             COALESCE(SUM(bp.jumlah), 0)::text AS terjual_30h_num
+           FROM barang b
+           JOIN baris_penjualan bp ON bp.barang_id = b.id
+           JOIN penjualan p ON p.id = bp.penjualan_id
+           WHERE b.aktif = true
+             AND (p.waktu AT TIME ZONE 'Asia/Jakarta')::date >= ($1::date - INTERVAL '30 days')
+           GROUP BY b.id, b.nama, b.satuan
+           HAVING COALESCE(SUM(bp.jumlah), 0) > 0
+           ORDER BY SUM(bp.jumlah) DESC, b.id ASC
            LIMIT 6`,
           [hariIni],
         );
 
-        const forecast = forecastRes.rows.map((r, idx) => {
+        const forecast = forecastRes.rows.map((r) => {
           const stok = Number(r.stok_total);
-          const terjual30 = Number((r as unknown as { terjual_30h_num: string | number }).terjual_30h_num ?? 0);
-          // Proyeksi permintaan mingguan (dengan faktor tren musiman +15% pada item terlaris)
-          const dasarMingguan = terjual30 > 0 ? Math.ceil((terjual30 / 30) * 7) : Math.max(8, 18 - idx * 2);
-          const perubahanPersen = idx === 0 ? 18 : idx === 1 ? 12 : idx === 2 ? 7 : -4;
-          const prediksi = Math.max(1, Math.round(dasarMingguan * (1 + perubahanPersen / 100)));
+          const terjual30 = Number(r.terjual_30h_num);
+          const prediksi = Math.max(1, Math.ceil((terjual30 / 30) * 7));
+          const rataHarian = Number((terjual30 / 30).toFixed(1));
           const perluRestok = stok < prediksi * 2;
           return {
             barang_id: Number(r.id),
             nama: r.nama,
             satuan: r.satuan,
             stok_saat_ini: stok,
+            terjual_30_hari: terjual30,
+            rata_harian: rataHarian,
             prediksi_minggu_depan: prediksi,
-            perubahan_persen: perubahanPersen,
             rekomendasi: perluRestok
-              ? `Segera pesan ulang minimal ${Math.max(10, prediksi * 2 - stok)} ${r.satuan}`
+              ? `Segera pesan ulang minimal ${Math.max(1, prediksi * 2 - stok)} ${r.satuan}`
               : 'Stok mencukupi untuk 2 minggu ke depan',
           };
         });
 
-        // AI Segmentasi Pelanggan RFM (estimasi berdasarkan pola volume & frekuensi transaksi)
-        const basisPelanggan = Math.max(totalTrxBulan * 3, 120);
-        const rfm = [
-          {
-            segmen: 'Juara',
-            jumlah: Math.round(basisPelanggan * 0.18),
-            persen: 18,
-            deskripsi: 'Belanja rutin & nilai transaksi tinggi',
-            warna: 'berhasil',
-          },
-          {
-            segmen: 'Pelanggan Setia',
-            jumlah: Math.round(basisPelanggan * 0.34),
-            persen: 34,
-            deskripsi: 'Transaksi teratur tiap bulan',
-            warna: 'utama',
-          },
-          {
-            segmen: 'Berisiko',
-            jumlah: Math.round(basisPelanggan * 0.21),
-            persen: 21,
-            deskripsi: 'Mulai jarang berkunjung (>30 hari)',
-            warna: 'peringatan',
-          },
-          {
-            segmen: 'Pelanggan Baru',
-            jumlah: Math.round(basisPelanggan * 0.27),
-            persen: 27,
-            deskripsi: 'Kunjungan perdana dalam 14 hari terakhir',
-            warna: 'info',
-          },
-        ];
+        // Analisis ABC Produk (Pareto) dari total nilai penjualan 30 hari terakhir
+        const abcRes = await client.query<{
+          barang_id: string;
+          nama: string;
+          omzet: string;
+        }>(
+          `SELECT
+             b.id::text AS barang_id,
+             b.nama,
+             COALESCE(SUM(bp.subtotal), 0)::text AS omzet
+           FROM barang b
+           JOIN baris_penjualan bp ON bp.barang_id = b.id
+           JOIN penjualan p ON p.id = bp.penjualan_id
+           WHERE b.aktif = true
+             AND (p.waktu AT TIME ZONE 'Asia/Jakarta')::date >= ($1::date - INTERVAL '30 days')
+           GROUP BY b.id, b.nama
+           HAVING COALESCE(SUM(bp.subtotal), 0) > 0
+           ORDER BY SUM(bp.subtotal) DESC, b.id ASC`,
+          [hariIni],
+        );
+
+        const totalOmzet30h = abcRes.rows.reduce((acc, r) => acc + Number(r.omzet), 0);
+        const kelasData: Record<'A' | 'B' | 'C', { jumlah: number; omzet: number }> = {
+          A: { jumlah: 0, omzet: 0 },
+          B: { jumlah: 0, omzet: 0 },
+          C: { jumlah: 0, omzet: 0 },
+        };
+
+        if (totalOmzet30h > 0) {
+          let kumulatif = 0;
+          for (const r of abcRes.rows) {
+            const omz = Number(r.omzet);
+            const persenSebelum = (kumulatif / totalOmzet30h) * 100;
+            const kls: 'A' | 'B' | 'C' =
+              persenSebelum < 80 ? 'A' : persenSebelum < 95 ? 'B' : 'C';
+            kelasData[kls].jumlah += 1;
+            kelasData[kls].omzet += omz;
+            kumulatif += omz;
+          }
+        }
+
+        const analisisAbc = {
+          total_omzet_30h: totalOmzet30h,
+          total_produk_terjual: abcRes.rows.length,
+          kelas:
+            totalOmzet30h === 0
+              ? []
+              : [
+                  {
+                    kelas: 'A',
+                    label: 'Kelas A (~80% Omzet)',
+                    jumlah_produk: kelasData.A.jumlah,
+                    total_omzet: kelasData.A.omzet,
+                    persen_omzet: Math.round((kelasData.A.omzet / totalOmzet30h) * 100),
+                    rekomendasi: 'Jaga stok, jangan sampai kosong',
+                    warna: 'berhasil',
+                  },
+                  {
+                    kelas: 'B',
+                    label: 'Kelas B (~15% Omzet)',
+                    jumlah_produk: kelasData.B.jumlah,
+                    total_omzet: kelasData.B.omzet,
+                    persen_omzet: Math.round((kelasData.B.omzet / totalOmzet30h) * 100),
+                    rekomendasi: 'Pantau berkala',
+                    warna: 'peringatan',
+                  },
+                  {
+                    kelas: 'C',
+                    label: 'Kelas C (~5% Omzet)',
+                    jumlah_produk: kelasData.C.jumlah,
+                    total_omzet: kelasData.C.omzet,
+                    persen_omzet: Math.round((kelasData.C.omzet / totalOmzet30h) * 100),
+                    rekomendasi: 'Kurangi pembelian / evaluasi',
+                    warna: 'info',
+                  },
+                ],
+        };
 
         const ring = ringkasanRes.rows[0]!;
         return {
@@ -335,7 +376,7 @@ export async function ruteAi(app: FastifyInstance): Promise<void> {
           tren_7_hari: tren7Hari,
           distribusi_pembayaran: distribusiPembayaran,
           forecast,
-          rfm,
+          analisis_abc: analisisAbc,
         };
       });
 

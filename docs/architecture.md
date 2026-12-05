@@ -5,7 +5,7 @@ PharmaPOS dirancang menggunakan arsitektur **Clean Architecture & Multi-Tier Mod
 1. **Frontend Presentation Tier (Mobile)**: Dibangun menggunakan Flutter untuk kemudahan pengoperasian kasir di berbagai tablet atau smartphone Android/iOS, mendukung responsivitas dan pemindaian barcode kamera cepat.
 2. **Application Service Tier (Backend)**: Dibangun menggunakan NestJS (Node.js + TypeScript) dengan pola modular (Modules, Services, Controllers, DTOs, Guards, Interceptors) dan validasi otomatis.
 3. **Data Persistence Tier (Database)**: Menggunakan MySQL (MariaDB) yang di-host secara lokal via XAMPP, dengan akses ORM menggunakan Prisma untuk memastikan type-safety mutlak dan kemudahan visualisasi data menggunakan phpMyAdmin.
-4. **AI Analytics Tier**: Menyediakan modul kalkulasi prediktif (Forecasting stok FEFO, deteksi interaksi obat, dan segmentasi RFM).
+4. **AI Analytics Tier**: Menyediakan modul kalkulasi prediktif (Forecasting stok FEFO, deteksi interaksi obat, dan analisis ABC produk).
 
 ---
 
@@ -56,7 +56,7 @@ Setiap fitur dalam sistem diisolasi ke dalam modul mandiri dengan kontrak interf
 * `PromotionsModule`: Aturan diskon persentase, nominal, dan bundle produk.
 * `ReportsModule`: Agregasi data penjualan harian/bulanan, omzet, margin, dan ekspor.
 * `NotificationsModule`: Peringatan otomatis stok minimum dan obat mendekati kedaluwarsa 30 hari.
-* `AiModule`: Engine prediksi kebutuhan stok, skrining interaksi obat, dan analitik RFM.
+* `AiModule`: Engine prediksi kebutuhan stok, skrining interaksi obat, dan analisis ABC produk.
 * `AuditModule`: Pencatatan log seluruh aktivitas kritikal sistem.
 
 ---

@@ -49,7 +49,9 @@ class _LayarAiInsightState extends ConsumerState<LayarAiInsight> {
   Widget build(BuildContext context) {
     final forecast =
         (_data?['forecast'] as List?)?.cast<Map<String, dynamic>>() ?? [];
-    final rfm = (_data?['rfm'] as List?)?.cast<Map<String, dynamic>>() ?? [];
+    final abc = _data?['analisis_abc'] as Map<String, dynamic>?;
+    final abcKelas =
+        (abc?['kelas'] as List?)?.cast<Map<String, dynamic>>() ?? [];
     final ring = _data?['ringkasan'] as Map<String, dynamic>?;
 
     final maxPred = forecast.fold<int>(
@@ -172,8 +174,24 @@ class _LayarAiInsightState extends ConsumerState<LayarAiInsight> {
                               ],
                             ),
                             const SizedBox(height: TokenJarak.j3),
-                            if (forecast.isNotEmpty) ...[
-                              // Bar chart Aktual vs Prediksi
+                            if (forecast.isEmpty)
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(TokenJarak.j3),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  'Data belum cukup — belum ada data penjualan 30 hari terakhir.',
+                                  style: TokenTipografi.tabel.copyWith(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              )
+                            else ...[
+                              // Bar chart Prediksi kebutuhan 7 hari berbasis rata-rata nyata
                               SizedBox(
                                 height: 110,
                                 child: Row(
@@ -252,7 +270,7 @@ class _LayarAiInsightState extends ConsumerState<LayarAiInsight> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      'Permintaan ${forecast.first['nama']} diprediksi naik +${forecast.first['perubahan_persen']}% minggu depan',
+                                      '${forecast.first['nama']}: rata-rata ${forecast.first['rata_harian']}/hari (${forecast.first['terjual_30_hari']} dalam 30 hari)',
                                       style: TokenTipografi.tabel.copyWith(
                                         fontWeight: FontWeight.w700,
                                         color: WarnaMentah.ai700,
@@ -272,7 +290,7 @@ class _LayarAiInsightState extends ConsumerState<LayarAiInsight> {
                       ),
                       const SizedBox(height: TokenJarak.j4),
 
-                      // AI Segmentasi Pelanggan RFM (Grid 2x2 berwarna seperti di video)
+                      // Analisis ABC Produk (Pareto) berbasis data penjualan nyata 30 hari terakhir
                       Container(
                         padding: const EdgeInsets.all(TokenJarak.j4),
                         decoration: BoxDecoration(
@@ -285,114 +303,116 @@ class _LayarAiInsightState extends ConsumerState<LayarAiInsight> {
                           children: [
                             Row(
                               children: [
-                                const Icon(LucideIcons.users,
+                                const Icon(LucideIcons.pieChart,
                                     size: 18, color: WarnaMentah.ai600),
                                 const SizedBox(width: 8),
-                                Text(
-                                  'AI Segmentasi Pelanggan RFM',
-                                  style: TokenTipografi.dasar
-                                      .copyWith(fontWeight: FontWeight.w700),
+                                Expanded(
+                                  child: Text(
+                                    'Analisis ABC Produk (Pareto)',
+                                    style: TokenTipografi.dasar
+                                        .copyWith(fontWeight: FontWeight.w700),
+                                  ),
                                 ),
                               ],
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              'Recency · Frequency · Monetary',
+                              'Kontribusi omzet produk 30 hari terakhir',
                               style: TokenTipografi.keterangan,
                             ),
                             const SizedBox(height: TokenJarak.j3),
-                            GridView.count(
-                              crossAxisCount: 2,
-                              shrinkWrap: true,
-                              physics: const NeverScrollableScrollPhysics(),
-                              mainAxisSpacing: TokenJarak.j2,
-                              crossAxisSpacing: TokenJarak.j2,
-                              childAspectRatio: 1.5,
-                              children: rfm.map((s) {
-                                final w = s['warna'] as String? ?? 'utama';
-                                final (bg, fg) = switch (w) {
-                                  'berhasil' => (
-                                      TokenStatus.berhasilLatar,
-                                      TokenStatus.berhasilTeks
+                            if (abcKelas.isEmpty)
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(TokenJarak.j4),
+                                decoration: BoxDecoration(
+                                  color: TokenLatar.halaman,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: TokenGaris.pemisah),
+                                ),
+                                child: Text(
+                                  'Belum ada data penjualan 30 hari terakhir untuk analisis ABC produk.',
+                                  textAlign: TextAlign.center,
+                                  style: TokenTipografi.keterangan,
+                                ),
+                              )
+                            else
+                              Column(
+                                children: abcKelas.map((k) {
+                                  final w = k['warna'] as String? ?? 'info';
+                                  final (bg, fg) = switch (w) {
+                                    'berhasil' => (
+                                        TokenStatus.berhasilLatar,
+                                        TokenStatus.berhasilTeks
+                                      ),
+                                    'peringatan' => (
+                                        TokenStatus.peringatanLatar,
+                                        TokenStatus.peringatanTeks
+                                      ),
+                                    _ => (
+                                        TokenStatus.informasiLatar,
+                                        TokenStatus.informasiTeks
+                                      ),
+                                  };
+                                  return Container(
+                                    width: double.infinity,
+                                    margin: const EdgeInsets.only(
+                                        bottom: TokenJarak.j2),
+                                    padding: const EdgeInsets.all(TokenJarak.j3),
+                                    decoration: BoxDecoration(
+                                      color: bg,
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(
+                                          color: fg.withValues(alpha: 0.25)),
                                     ),
-                                  'peringatan' => (
-                                      TokenStatus.peringatanLatar,
-                                      TokenStatus.peringatanTeks
-                                    ),
-                                  'info' => (
-                                      WarnaMentah.ai50,
-                                      WarnaMentah.ai700
-                                    ),
-                                  _ => (
-                                      TokenStatus.informasiLatar,
-                                      TokenStatus.informasiTeks
-                                    ),
-                                };
-                                return Container(
-                                  padding: const EdgeInsets.all(10),
-                                  decoration: BoxDecoration(
-                                    color: bg,
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(
-                                        color: fg.withValues(alpha: 0.25)),
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Text(
-                                        s['segmen'] as String,
-                                        style: TokenTipografi.tabel.copyWith(
-                                          fontWeight: FontWeight.w700,
-                                          color: fg,
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.spaceBetween,
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                k['label'] as String,
+                                                style: TokenTipografi.tabel
+                                                    .copyWith(
+                                                  fontWeight: FontWeight.w700,
+                                                  color: fg,
+                                                ),
+                                              ),
+                                            ),
+                                            Text(
+                                              '${k['jumlah_produk']} produk · ${k['persen_omzet']}%',
+                                              style: TokenTipografi.keterangan
+                                                  .copyWith(
+                                                fontWeight: FontWeight.w700,
+                                                color: TokenTeks.utama,
+                                              ),
+                                            ),
+                                          ],
                                         ),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        '${s['jumlah']} pelanggan (${s['persen']}%)',
-                                        style:
-                                            TokenTipografi.keterangan.copyWith(
-                                          fontWeight: FontWeight.w700,
-                                          color: TokenTeks.utama,
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          'Omzet: ${formatRupiah(((k['total_omzet'] ?? 0) as num).toInt())}',
+                                          style: TokenTipografi.keterangan
+                                              .copyWith(color: TokenTeks.utama),
                                         ),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        s['deskripsi'] as String,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TokenTipografi.keterangan,
-                                      ),
-                                    ],
-                                  ),
-                                );
-                              }).toList(),
-                            ),
-                            const SizedBox(height: TokenJarak.j3),
-                            Container(
-                              padding: const EdgeInsets.all(TokenJarak.j3),
-                              decoration: BoxDecoration(
-                                color: WarnaMentah.ai50,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Row(
-                                children: [
-                                  const Icon(LucideIcons.sparkles,
-                                      size: 16, color: WarnaMentah.ai600),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      'Saran AI: Kirim promo vitamin ke pelanggan segmen "Berisiko" untuk meningkatkan kunjungan ulang.',
-                                      style: TokenTipografi.keterangan.copyWith(
-                                        color: WarnaMentah.ai700,
-                                        fontWeight: FontWeight.w600,
-                                      ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          'Rekomendasi: ${k['rekomendasi']}',
+                                          style: TokenTipografi.keterangan
+                                              .copyWith(
+                                            fontWeight: FontWeight.w600,
+                                            color: fg,
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                  ),
-                                ],
+                                  );
+                                }).toList(),
                               ),
-                            ),
                           ],
                         ),
                       ),
