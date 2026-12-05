@@ -913,10 +913,16 @@ export async function labaRugiLayanan(apotekId: number, periode: string) {
       }
     }
 
+    const bebanOperasional = beban.filter((b) => b.akun_kode !== '5110');
+    const totalBebanOperasional = totalBeban - jumlahHpp;
+
     return {
       periode,
       pendapatan,
       total_pendapatan: totalPendapatan,
+      total_hpp: jumlahHpp,
+      beban_operasional: bebanOperasional,
+      total_beban_operasional: totalBebanOperasional,
       beban,
       total_beban: totalBeban,
       laba_kotor: totalPendapatan - jumlahHpp,

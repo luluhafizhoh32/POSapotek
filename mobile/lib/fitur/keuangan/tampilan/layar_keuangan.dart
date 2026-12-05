@@ -238,17 +238,31 @@ class _LayarKeuanganState extends ConsumerState<LayarKeuangan> {
   }
 
   Widget _buildLabaRugi(Map<String, dynamic> data) {
-    final pendapatan = (data['pendapatan'] as List? ?? const []);
-    final beban = (data['beban'] as List? ?? const []);
+    final pendapatan =
+        (data['pendapatan'] as List? ?? const []).cast<Map<String, dynamic>>();
+    final bebanSemua =
+        (data['beban'] as List? ?? const []).cast<Map<String, dynamic>>();
+    final bebanOpsRaw = data['beban_operasional'] as List?;
+    final bebanOperasional = bebanOpsRaw != null
+        ? bebanOpsRaw.cast<Map<String, dynamic>>()
+        : bebanSemua.where((b) => b['akun_kode'] != '5110').toList();
+
     final totalPendapatan = (data['total_pendapatan'] as num?)?.toInt() ?? 0;
-    final totalBeban = (data['total_beban'] as num?)?.toInt() ?? 0;
-    final labaKotor = (data['laba_kotor'] as num?)?.toInt() ?? 0;
+    final totalHpp = (data['total_hpp'] as num?)?.toInt() ??
+        bebanSemua
+            .where((b) => b['akun_kode'] == '5110')
+            .fold<int>(0, (s, b) => s + ((b['jumlah'] as num?)?.toInt() ?? 0));
+    final totalBebanOps = (data['total_beban_operasional'] as num?)?.toInt() ??
+        bebanOperasional.fold<int>(
+            0, (s, b) => s + ((b['jumlah'] as num?)?.toInt() ?? 0));
+    final labaKotor =
+        (data['laba_kotor'] as num?)?.toInt() ?? (totalPendapatan - totalHpp);
     final labaBersih = (data['laba_bersih'] as num?)?.toInt() ?? 0;
     final marginPersen = totalPendapatan > 0
         ? (labaBersih * 100 / totalPendapatan).toStringAsFixed(1)
         : null;
 
-    if (pendapatan.isEmpty && beban.isEmpty) {
+    if (pendapatan.isEmpty && bebanSemua.isEmpty) {
       return EmptyState(
         ikon: LucideIcons.trendingUp,
         judul: 'Belum ada pendapatan atau beban',
@@ -257,57 +271,181 @@ class _LayarKeuanganState extends ConsumerState<LayarKeuangan> {
       );
     }
 
+    Widget barisItem(
+      String label,
+      String nominal, {
+      bool indent = false,
+      bool bold = false,
+      Color? warnaNominal,
+      String? suffix,
+    }) {
+      final gayaLabel = TokenTipografi.keterangan.copyWith(
+        color: AppColors.textPrimary,
+        fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
+      );
+      final gayaNominal =
+          TokenTipografi.angkaTabular(TokenTipografi.keterangan).copyWith(
+        color: warnaNominal ?? AppColors.textPrimary,
+        fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
+      );
+      return Padding(
+        padding: EdgeInsets.only(
+          left: indent ? TokenJarak.j3 : 0,
+          top: 5,
+          bottom: 5,
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: Text(label, style: gayaLabel)),
+            const SizedBox(width: TokenJarak.j2),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(nominal, style: gayaNominal),
+                if (suffix != null)
+                  Text(
+                    suffix,
+                    style: TokenTipografi.keterangan.copyWith(
+                      fontSize: 10,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+
+    Widget seksiJudul(String judul) => Padding(
+          padding: const EdgeInsets.only(top: 6, bottom: 2),
+          child: Text(
+            judul,
+            style: TokenTipografi.keterangan.copyWith(
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.4,
+              color: AppColors.textSecondary,
+            ),
+          ),
+        );
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(
         TokenJarak.j4,
-        TokenJarak.j2,
+        TokenJarak.j3,
         TokenJarak.j4,
         TokenJarak.j6,
       ),
       children: [
-        KpiCard(
-          label: 'Laba Bersih (${_periodeCtrl.text.trim()})',
-          nilai: formatRupiah(labaBersih),
-          hero: true,
-          delta: marginPersen != null ? 'Margin $marginPersen%' : null,
-          deltaPositif: labaBersih >= 0,
-          catatan: 'Laba kotor: ${formatRupiah(labaKotor)}',
-        ),
-        const SizedBox(height: TokenJarak.j3),
-        Row(
-          children: [
-            Expanded(
-              child: KpiCard(
-                label: 'Total Pendapatan',
-                nilai: formatRupiah(totalPendapatan),
+        Container(
+          padding: const EdgeInsets.all(TokenJarak.j4),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(TokenRadius.besar),
+            border: Border.all(color: AppColors.border),
+            boxShadow: AppShadows.card,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Laporan Laba Rugi · ${_periodeCtrl.text.trim()}',
+                      style: TokenTipografi.tabel.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  if (marginPersen != null)
+                    StatusBadge(
+                      label: 'Margin $marginPersen%',
+                      varian: labaBersih >= 0
+                          ? VarianStatus.success
+                          : VarianStatus.danger,
+                    ),
+                ],
               ),
-            ),
-            const SizedBox(width: TokenJarak.j3),
-            Expanded(
-              child: KpiCard(
-                label: 'Total Beban & HPP',
-                nilai: formatRupiah(totalBeban),
+              const Divider(height: 18, color: AppColors.border),
+              seksiJudul('PENDAPATAN'),
+              if (pendapatan.isEmpty)
+                barisItem('Tidak ada pendapatan', formatRupiah(0), indent: true)
+              else
+                ...pendapatan.map(
+                  (r) => barisItem(
+                    (r['akun_nama'] as String?) ?? '-',
+                    formatRupiah((r['jumlah'] as num?)?.toInt() ?? 0),
+                    indent: true,
+                  ),
+                ),
+              const Divider(height: 10, color: AppColors.border),
+              barisItem(
+                'Total Pendapatan',
+                formatRupiah(totalPendapatan),
+                bold: true,
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: TokenJarak.j4),
-        const SectionHeader(judul: 'Pendapatan'),
-        const SizedBox(height: TokenJarak.j2),
-        _KartuRincianAkun(
-          item: pendapatan,
-          labelTotal: 'Subtotal Pendapatan',
-          total: totalPendapatan,
-          warnaNilai: AppColors.success,
-        ),
-        const SizedBox(height: TokenJarak.j4),
-        const SectionHeader(judul: 'Beban & HPP'),
-        const SizedBox(height: TokenJarak.j2),
-        _KartuRincianAkun(
-          item: beban,
-          labelTotal: 'Subtotal Beban & HPP',
-          total: totalBeban,
-          warnaNilai: AppColors.textPrimary,
+              const SizedBox(height: 6),
+              barisItem(
+                'HARGA POKOK PENJUALAN (HPP)',
+                '(${formatRupiah(totalHpp)})',
+                bold: true,
+                warnaNominal: AppColors.danger,
+              ),
+              const Divider(height: 12, color: AppColors.border),
+              barisItem(
+                'LABA KOTOR',
+                formatRupiah(labaKotor),
+                bold: true,
+                warnaNominal: AppColors.primary,
+              ),
+              const SizedBox(height: 6),
+              seksiJudul('BEBAN OPERASIONAL'),
+              if (bebanOperasional.isEmpty)
+                barisItem('Tidak ada beban operasional', '(Rp0)', indent: true)
+              else
+                ...bebanOperasional.map(
+                  (r) => barisItem(
+                    (r['akun_nama'] as String?) ?? '-',
+                    '(${formatRupiah((r['jumlah'] as num?)?.toInt() ?? 0)})',
+                    indent: true,
+                    warnaNominal: AppColors.danger,
+                  ),
+                ),
+              const Divider(height: 10, color: AppColors.border),
+              barisItem(
+                'Total Beban',
+                '(${formatRupiah(totalBebanOps)})',
+                bold: true,
+                warnaNominal: AppColors.danger,
+              ),
+              const Divider(
+                  height: 16, thickness: 1.5, color: AppColors.borderStrong),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: TokenJarak.j3,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: labaBersih >= 0
+                      ? AppColors.primaryTint
+                      : AppColors.dangerBg,
+                  borderRadius: BorderRadius.circular(TokenRadius.sedang),
+                ),
+                child: barisItem(
+                  'LABA BERSIH',
+                  formatRupiah(labaBersih),
+                  bold: true,
+                  warnaNominal:
+                      labaBersih >= 0 ? AppColors.primary : AppColors.danger,
+                  suffix: marginPersen != null ? 'Margin $marginPersen%' : null,
+                ),
+              ),
+            ],
+          ),
         ),
       ],
     );
@@ -376,139 +514,6 @@ class _LayarKeuanganState extends ConsumerState<LayarKeuangan> {
                         : _tab == 'neraca-saldo'
                             ? _buildNeracaSaldo(_data!)
                             : _buildLabaRugi(_data!),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _KartuRincianAkun extends StatelessWidget {
-  final List item;
-  final String labelTotal;
-  final int total;
-  final Color warnaNilai;
-
-  const _KartuRincianAkun({
-    required this.item,
-    required this.labelTotal,
-    required this.total,
-    required this.warnaNilai,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(TokenRadius.besar),
-        border: Border.all(color: AppColors.border),
-        boxShadow: AppShadows.card,
-      ),
-      child: Column(
-        children: [
-          if (item.isEmpty)
-            Padding(
-              padding: const EdgeInsets.all(TokenJarak.j4),
-              child: Text(
-                'Tidak ada catatan pada bagian ini.',
-                style: TokenTipografi.tabel
-                    .copyWith(color: AppColors.textSecondary),
-              ),
-            )
-          else
-            ...item.asMap().entries.map((entry) {
-              final r = entry.value as Map<String, dynamic>;
-              final kode = r['akun_kode'] as String?;
-              final nama = (r['akun_nama'] as String?) ?? '-';
-              final jumlah = (r['jumlah'] as num?)?.toInt() ?? 0;
-              return Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: TokenJarak.j4,
-                  vertical: TokenJarak.j3,
-                ),
-                decoration: BoxDecoration(
-                  border: entry.key == 0
-                      ? null
-                      : const Border(
-                          top: BorderSide(color: AppColors.border),
-                        ),
-                ),
-                child: Row(
-                  children: [
-                    if (kode != null) ...[
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.surfaceAlt,
-                          borderRadius:
-                              BorderRadius.circular(TokenRadius.kecil),
-                        ),
-                        child: Text(
-                          kode,
-                          style: TokenTipografi.angkaTabular(
-                            TokenTipografi.keterangan,
-                          ).copyWith(color: AppColors.textSecondary),
-                        ),
-                      ),
-                      const SizedBox(width: TokenJarak.j2),
-                    ],
-                    Expanded(
-                      child: Text(
-                        nama,
-                        style: TokenTipografi.tabel.copyWith(
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: TokenJarak.j2),
-                    Text(
-                      formatRupiah(jumlah),
-                      style: TokenTipografi.angkaTabular(TokenTipografi.tabel)
-                          .copyWith(
-                        fontWeight: FontWeight.w600,
-                        color: warnaNilai,
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }),
-          Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: TokenJarak.j4,
-              vertical: TokenJarak.j3,
-            ),
-            decoration: const BoxDecoration(
-              color: AppColors.surfaceAlt,
-              borderRadius: BorderRadius.vertical(
-                bottom: Radius.circular(TokenRadius.besar),
-              ),
-              border: Border(top: BorderSide(color: AppColors.border)),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  labelTotal,
-                  style: TokenTipografi.tabel.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-                Text(
-                  formatRupiah(total),
-                  style: TokenTipografi.angkaTabular(TokenTipografi.tabel)
-                      .copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-              ],
-            ),
           ),
         ],
       ),
