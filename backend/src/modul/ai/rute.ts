@@ -26,7 +26,7 @@ const BASIS_INTERAKSI: AturanInteraksi[] = [
     mekanisme:
       'Klaritromisin menghambat enzim CYP3A4 sehingga kadar statin dalam darah meningkat tajam — risiko miopati & rabdomiolisis.',
     saran:
-      'Hentikan sementara statin selama terapi antibiotik, atau ganti antibiotik ke Azitromisin sesuai persetujuan dokter.',
+      'Konfirmasi ke dokter penulis resep sebelum obat diserahkan (bahan diskusi dengan dokter: penundaan sementara statin atau opsi antibiotik lain).',
   },
   {
     obatA: ['simvastatin'],
@@ -36,7 +36,7 @@ const BASIS_INTERAKSI: AturanInteraksi[] = [
     mekanisme:
       'Amlodipin meningkatkan paparan sistemik simvastatin sehingga meningkatkan risiko nyeri otot (miopati).',
     saran:
-      'Batasi dosis simvastatin maksimal 20 mg/hari atau pertimbangkan penggantian ke pravastatin/rosuvastatin.',
+      'Konfirmasi ke dokter penulis resep terkait pemakaian bersamaan, serta edukasi pasien untuk melapor bila muncul nyeri otot atau kram.',
   },
   {
     obatA: ['warfarin'],
@@ -46,7 +46,7 @@ const BASIS_INTERAKSI: AturanInteraksi[] = [
     mekanisme:
       'Kombinasi antikoagulan dan antiinflamasi meningkatkan risiko perdarahan saluran cerna secara signifikan.',
     saran:
-      'Gunakan Paracetamol sebagai alternatif analgesik dan pantau nilai INR pasien secara ketat.',
+      'Konfirmasi ke dokter penulis resep sebelum diserahkan (bahan diskusi dengan dokter: evaluasi analgesik alternatif dan pemantauan INR pasien).',
   },
   {
     obatA: ['omeprazole', 'omeprazol', 'esomeprazole'],
@@ -56,7 +56,7 @@ const BASIS_INTERAKSI: AturanInteraksi[] = [
     mekanisme:
       'Omeprazole menghambat CYP2C19 yang dibutuhkan untuk mengaktifkan clopidogrel, menurunkan efek antiplatelet.',
     saran:
-      'Ganti PPI ke Pantoprazole atau Famotidine setelah berkoordinasi dengan dokter penulis resep.',
+      'Konfirmasi ke dokter penulis resep sebelum diserahkan (bahan diskusi dengan dokter: opsi PPI lain atau penyesuaian regimen pelindung lambung).',
   },
   {
     obatA: ['ciprofloxacin', 'siprofloksasin', 'levofloxacin'],
@@ -66,7 +66,7 @@ const BASIS_INTERAKSI: AturanInteraksi[] = [
     mekanisme:
       'Ion kation divalen/trivalen pada antasida membentuk khelat dengan kuinolon sehingga absorpsi antibiotik turun drastis.',
     saran:
-      'Beri jeda minum obat minimal 2 jam sebelum atau 6 jam sesudah mengonsumsi antasida.',
+      'Edukasi pasien tentang jeda minum obat minimal 2 jam sebelum atau 6 jam sesudah mengonsumsi antasida/suplemen mineral.',
   },
   {
     obatA: ['captopril', 'kaptopril', 'lisinopril', 'ramipril', 'candersartan', 'valsartan'],
@@ -76,7 +76,7 @@ const BASIS_INTERAKSI: AturanInteraksi[] = [
     mekanisme:
       'Kedua obat menahan ekskresi kalium di ginjal sehingga meningkatkan risiko hiperkalemia.',
     saran:
-      'Pantau kadar kalium serum dan fungsi ginjal secara berkala; edukasi pasien terkait gejala kelemahan otot.',
+      'Konfirmasi ke dokter penulis resep mengenai pemantauan kadar kalium/fungsi ginjal, dan edukasi pasien terkait gejala kelemahan otot atau kesemutan.',
   },
   {
     obatA: ['amoxicillin', 'amoksisilin', 'ampicillin'],
@@ -147,10 +147,12 @@ export async function ruteAi(app: FastifyInstance): Promise<void> {
           jumlah_interaksi: peringatan.length,
           obat_diperiksa: daftar,
           peringatan,
+          disclaimer:
+            'Hasil AI bersifat pendukung keputusan. Perubahan terapi hanya oleh dokter penulis resep.',
           catatan_klinis:
             peringatan.length === 0
               ? 'Tidak ditemukan interaksi klinis signifikan pada daftar obat ini. Tetap lakukan verifikasi akhir oleh Apoteker.'
-              : 'Ditemukan potensi interaksi obat. Keputusan akhir penyerahan resep tetap berada di tangan Apoteker Penanggung Jawab (APA).',
+              : 'Ditemukan potensi interaksi obat. Keputusan akhir penyerahan atau konfirmasi ke dokter berada di tangan Apoteker Penanggung Jawab (APA).',
         },
       });
     },
@@ -475,7 +477,15 @@ PERTANYAAN (${u.peran}): ${pertanyaan}`;
   });
 
   const skemaDaftarResepQuery = z.object({
-    status: z.enum(['siap_ditebus', 'ditebus', 'batal']).optional(),
+    status: z.enum(['siap_ditebus', 'ditebus', 'ditolak', 'batal']).optional(),
+  });
+
+  const skemaTolakResep = skemaVerifikasiResep.extend({
+    alasan_penolakan: z
+      .string()
+      .trim()
+      .min(10, 'Alasan penolakan minimal 10 karakter.')
+      .max(500),
   });
 
   const skemaIdResepParam = z.object({ id: z.coerce.number().int().positive() });
@@ -562,6 +572,85 @@ PERTANYAAN (${u.peran}): ${pertanyaan}`;
     },
   );
 
+  app.post(
+    '/resep-terverifikasi/tolak',
+    { preHandler: [autentikasi, izinkanPeran(['apa'])] },
+    async (request, reply) => {
+      const body = validasiZod(skemaTolakResep, request.body);
+      const u = request.pengguna!;
+      const hariIni = Jam.hariIniWib();
+      const waktuIso = Jam.sekarang().toISO()!;
+
+      const data = await withApotek(u.apotekId, async (client) => {
+        const nomorResep =
+          body.nomor_resep && body.nomor_resep.length > 0
+            ? body.nomor_resep
+            : await buatNomorDokumen(client, u.apotekId, 'RSP', hariIni);
+
+        const ins = await client.query<{
+          id: string;
+          nomor_resep: string;
+          nama_dokter: string;
+          nama_pasien: string;
+          daftar_obat: unknown;
+          peringatan_ai: unknown;
+          catatan_klinis: string | null;
+          status: string;
+          alasan_penolakan: string;
+          ditolak_pada: Date;
+        }>(
+          `INSERT INTO resep_terverifikasi
+            (apotek_id, nomor_resep, nama_dokter, nama_pasien, daftar_obat, peringatan_ai, catatan_klinis, status, alasan_penolakan, diverifikasi_oleh, diverifikasi_pada, ditolak_pada)
+           VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, 'ditolak', $8, $9, $10, $10)
+           RETURNING id, nomor_resep, nama_dokter, nama_pasien, daftar_obat, peringatan_ai, catatan_klinis, status, alasan_penolakan, ditolak_pada`,
+          [
+            u.apotekId,
+            nomorResep,
+            body.nama_dokter,
+            body.nama_pasien,
+            JSON.stringify(body.daftar_obat),
+            JSON.stringify(body.peringatan_ai),
+            body.catatan_klinis ?? null,
+            body.alasan_penolakan,
+            u.id,
+            waktuIso,
+          ],
+        );
+
+        const row = ins.rows[0]!;
+        await catatAudit(client, {
+          apotekId: u.apotekId,
+          penggunaId: u.id,
+          aksi: 'resep.tolak',
+          entitas: 'resep_terverifikasi',
+          entitasId: Number(row.id),
+          hasil: 'berhasil',
+          detail: {
+            nomor_resep: row.nomor_resep,
+            nama_dokter: row.nama_dokter,
+            nama_pasien: row.nama_pasien,
+            alasan_penolakan: row.alasan_penolakan,
+          },
+        });
+
+        return {
+          id: Number(row.id),
+          nomor_resep: row.nomor_resep,
+          nama_dokter: row.nama_dokter,
+          nama_pasien: row.nama_pasien,
+          daftar_obat: row.daftar_obat,
+          peringatan_ai: row.peringatan_ai,
+          catatan_klinis: row.catatan_klinis,
+          status: row.status,
+          alasan_penolakan: row.alasan_penolakan,
+          ditolak_pada: Jam.keIsoWib(row.ditolak_pada),
+        };
+      });
+
+      return reply.status(201).send({ data });
+    },
+  );
+
   app.get(
     '/resep-terverifikasi',
     { preHandler: [autentikasi, izinkanPeran(['apa', 'kasir', 'pemilik'])] },
@@ -583,15 +672,17 @@ PERTANYAAN (${u.peran}): ${pertanyaan}`;
           peringatan_ai: unknown;
           catatan_klinis: string | null;
           status: string;
+          alasan_penolakan: string | null;
           nama_apoteker: string;
           diverifikasi_pada: Date;
           penjualan_id: string | null;
           ditebus_pada: Date | null;
+          ditolak_pada: Date | null;
         }>(
           `SELECT r.id, r.nomor_resep, r.nama_dokter, r.nama_pasien, r.daftar_obat,
-                  r.peringatan_ai, r.catatan_klinis, r.status,
+                  r.peringatan_ai, r.catatan_klinis, r.status, r.alasan_penolakan,
                   p.nama_lengkap AS nama_apoteker, r.diverifikasi_pada,
-                  r.penjualan_id, r.ditebus_pada
+                  r.penjualan_id, r.ditebus_pada, r.ditolak_pada
            FROM resep_terverifikasi r
            JOIN pengguna p ON p.id = r.diverifikasi_oleh
            ${whereSql}
@@ -609,10 +700,12 @@ PERTANYAAN (${u.peran}): ${pertanyaan}`;
           peringatan_ai: r.peringatan_ai,
           catatan_klinis: r.catatan_klinis,
           status: r.status,
+          alasan_penolakan: r.alasan_penolakan,
           nama_apoteker: r.nama_apoteker,
           diverifikasi_pada: Jam.keIsoWib(r.diverifikasi_pada),
           penjualan_id: r.penjualan_id ? Number(r.penjualan_id) : null,
           ditebus_pada: r.ditebus_pada ? Jam.keIsoWib(r.ditebus_pada) : null,
+          ditolak_pada: r.ditolak_pada ? Jam.keIsoWib(r.ditolak_pada) : null,
         }));
       });
 

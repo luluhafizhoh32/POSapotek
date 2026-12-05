@@ -45,6 +45,8 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
   bool _memuat = false;
   bool _menyimpanVerifikasi = false;
   bool _terverifikasi = false;
+  bool _ditolak = false;
+  String? _alasanPenolakan;
   String? _nomorResepTersimpan;
   DateTime? _waktuVerifikasi;
   String? _galat;
@@ -140,10 +142,185 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
       _daftarObat.clear();
       _hasil = null;
       _terverifikasi = false;
+      _ditolak = false;
+      _alasanPenolakan = null;
       _nomorResepTersimpan = null;
       _waktuVerifikasi = null;
       _galat = null;
     });
+  }
+
+  Future<void> _tolakResepDialog() async {
+    final dokter = _dokterCtrl.text.trim();
+    final pasien = _pasienCtrl.text.trim();
+    if (dokter.isEmpty || pasien.isEmpty || _daftarObat.isEmpty) {
+      setState(() => _galat =
+          'Lengkapi nama dokter, nama pasien, dan minimal 1 obat sebelum menolak resep.');
+      return;
+    }
+
+    const pilihanCepat = [
+      'Interaksi obat berisiko tinggi, perlu konfirmasi dokter',
+      'Resep tidak lengkap / tidak terbaca',
+      'Dosis tidak wajar',
+      'Obat tidak tersedia',
+      'Lainnya',
+    ];
+    String pilihan = pilihanCepat.first;
+    final ketCtrl = TextEditingController();
+    String? galatDialog;
+
+    final hasilAlasan = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius:
+            BorderRadius.vertical(top: Radius.circular(TokenRadius.sedang)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              TokenJarak.j4,
+              TokenJarak.j4,
+              TokenJarak.j4,
+              MediaQuery.of(ctx).viewInsets.bottom + TokenJarak.j4,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('Tolak Resep', style: TokenTipografi.seksi),
+                      IconButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        icon: const Icon(LucideIcons.x, size: 18),
+                      ),
+                    ],
+                  ),
+                  Text(
+                    'Pilih alasan penolakan resep (min. 10 karakter):',
+                    style: TokenTipografi.keterangan,
+                  ),
+                  const SizedBox(height: TokenJarak.j2),
+                  Wrap(
+                    spacing: TokenJarak.j2,
+                    runSpacing: TokenJarak.j1,
+                    children: pilihanCepat.map((opsi) {
+                      final dipilih = pilihan == opsi;
+                      return ChoiceChip(
+                        label: Text(opsi),
+                        selected: dipilih,
+                        onSelected: (_) {
+                          setModalState(() {
+                            pilihan = opsi;
+                            galatDialog = null;
+                          });
+                        },
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: TokenJarak.j3),
+                  IsianTeksPos(
+                    controller: ketCtrl,
+                    label: pilihan == 'Lainnya'
+                        ? 'Keterangan Alasan Penolakan (Wajib)'
+                        : 'Catatan Tambahan (Opsional)',
+                    placeholder: 'Tuliskan detail alasan penolakan...',
+                    maksBaris: 2,
+                  ),
+                  if (galatDialog != null) ...[
+                    const SizedBox(height: TokenJarak.j2),
+                    PesanPos(jenis: JenisPesan.bahaya, teks: galatDialog!),
+                  ],
+                  const SizedBox(height: TokenJarak.j4),
+                  TombolPos(
+                    label: 'Konfirmasi Tolak Resep',
+                    jenis: JenisTombol.bahaya,
+                    ikon: LucideIcons.xCircle,
+                    onPressed: () {
+                      final tambahan = ketCtrl.text.trim();
+                      if (pilihan == 'Lainnya' && tambahan.length < 10) {
+                        setModalState(() => galatDialog =
+                            'Untuk pilihan Lainnya, isi keterangan minimal 10 karakter.');
+                        return;
+                      }
+                      final gabungan = pilihan == 'Lainnya'
+                          ? tambahan
+                          : (tambahan.isEmpty
+                              ? pilihan
+                              : '$pilihan ($tambahan)');
+                      if (gabungan.length < 10) {
+                        setModalState(() => galatDialog =
+                            'Alasan penolakan minimal 10 karakter.');
+                        return;
+                      }
+                      Navigator.pop(ctx, gabungan);
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    ketCtrl.dispose();
+    if (hasilAlasan == null || !mounted) return;
+
+    setState(() {
+      _menyimpanVerifikasi = true;
+      _galat = null;
+    });
+
+    try {
+      final k = ref.read(klienApiProvider);
+      final peringatan =
+          (_hasil?['peringatan'] as List?)?.cast<Map<String, dynamic>>() ?? [];
+      final res = await k.kirim(
+        () => k.dio.post(
+          '/resep-terverifikasi/tolak',
+          data: {
+            'nama_dokter': dokter,
+            'nama_pasien': pasien,
+            'daftar_obat': _daftarObat
+                .map((o) => {
+                      'nama': o.nama,
+                      'dosis': o.dosis,
+                      'jumlah': o.jumlah,
+                    })
+                .toList(),
+            'peringatan_ai': peringatan,
+            'catatan_klinis': _hasil?['catatan_klinis'],
+            'alasan_penolakan': hasilAlasan,
+          },
+        ),
+      );
+      final saved = res.data['data'] as Map<String, dynamic>;
+      if (mounted) {
+        setState(() {
+          _ditolak = true;
+          _terverifikasi = false;
+          _alasanPenolakan = hasilAlasan;
+          _nomorResepTersimpan = saved['nomor_resep'] as String?;
+          _waktuVerifikasi = DateTime.now();
+        });
+        _muatRiwayat();
+      }
+    } on GalatApi catch (g) {
+      if (mounted) setState(() => _galat = g.pesan);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _galat =
+            'Gagal menyimpan penolakan resep ke server. Pastikan backend berjalan.');
+      }
+    } finally {
+      if (mounted) setState(() => _menyimpanVerifikasi = false);
+    }
   }
 
   @override
@@ -283,7 +460,24 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
           final r = _riwayat[i];
           final status = (r['status'] as String?) ?? 'siap_ditebus';
           final obat = (r['daftar_obat'] as List?) ?? const [];
-          final sudahDitebus = status == 'ditebus';
+          final alasanTolak = r['alasan_penolakan'] as String?;
+          final (labelStatus, fgStatus, bgStatus) = switch (status) {
+            'ditebus' => (
+                'Sudah Ditebus',
+                TokenStatus.berhasilTeks,
+                TokenStatus.berhasilLatar,
+              ),
+            'ditolak' => (
+                'Ditolak',
+                TokenStatus.bahayaTeks,
+                TokenStatus.bahayaLatar,
+              ),
+            _ => (
+                'Siap Ditebus di Kasir',
+                TokenStatus.informasiTeks,
+                TokenStatus.informasiLatar,
+              ),
+          };
 
           return Container(
             padding: const EdgeInsets.all(TokenJarak.j4),
@@ -309,20 +503,14 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 10, vertical: 4),
                       decoration: BoxDecoration(
-                        color: sudahDitebus
-                            ? TokenStatus.berhasilLatar
-                            : TokenStatus.informasiLatar,
+                        color: bgStatus,
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: Text(
-                        sudahDitebus
-                            ? 'Sudah Ditebus'
-                            : 'Siap Ditebus di Kasir',
+                        labelStatus,
                         style: TokenTipografi.keterangan.copyWith(
                           fontWeight: FontWeight.w700,
-                          color: sudahDitebus
-                              ? TokenStatus.berhasilTeks
-                              : TokenStatus.informasiTeks,
+                          color: fgStatus,
                         ),
                       ),
                     ),
@@ -340,9 +528,29 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
                       .join(', '),
                   style: TokenTipografi.keterangan,
                 ),
+                if (status == 'ditolak' &&
+                    alasanTolak != null &&
+                    alasanTolak.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: TokenStatus.bahayaLatar,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      'Alasan penolakan: $alasanTolak',
+                      style: TokenTipografi.keterangan.copyWith(
+                        color: TokenStatus.bahayaTeks,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 6),
                 Text(
-                  'Diverifikasi oleh ${r['nama_apoteker'] ?? 'Apoteker'} · ${formatTanggalJam(r['diverifikasi_pada'] as String? ?? '')}',
+                  'Diputuskan oleh ${r['nama_apoteker'] ?? 'Apoteker'} · ${formatTanggalJam(r['diverifikasi_pada'] as String? ?? '')}',
                   style: TokenTipografi.keterangan
                       .copyWith(color: TokenTeks.sekunder),
                 ),
@@ -359,15 +567,15 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
     final peringatan =
         (_hasil?['peringatan'] as List?)?.cast<Map<String, dynamic>>() ?? [];
 
-    if (_terverifikasi && _tab == 0) {
+    if ((_terverifikasi || _ditolak) && _tab == 0) {
       final waktu = _waktuVerifikasi ?? DateTime.now();
       final jamStr =
           '${waktu.hour.toString().padLeft(2, '0')}:${waktu.minute.toString().padLeft(2, '0')}';
 
       return Scaffold(
-        appBar: const AppBarPharma(
+        appBar: AppBarPharma(
           peranLabel: 'APOTEKER',
-          subjudul: 'Hasil Verifikasi Resep',
+          subjudul: _ditolak ? 'Resep Ditolak' : 'Hasil Verifikasi Resep',
         ),
         body: ListView(
           padding: const EdgeInsets.all(TokenJarak.j4),
@@ -375,35 +583,61 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
             Container(
               padding: const EdgeInsets.all(TokenJarak.j4),
               decoration: BoxDecoration(
-                color: TokenStatus.berhasilLatar,
+                color: _ditolak
+                    ? TokenStatus.bahayaLatar
+                    : TokenStatus.berhasilLatar,
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(
-                  color: TokenStatus.berhasilTeks.withValues(alpha: 0.35),
+                  color: (_ditolak
+                          ? TokenStatus.bahayaTeks
+                          : TokenStatus.berhasilTeks)
+                      .withValues(alpha: 0.35),
                 ),
               ),
               child: Column(
                 children: [
-                  const Icon(
-                    LucideIcons.checkCircle2,
+                  Icon(
+                    _ditolak ? LucideIcons.xCircle : LucideIcons.checkCircle2,
                     size: 44,
-                    color: TokenStatus.berhasilTeks,
+                    color: _ditolak
+                        ? TokenStatus.bahayaTeks
+                        : TokenStatus.berhasilTeks,
                   ),
                   const SizedBox(height: TokenJarak.j2),
                   Text(
-                    'Resep Terverifikasi & Dikirim ke Kasir POS',
+                    _ditolak
+                        ? 'Resep Ditolak oleh Apoteker'
+                        : 'Resep Terverifikasi & Dikirim ke Kasir POS',
                     textAlign: TextAlign.center,
                     style: TokenTipografi.seksi.copyWith(
-                      color: TokenStatus.berhasilTeks,
+                      color: _ditolak
+                          ? TokenStatus.bahayaTeks
+                          : TokenStatus.berhasilTeks,
                     ),
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'No. Resep: ${_nomorResepTersimpan ?? '-'} · Pukul $jamStr · Status: Siap Ditebus',
+                    _ditolak
+                        ? 'No. Resep: ${_nomorResepTersimpan ?? '-'} · Pukul $jamStr · Tidak diteruskan ke Kasir'
+                        : 'No. Resep: ${_nomorResepTersimpan ?? '-'} · Pukul $jamStr · Status: Siap Ditebus',
                     textAlign: TextAlign.center,
                     style: TokenTipografi.keterangan.copyWith(
-                      color: TokenStatus.berhasilTeks,
+                      color: _ditolak
+                          ? TokenStatus.bahayaTeks
+                          : TokenStatus.berhasilTeks,
                     ),
                   ),
+                  if (_ditolak && _alasanPenolakan != null) ...[
+                    const SizedBox(height: TokenJarak.j2),
+                    Text(
+                      'Alasan: $_alasanPenolakan',
+                      textAlign: TextAlign.center,
+                      style: TokenTipografi.tabel.copyWith(
+                        color: TokenStatus.bahayaTeks,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -462,11 +696,13 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
                   ),
                   const Divider(height: TokenJarak.j4),
                   Text(
-                    peringatan.isEmpty
-                        ? 'AI Safety Checker: Tidak ditemukan interaksi berbahaya.'
-                        : 'AI Safety Checker: ${peringatan.length} peringatan interaksi telah ditinjau & disetujui apoteker.',
+                    _ditolak
+                        ? 'Resep ditolak. Hubungi dokter penulis resep untuk konfirmasi.'
+                        : 'Resep diverifikasi apoteker · Siap ditebus',
                     style: TokenTipografi.keterangan.copyWith(
-                      color: TokenStatus.berhasilTeks,
+                      color: _ditolak
+                          ? TokenStatus.bahayaTeks
+                          : TokenStatus.berhasilTeks,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -475,11 +711,12 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
             ),
             const SizedBox(height: TokenJarak.j5),
             TombolPos(
-              label: 'Lihat Riwayat Resep Terverifikasi',
+              label: 'Lihat Riwayat Resep',
               ikon: LucideIcons.clipboardList,
               onPressed: () {
                 setState(() {
                   _terverifikasi = false;
+                  _ditolak = false;
                   _tab = 1;
                 });
                 _muatRiwayat();
@@ -487,7 +724,7 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
             ),
             const SizedBox(height: TokenJarak.j2),
             TombolPos(
-              label: 'Verifikasi Resep Baru',
+              label: 'Periksa Resep Baru',
               jenis: JenisTombol.sekunder,
               ikon: LucideIcons.plus,
               onPressed: _resetResepBaru,
@@ -845,6 +1082,23 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
                                   );
                                 }),
                               const SizedBox(height: TokenJarak.j2),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Text(
+                                  (_hasil?['disclaimer'] as String?) ??
+                                      'Hasil AI bersifat pendukung keputusan. Perubahan terapi hanya oleh dokter penulis resep.',
+                                  style: TokenTipografi.keterangan.copyWith(
+                                    color: Colors.white.withValues(alpha: 0.95),
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: TokenJarak.j3),
                               if (_terverifikasi)
                                 Container(
                                   width: double.infinity,
@@ -868,18 +1122,35 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
                                         ),
                                       ),
                                       Text(
-                                        'Saran klinis diterapkan · Resep siap diserahkan',
+                                        'Resep diverifikasi apoteker · Siap ditebus',
                                         style: TokenTipografi.keterangan,
                                       ),
                                     ],
                                   ),
                                 )
                               else
-                                TombolPos(
-                                  label: 'Verifikasi Apoteker',
-                                  ikon: LucideIcons.checkCircle2,
-                                  memuat: _menyimpanVerifikasi,
-                                  onPressed: _verifikasiDanSimpan,
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: TombolPos(
+                                        label: 'Verifikasi',
+                                        ikon: LucideIcons.checkCircle2,
+                                        memuat: _menyimpanVerifikasi,
+                                        onPressed: _verifikasiDanSimpan,
+                                      ),
+                                    ),
+                                    const SizedBox(width: TokenJarak.j2),
+                                    Expanded(
+                                      child: TombolPos(
+                                        label: 'Tolak Resep',
+                                        jenis: JenisTombol.bahaya,
+                                        ikon: LucideIcons.xCircle,
+                                        onPressed: _menyimpanVerifikasi
+                                            ? null
+                                            : _tolakResepDialog,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                             ],
                           ),

@@ -51,6 +51,8 @@ describe('Modul AI PharmaPOS (Cek Interaksi & AI Insight)', () => {
     expect(data.status_keamanan).toBe('tinggi');
     expect(data.jumlah_interaksi).toBeGreaterThanOrEqual(1);
     expect(data.peringatan[0].judul).toContain('Simvastatin');
+    expect(data.disclaimer).toContain('pendukung keputusan');
+    expect(data.peringatan[0].saran).not.toContain('ganti antibiotik ke Azitromisin');
   });
 
   it('GET /api/v1/ai/insight mengembalikan ringkasan, tren 7 hari, distribusi 5 metode bayar, forecast, dan RFM', async () => {
@@ -110,5 +112,89 @@ describe('Modul AI PharmaPOS (Cek Interaksi & AI Insight)', () => {
       headers: { authorization: `Bearer ${tokenPemilik}` },
     });
     expect(antreanSetelah.json().data.some((r: { id: number }) => r.id === created.id)).toBe(false);
+  });
+
+  it('POST /api/v1/resep-terverifikasi/tolak hanya untuk peran apa, wajib alasan >= 10 karakter, tidak muncul di antrean kasir', async () => {
+    const apaUsername = `apa_${Date.now().toString().slice(-6)}`;
+    // Buat akun APA
+    const buatApa = await app.inject({
+      method: 'POST',
+      url: '/api/v1/pengguna',
+      headers: { authorization: `Bearer ${tokenPemilik}` },
+      payload: { username: apaUsername, nama_lengkap: 'APA AI', peran: 'apa', kata_sandi_awal: 'Rahasia123' },
+    });
+    expect(buatApa.statusCode).toBe(201);
+    const m1 = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/masuk',
+      payload: { username: apaUsername, kata_sandi: 'Rahasia123' },
+    });
+    const t1 = m1.json().data.token_akses as string;
+    await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/ganti-sandi',
+      headers: { authorization: `Bearer ${t1}` },
+      payload: { kata_sandi_lama: 'Rahasia123', kata_sandi_baru: 'SandiBaru1' },
+    });
+    const m2 = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/masuk',
+      payload: { username: apaUsername, kata_sandi: 'SandiBaru1' },
+    });
+    const tokenApa = m2.json().data.token_akses as string;
+
+    const payloadDasar = {
+      nama_dokter: 'dr. Rina Kusuma, Sp.PD',
+      nama_pasien: 'Siti Aminah, 40 th',
+      daftar_obat: [{ nama: 'Warfarin 2 mg', dosis: '1x1', jumlah: '10 tab' }],
+    };
+
+    // Pemilik tidak boleh menolak resep klinis -> 403
+    const bukanApa = await app.inject({
+      method: 'POST',
+      url: '/api/v1/resep-terverifikasi/tolak',
+      headers: { authorization: `Bearer ${tokenPemilik}` },
+      payload: { ...payloadDasar, alasan_penolakan: 'Interaksi obat berisiko tinggi' },
+    });
+    expect(bukanApa.statusCode).toBe(403);
+
+    // Alasan < 10 karakter -> 400 (VALIDASI_GAGAL)
+    const alasanPendek = await app.inject({
+      method: 'POST',
+      url: '/api/v1/resep-terverifikasi/tolak',
+      headers: { authorization: `Bearer ${tokenApa}` },
+      payload: { ...payloadDasar, alasan_penolakan: 'Salah' },
+    });
+    expect(alasanPendek.statusCode).toBe(400);
+
+    // Tolak valid -> 201 status ditolak
+    const tolak = await app.inject({
+      method: 'POST',
+      url: '/api/v1/resep-terverifikasi/tolak',
+      headers: { authorization: `Bearer ${tokenApa}` },
+      payload: {
+        ...payloadDasar,
+        alasan_penolakan: 'Interaksi obat berisiko tinggi, perlu konfirmasi dokter',
+      },
+    });
+    expect(tolak.statusCode).toBe(201);
+    const dTolak = tolak.json().data;
+    expect(dTolak.status).toBe('ditolak');
+    expect(dTolak.alasan_penolakan).toContain('Interaksi obat');
+
+    // Tidak muncul di siap_ditebus, muncul di filter ditolak
+    const siap = await app.inject({
+      method: 'GET',
+      url: '/api/v1/resep-terverifikasi?status=siap_ditebus',
+      headers: { authorization: `Bearer ${tokenApa}` },
+    });
+    expect(siap.json().data.some((r: { id: number }) => r.id === dTolak.id)).toBe(false);
+
+    const daftarDitolak = await app.inject({
+      method: 'GET',
+      url: '/api/v1/resep-terverifikasi?status=ditolak',
+      headers: { authorization: `Bearer ${tokenApa}` },
+    });
+    expect(daftarDitolak.json().data.some((r: { id: number }) => r.id === dTolak.id)).toBe(true);
   });
 });
