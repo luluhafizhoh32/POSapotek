@@ -59,6 +59,26 @@ class BarangCache {
   });
 }
 
+class KeranjangDitahan {
+  final int id;
+  final int penggunaId;
+  final String label;
+  final String payloadJson;
+  final int totalEstimasi;
+  final int jumlahItem;
+  final String dibuatPada;
+
+  const KeranjangDitahan({
+    required this.id,
+    required this.penggunaId,
+    required this.label,
+    required this.payloadJson,
+    required this.totalEstimasi,
+    required this.jumlahItem,
+    required this.dibuatPada,
+  });
+}
+
 abstract interface class BasisDataLokal {
   factory BasisDataLokal.bukaBerkas() => impl.buatBasisDataBerkas();
   factory BasisDataLokal.memori() => impl.buatBasisDataMemori();
@@ -85,6 +105,15 @@ abstract interface class BasisDataLokal {
   Future<void> hapusSemuaAntreanPengguna(int penggunaId);
   Future<void> simpanCacheBarang(List<Map<String, dynamic>> items);
   Future<List<BarangCache>> cariCacheBarang(String q);
+  Future<int> simpanDitahan({
+    required int penggunaId,
+    required String label,
+    required String payloadJson,
+    required int totalEstimasi,
+    required int jumlahItem,
+  });
+  Future<List<KeranjangDitahan>> daftarDitahan(int penggunaId);
+  Future<void> hapusDitahan(int id);
   Future<void> close();
 }
 

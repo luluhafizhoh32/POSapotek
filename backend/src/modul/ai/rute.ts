@@ -507,6 +507,7 @@ PERTANYAAN (${u.peran}): ${pertanyaan}`;
     daftar_obat: z
       .array(
         z.object({
+          barang_id: z.number().int().positive().nullable().optional(),
           nama: z.string().trim().min(1).max(200),
           dosis: z.string().trim().max(160).optional().default('Sesuai anjuran dokter'),
           jumlah: z.string().trim().max(60).optional().default('1'),

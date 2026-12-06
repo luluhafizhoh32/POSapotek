@@ -75,7 +75,7 @@ class _LayarSuratPesananState extends ConsumerState<LayarSuratPesanan> {
                       ikon: LucideIcons.fileText,
                       judul: 'Belum ada Surat Pesanan',
                       keterangan:
-                          'Surat Pesanan dibuat dari item Defekta lalu ditandatangani Apoteker Penanggung Jawab (APA).',
+                          'Surat Pesanan dibuat dari item Defekta lalu ditandatangani Apoteker Penanggung Jawab.',
                     )
                   : RefreshIndicator(
                       onRefresh: _muat,
@@ -128,7 +128,7 @@ class _LayarSuratPesananState extends ConsumerState<LayarSuratPesanan> {
                                     if (peran == 'apa' &&
                                         status == 'menunggu_ttd')
                                       TombolPos(
-                                        label: 'Tandatangani APA',
+                                        label: 'Tandatangani Apoteker',
                                         penuh: false,
                                         onPressed: () => _tandatangani(
                                             (sp['id'] as num).toInt()),

@@ -1,9 +1,9 @@
 import 'dart:async';
+import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:mobile_scanner/mobile_scanner.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 import 'package:uuid/uuid.dart';
 import '../../../app/komponen.dart';
 import '../../../app/komponen_v2.dart';
@@ -14,7 +14,10 @@ import '../../../inti/galat.dart';
 import '../../../inti/klien_api.dart';
 import '../../../inti/printer.dart';
 import '../../../inti/sesi.dart';
+import '../../antrean/tampilan/layar_antrean.dart';
 import '../data/penjualan_repositori.dart';
+import '../state/ditahan_provider.dart';
+import 'layar_pindai_barcode.dart';
 
 class ItemKeranjang {
   final ItemBarangPos barang;
@@ -62,7 +65,6 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
   final List<ItemKeranjang> _keranjang = [];
   List<ItemBarangPos> _hasilCari = [];
   String _filterGolongan = 'semua';
-  bool _pelangganMember = false;
   Map<String, String>? _resep;
   int? _resepTerverifikasiId;
   List<Map<String, dynamic>> _resepSiapTebus = [];
@@ -107,38 +109,116 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
   Future<void> _pilihResepTerverifikasi(Map<String, dynamic> r) async {
     final repo = ref.read(penjualanRepositoriProvider);
     final daftarObat = (r['daftar_obat'] as List?) ?? const [];
-    final tidakKetemu = <String>[];
+    final ketemu = <({ItemBarangPos barang, int jumlah})>[];
+    final bermasalah = <String>[];
+
+    final semuaKatalog = await repo.cariBarang(q: '');
 
     for (final raw in daftarObat) {
       final o = raw as Map<String, dynamic>;
       final nama = (o['nama'] as String? ?? '').trim();
-      if (nama.isEmpty) continue;
-      final kataPertama = nama.split(' ').first;
-      final cocok = await repo.cariBarang(q: kataPertama);
-      if (cocok.isNotEmpty) {
-        _tambahKeKeranjang(cocok.first);
+      final barangId = (o['barang_id'] as num?)?.toInt();
+      final qtyMatch =
+          RegExp(r'\d+').firstMatch((o['jumlah'] ?? '1').toString());
+      final qty = int.tryParse(qtyMatch?.group(0) ?? '1') ?? 1;
+      if (nama.isEmpty && barangId == null) continue;
+
+      ItemBarangPos? cocok;
+      if (barangId != null) {
+        final byId = semuaKatalog.where((b) => b.id == barangId);
+        if (byId.isNotEmpty) cocok = byId.first;
+      }
+      if (cocok == null && nama.isNotEmpty) {
+        final byExact = await repo.cariBarang(q: nama);
+        if (byExact.isNotEmpty) {
+          cocok = byExact.first;
+        } else {
+          final kataPertama = nama.split(' ').first;
+          final byFirst = await repo.cariBarang(q: kataPertama);
+          if (byFirst.isNotEmpty) cocok = byFirst.first;
+        }
+      }
+
+      if (cocok == null) {
+        bermasalah.add('$nama (tidak ada di katalog stok)');
+      } else if (cocok.stokTotal < qty) {
+        bermasalah.add(
+          '${cocok.nama} (butuh $qty, stok tersedia ${cocok.stokTotal})',
+        );
       } else {
-        tidakKetemu.add(nama);
+        ketemu.add((barang: cocok, jumlah: qty));
       }
     }
 
     if (!mounted) return;
+
+    if (bermasalah.isNotEmpty) {
+      final lanjut = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Sebagian Obat Tidak Tersedia'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Beberapa obat pada resep ini belum tersedia atau stoknya kurang:',
+              ),
+              const SizedBox(height: 10),
+              for (final item in bermasalah)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('• '),
+                      Expanded(child: Text(item)),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Batalkan'),
+            ),
+            if (ketemu.isNotEmpty)
+              FilledButton(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('Lanjut tanpa obat ini'),
+              ),
+          ],
+        ),
+      );
+      if (lanjut != true || !mounted) return;
+    }
+
+    for (final k in ketemu) {
+      for (int i = 0; i < k.jumlah; i++) {
+        _tambahKeKeranjang(k.barang);
+      }
+    }
+
     setState(() {
       _resepTerverifikasiId = (r['id'] as num).toInt();
       _resep = {
         'nomor_resep': (r['nomor_resep'] as String?) ?? '-',
         'nama_dokter': (r['nama_dokter'] as String?) ?? '-',
         'nama_pasien': (r['nama_pasien'] as String?) ?? '-',
-        'tanggal_resep': DateTime.now().toIso8601String().substring(0, 10),
+        'tanggal_resep': formatIsoTanggal(DateTime.now()),
       };
-      if (tidakKetemu.isNotEmpty) {
-        _pesanInfo =
-            'Resep ${r['nomor_resep']} dimuat. Obat belum otomatis cocok di katalog: ${tidakKetemu.join(', ')}.';
-      } else {
-        _pesanInfo =
-            'Resep ${r['nomor_resep']} dari Apoteker dimuat ke keranjang.';
-      }
+      _pesanInfo = null;
     });
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Resep ${r['nomor_resep']} (${ketemu.length} obat) dimasukkan ke keranjang.',
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> _bukaDaftarResepSiapTebus() async {
@@ -210,9 +290,10 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
                                   style: TokenTipografi.dasar
                                       .copyWith(fontWeight: FontWeight.w700),
                                 ),
-                                StatusBadge(
-                                  label: 'Terverifikasi APA',
+                                const ChipStatus(
+                                  label: 'Terverifikasi Apoteker',
                                   varian: VarianStatus.success,
+                                  padat: true,
                                 ),
                               ],
                             ),
@@ -223,15 +304,22 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
                             ),
                             const SizedBox(height: 2),
                             Text(
+                              '${obat.length} obat · ${formatTanggalJam(r['diverifikasi_pada'])}',
+                              style: TokenTipografi.keterangan,
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
                               obat
-                                  .map((o) =>
-                                      (o as Map<String, dynamic>)['nama'])
+                                  .map((o) {
+                                    final m = o as Map<String, dynamic>;
+                                    return '${m['nama']} (${m['jumlah'] ?? '1'})';
+                                  })
                                   .join(', '),
                               style: TokenTipografi.keterangan,
                             ),
                             const SizedBox(height: TokenJarak.j2),
                             TombolPos(
-                              label: 'Ambil ke Keranjang',
+                              label: 'Masukkan ke Keranjang',
                               ikon: LucideIcons.shoppingCart,
                               onPressed: () {
                                 Navigator.pop(ctx);
@@ -266,37 +354,94 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
   }
 
   Future<void> _pindaiBarcode() async {
-    final kode = await showModalBottomSheet<String>(
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => LayarPindaiBarcode(
+          onKodeTerpindai: (kode) async {
+            final repo = ref.read(penjualanRepositoriProvider);
+            var res = await repo.cariBarang(barcode: kode);
+            if (res.isEmpty) {
+              res = await repo.cariBarang(q: kode);
+            }
+            if (res.isEmpty) return null;
+            if (mounted) _tambahKeKeranjang(res.first);
+            return res.first.nama;
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<void> _tahanTransaksi() async {
+    if (_keranjang.isEmpty) return;
+    final labelCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
       context: context,
-      isScrollControlled: true,
-      builder: (ctx) => SizedBox(
-        height: 400,
-        child: Column(
+      builder: (ctx) => AlertDialog(
+        title: const Text('Tahan Transaksi'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            AppBar(title: const Text('Pindai Barcode')),
-            Expanded(
-              child: MobileScanner(
-                onDetect: (capture) {
-                  final val = capture.barcodes.firstOrNull?.rawValue;
-                  if (val != null && val.isNotEmpty) {
-                    Navigator.of(ctx).pop(val);
-                  }
-                },
+            const Text(
+              'Simpan keranjang sementara tanpa memotong stok. Anda dapat melanjutkannya dari tab Ditahan.',
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: labelCtrl,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'Nama / catatan pelanggan (opsional)',
+                hintText: 'Contoh: Ibu baju merah',
               ),
             ),
           ],
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Tahan'),
+          ),
+        ],
       ),
     );
-    if (kode == null || kode.isEmpty) return;
-    final res =
-        await ref.read(penjualanRepositoriProvider).cariBarang(barcode: kode);
+    final label = labelCtrl.text.trim();
+    labelCtrl.dispose();
+    if (ok != true || !mounted) return;
+
+    final items = _keranjang
+        .map((k) => {
+              'id': k.barang.id,
+              'kode': k.barang.kode,
+              'barcode': k.barang.barcode,
+              'nama': k.barang.nama,
+              'golongan': k.barang.golongan,
+              'satuan': k.barang.satuan,
+              'harga_jual': k.barang.hargaJual,
+              'stok_total': k.barang.stokTotal,
+              'jumlah': k.jumlah,
+            })
+        .toList();
+    await ref.read(ditahanProvider.notifier).tahanKeranjang(
+          label: label.isEmpty ? 'Pelanggan (${formatJam(DateTime.now())})' : label,
+          items: items,
+        );
     if (!mounted) return;
-    if (res.isEmpty) {
-      setState(() => _pesanInfo = 'Barcode tidak dikenal.');
-    } else {
-      _tambahKeKeranjang(res.first);
-    }
+    setState(() {
+      _keranjang.clear();
+      _resep = null;
+      _resepTerverifikasiId = null;
+      _kunciIdempoten = const Uuid().v4();
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Transaksi ditahan. Buka tab Ditahan untuk melanjutkan.'),
+      ),
+    );
   }
 
   void _tambahKeKeranjang(ItemBarangPos barang) {
@@ -369,34 +514,50 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
   }
 
   Future<void> _isiResepDialog() async {
-    final noCtrl =
-        TextEditingController(text: _resep?['nomor_resep'] ?? 'RSP-001');
-    final dokterCtrl = TextEditingController(
-        text: _resep?['nama_dokter'] ?? 'dr. Rina Kusuma, Sp.PD');
+    final noCtrl = TextEditingController(text: _resep?['nomor_resep'] ?? '');
+    final dokterCtrl =
+        TextEditingController(text: _resep?['nama_dokter'] ?? '');
     final pasienCtrl =
         TextEditingController(text: _resep?['nama_pasien'] ?? '');
-    final tglCtrl = TextEditingController(
-      text: _resep?['tanggal_resep'] ??
-          DateTime.now().toIso8601String().substring(0, 10),
-    );
+    DateTime tanggalResep =
+        DateTime.tryParse(_resep?['tanggal_resep'] ?? '') ?? DateTime.now();
+
     final ok = await tampilkanDialogPos<bool>(
       context: context,
       judul: 'Data Resep Dokter',
-      isi: SizedBox(
-        width: 320,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              IsianTeksPos(controller: noCtrl, label: 'Nomor Resep'),
-              const SizedBox(height: TokenJarak.j2),
-              IsianTeksPos(controller: dokterCtrl, label: 'Nama Dokter'),
-              const SizedBox(height: TokenJarak.j2),
-              IsianTeksPos(controller: pasienCtrl, label: 'Nama Pasien'),
-              const SizedBox(height: TokenJarak.j2),
-              IsianTeksPos(
-                  controller: tglCtrl, label: 'Tanggal Resep (YYYY-MM-DD)'),
-            ],
+      isi: StatefulBuilder(
+        builder: (ctx, setStateDialog) => SizedBox(
+          width: 320,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IsianTeksPos(
+                  controller: noCtrl,
+                  label: 'Nomor Resep',
+                  placeholder: 'Contoh: RSP-001',
+                ),
+                const SizedBox(height: TokenJarak.j2),
+                IsianTeksPos(
+                  controller: dokterCtrl,
+                  label: 'Nama Dokter',
+                  placeholder: 'Nama dokter penulis resep',
+                ),
+                const SizedBox(height: TokenJarak.j2),
+                IsianTeksPos(
+                  controller: pasienCtrl,
+                  label: 'Nama Pasien',
+                  placeholder: 'Nama lengkap pasien',
+                ),
+                const SizedBox(height: TokenJarak.j2),
+                PilihTanggal(
+                  label: 'Tanggal Resep',
+                  nilai: tanggalResep,
+                  tanggalMaks: DateTime.now(),
+                  onPilih: (dt) => setStateDialog(() => tanggalResep = dt),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -426,7 +587,7 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
           'nomor_resep': noCtrl.text.trim(),
           'nama_dokter': dokterCtrl.text.trim(),
           'nama_pasien': pasienCtrl.text.trim(),
-          'tanggal_resep': tglCtrl.text.trim(),
+          'tanggal_resep': formatIsoTanggal(tanggalResep),
         };
       });
     }
@@ -496,6 +657,42 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
   @override
   Widget build(BuildContext context) {
     final printerMac = ref.watch(sesiProvider).printerMac;
+    final antreanCount = ref
+        .watch(antreanProvider)
+        .where((e) => e.status == 'tertunda' || e.status == 'gagal')
+        .length;
+
+    // Pulihkan keranjang dari tab Ditahan jika ada
+    ref.listen<List<Map<String, dynamic>>?>(keranjangDipulihkanProvider,
+        (prev, next) {
+      if (next != null && next.isNotEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          setState(() {
+            _keranjang.clear();
+            for (final m in next) {
+              _keranjang.add(
+                ItemKeranjang(
+                  barang: ItemBarangPos(
+                    id: (m['id'] as num).toInt(),
+                    kode: (m['kode'] as String?) ?? '',
+                    barcode: m['barcode'] as String?,
+                    nama: (m['nama'] as String?) ?? '',
+                    golongan: (m['golongan'] as String?) ?? 'bebas',
+                    satuan: (m['satuan'] as String?) ?? 'strip',
+                    hargaJual: (m['harga_jual'] as num).toInt(),
+                    stokTotal: (m['stok_total'] as num?)?.toInt() ?? 0,
+                  ),
+                  jumlah: (m['jumlah'] as num).toInt(),
+                ),
+              );
+            }
+          });
+          ref.read(keranjangDipulihkanProvider.notifier).state = null;
+          _jadwalkanPratinjau();
+        });
+      }
+    });
 
     if (_hasilBerhasil != null || _tertundaTerakhir) {
       return Scaffold(
@@ -666,6 +863,12 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
       ),
       body: Column(
         children: [
+          BannerAntreanOffline(
+            jumlah: antreanCount,
+            onKirimSekarang: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const LayarAntrean()),
+            ),
+          ),
           Padding(
             padding: const EdgeInsets.all(TokenJarak.j3),
             child: Row(
@@ -746,7 +949,7 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
                       const SizedBox(width: TokenJarak.j2),
                       Expanded(
                         child: Text(
-                          '${_resepSiapTebus.length} Resep Terverifikasi APA Siap Ditebus',
+                          '${_resepSiapTebus.length} Resep Terverifikasi Apoteker Siap Ditebus',
                           style: TokenTipografi.tabel.copyWith(
                             color: AppColors.primary,
                             fontWeight: FontWeight.w700,
@@ -801,17 +1004,13 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
                             onPressed: _isiResepDialog,
                           ),
                           ActionChip(
-                            avatar: Icon(
-                              _pelangganMember
-                                  ? LucideIcons.userCheck
-                                  : LucideIcons.userPlus,
+                            avatar: const Icon(
+                              LucideIcons.pauseCircle,
                               size: 16,
-                              color: TokenAksi.utama,
+                              color: AppColors.warning,
                             ),
-                            label: Text(
-                                _pelangganMember ? 'Member Aktif' : '+ Member'),
-                            onPressed: () => setState(
-                                () => _pelangganMember = !_pelangganMember),
+                            label: const Text('Tahan'),
+                            onPressed: _tahanTransaksi,
                           ),
                         ],
                       ),
@@ -1036,10 +1235,7 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
                                                 BorderRadius.circular(6),
                                           ),
                                           child: Text(
-                                            b.golongan == 'keras'
-                                                ? 'Obat Keras (K)'
-                                                : b.golongan
-                                                    .replaceAll('_', ' '),
+                                            labelGolongan(b.golongan),
                                             style: TokenTipografi.keterangan
                                                 .copyWith(
                                               fontWeight: FontWeight.w600,
@@ -1156,20 +1352,63 @@ class _PanelPembayaran extends ConsumerStatefulWidget {
 class _PanelPembayaranState extends ConsumerState<_PanelPembayaran> {
   String _cara = 'tunai';
   final _uangCtrl = TextEditingController();
+  final _bankEdcCtrl = TextEditingController();
+  final _refCtrl = TextEditingController();
   int _uangDiterima = 0;
   bool _memuat = false;
+  bool _memuatPengaturan = true;
   String? _pesanGalat;
 
-  InfoPembayaranNontunai? _nontunai;
-  Timer? _pollingTimer;
-  Timer? _countdownTimer;
-  int _sisaDetik = 0;
+  // Data pengaturan pembayaran apotek (QRIS statis & rekening bank)
+  String? _qrisLampiranId;
+  Uint8List? _qrisBytes;
+  String? _bankNama;
+  String? _bankNomor;
+  String? _bankAtasNama;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(_muatPengaturanPembayaran);
+  }
+
+  Future<void> _muatPengaturanPembayaran() async {
+    try {
+      final k = ref.read(klienApiProvider);
+      final res = await k.kirim(() => k.dio.get('/pengaturan'));
+      final data = res.data['data'] as Map<String, dynamic>?;
+      if (data != null && mounted) {
+        final qrisId = data['qris_lampiran_id'] as String?;
+        setState(() {
+          _qrisLampiranId = qrisId;
+          _bankNama = data['bank_nama'] as String?;
+          _bankNomor = data['bank_nomor_rekening'] as String?;
+          _bankAtasNama = data['bank_atas_nama'] as String?;
+        });
+        if (qrisId != null && qrisId.isNotEmpty) {
+          try {
+            final imgRes = await k.dio.get<List<int>>(
+              '/lampiran/$qrisId',
+              options: Options(responseType: ResponseType.bytes),
+            );
+            if (mounted && imgRes.data != null) {
+              setState(() => _qrisBytes = Uint8List.fromList(imgRes.data!));
+            }
+          } catch (_) {}
+        }
+      }
+    } catch (_) {
+      // Abaikan jika offline atau mock test tidak menyediakan /pengaturan
+    } finally {
+      if (mounted) setState(() => _memuatPengaturan = false);
+    }
+  }
 
   @override
   void dispose() {
     _uangCtrl.dispose();
-    _pollingTimer?.cancel();
-    _countdownTimer?.cancel();
+    _bankEdcCtrl.dispose();
+    _refCtrl.dispose();
     super.dispose();
   }
 
@@ -1220,91 +1459,66 @@ class _PanelPembayaranState extends ConsumerState<_PanelPembayaran> {
     }
   }
 
-  Future<void> _mulaiNontunai(String cara) async {
+  Future<void> _simpanNontunaiKonfirmasi() async {
     if (widget.sedangOffline) {
       setState(() => _pesanGalat =
-          'Pembayaran QRIS/transfer membutuhkan koneksi internet.');
+          'Pembayaran non-tunai membutuhkan koneksi internet.');
       return;
     }
+    final bankEdc = _bankEdcCtrl.text.trim();
+    final refText = _refCtrl.text.trim();
+
+    if (_cara == 'debit' && (bankEdc.isEmpty || refText.isEmpty)) {
+      setState(() => _pesanGalat =
+          'Masukkan nama bank dan nomor referensi/approval dari struk mesin EDC.');
+      return;
+    }
+    if (_cara == 'transfer' && refText.isEmpty) {
+      setState(() => _pesanGalat =
+          'Masukkan nama pengirim atau nomor referensi transfer.');
+      return;
+    }
+
     setState(() {
       _memuat = true;
       _pesanGalat = null;
     });
-    try {
-      final info = await ref
-          .read(penjualanRepositoriProvider)
-          .buatPembayaranNontunai(cara, widget.total);
-      if (!mounted) return;
-      setState(() {
-        _nontunai = info;
-        _sisaDetik = info.kedaluwarsaPada
-            .difference(DateTime.now())
-            .inSeconds
-            .clamp(0, 3600);
-      });
-      _mulaiPolling(info.id);
-    } on GalatApi catch (g) {
-      if (mounted) {
-        setState(() => _pesanGalat = g.adalahGalatJaringan
-            ? 'Pembayaran QRIS/transfer membutuhkan koneksi internet.'
-            : g.pesan);
-      }
-    } finally {
-      if (mounted) setState(() => _memuat = false);
-    }
-  }
-
-  void _mulaiPolling(String pembayaranId) {
-    _pollingTimer?.cancel();
-    _countdownTimer?.cancel();
-
-    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted) return;
-      setState(() {
-        if (_sisaDetik > 0) _sisaDetik--;
-      });
-    });
-
-    _pollingTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
-      try {
-        final cek = await ref
-            .read(penjualanRepositoriProvider)
-            .cekPembayaranNontunai(pembayaranId);
-        if (!mounted) return;
-        setState(() => _nontunai = cek);
-        if (cek.status == 'dibayar') {
-          _pollingTimer?.cancel();
-          _countdownTimer?.cancel();
-          await _simpanNontunai(cek.id);
-        } else if (cek.status == 'kedaluwarsa') {
-          _pollingTimer?.cancel();
-          _countdownTimer?.cancel();
-        }
-      } catch (_) {}
-    });
-  }
-
-  Future<void> _simpanNontunai(String pembayaranId) async {
     final payload = {
       'baris': widget.baris
           .map((b) => {'barang_id': b.barangId, 'jumlah': b.jumlah})
           .toList(),
       'cara_bayar': _cara,
       'uang_diterima': null,
-      'pembayaran_nontunai_id': pembayaranId,
+      'pembayaran_nontunai_id': null,
+      'konfirmasi_nontunai': true,
+      if (refText.isNotEmpty) 'referensi_pembayaran': refText,
+      if (_cara == 'debit' && bankEdc.isNotEmpty) 'bank_edc': bankEdc,
       'waktu_perangkat': DateTime.now().toIso8601String(),
+      if (widget.resep != null) 'resep': widget.resep,
     };
-    final hasil = await ref.read(penjualanRepositoriProvider).simpanPenjualan(
-          kunciIdempoten: widget.kunciIdempoten,
-          payload: payload,
-        );
-    if (mounted) Navigator.of(context).pop(_HasilPanelBayar(penjualan: hasil));
+
+    try {
+      final hasil = await ref.read(penjualanRepositoriProvider).simpanPenjualan(
+            kunciIdempoten: widget.kunciIdempoten,
+            payload: payload,
+          );
+      if (mounted) {
+        Navigator.of(context).pop(_HasilPanelBayar(penjualan: hasil));
+      }
+    } on GalatApi catch (g) {
+      if (mounted) setState(() => _pesanGalat = g.pesan);
+    } finally {
+      if (mounted) setState(() => _memuat = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final kembalian = _uangDiterima - widget.total;
     final kurang = _uangDiterima < widget.total;
+    final qrisSiap = _qrisLampiranId != null && _qrisLampiranId!.isNotEmpty;
+    final rekeningSiap = (_bankNama ?? '').isNotEmpty &&
+        (_bankNomor ?? '').isNotEmpty;
 
     return Padding(
       padding: EdgeInsets.only(
@@ -1328,32 +1542,24 @@ class _PanelPembayaranState extends ConsumerState<_PanelPembayaran> {
             Wrap(
               spacing: TokenJarak.j2,
               runSpacing: TokenJarak.j2,
-              children:
-                  ['tunai', 'qris', 'debit', 'transfer', 'ewallet'].map((c) {
-                final terpilih = _cara == c;
-                final label = switch (c) {
-                  'tunai' => 'Tunai',
-                  'qris' => 'QRIS',
-                  'debit' => 'Debit',
-                  'transfer' => 'Transfer',
-                  'ewallet' => 'E-Wallet',
-                  _ => c,
-                };
+              children: const [
+                ('tunai', 'Tunai'),
+                ('qris', 'QRIS / E-Wallet'),
+                ('debit', 'Debit'),
+                ('transfer', 'Transfer'),
+              ].map((c) {
+                final terpilih = _cara == c.$1;
                 return TombolPos(
-                  label: label,
+                  label: c.$2,
                   penuh: false,
                   jenis: terpilih ? JenisTombol.utama : JenisTombol.sekunder,
                   onPressed: () {
-                    _pollingTimer?.cancel();
-                    _countdownTimer?.cancel();
                     setState(() {
-                      _cara = c;
-                      _nontunai = null;
+                      _cara = c.$1;
                       _pesanGalat = null;
+                      _refCtrl.clear();
+                      _bankEdcCtrl.clear();
                     });
-                    if (c != 'tunai') {
-                      _mulaiNontunai(c);
-                    }
                   },
                 );
               }).toList(),
@@ -1368,10 +1574,14 @@ class _PanelPembayaranState extends ConsumerState<_PanelPembayaran> {
               const SizedBox(height: TokenJarak.j2),
               Wrap(
                 spacing: TokenJarak.j2,
+                runSpacing: 6,
                 children: [
                   ActionChip(
                       label: const Text('Uang pas'),
                       onPressed: () => _setNominal(widget.total)),
+                  ActionChip(
+                      label: const Text('Rp20.000'),
+                      onPressed: () => _setNominal(20000)),
                   ActionChip(
                       label: const Text('Rp50.000'),
                       onPressed: () => _setNominal(50000)),
@@ -1381,13 +1591,20 @@ class _PanelPembayaranState extends ConsumerState<_PanelPembayaran> {
                 ],
               ),
               const SizedBox(height: TokenJarak.j3),
-              Text(
-                kurang
-                    ? 'Kurang ${formatRupiah(widget.total - _uangDiterima)}'
-                    : 'Kembalian: ${formatRupiah(kembalian)}',
-                style:
-                    TokenTipografi.angkaTabular(TokenTipografi.seksi).copyWith(
-                  color: kurang ? TokenStatus.bahayaTeks : TokenTeks.utama,
+              Container(
+                padding: const EdgeInsets.all(TokenJarak.j3),
+                decoration: BoxDecoration(
+                  color: kurang ? AppColors.dangerBg : AppColors.successBg,
+                  borderRadius: BorderRadius.circular(TokenRadius.sedang),
+                ),
+                child: Text(
+                  kurang
+                      ? 'Kurang ${formatRupiah(widget.total - _uangDiterima)}'
+                      : 'Kembalian: ${formatRupiah(kembalian)}',
+                  style: TokenTipografi.angkaTabular(TokenTipografi.seksi)
+                      .copyWith(
+                    color: kurang ? AppColors.danger : AppColors.success,
+                  ),
                 ),
               ),
               const SizedBox(height: TokenJarak.j4),
@@ -1396,43 +1613,188 @@ class _PanelPembayaranState extends ConsumerState<_PanelPembayaran> {
                 memuat: _memuat,
                 onPressed: kurang ? null : _simpanTunai,
               ),
-            ] else if (_nontunai != null) ...[
-              Center(
-                child: Column(
+            ] else if (_cara == 'qris') ...[
+              if (_memuatPengaturan)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 24),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (!qrisSiap)
+                const PesanPos(
+                  jenis: JenisPesan.peringatan,
+                  teks:
+                      'QRIS apotek belum diatur, hubungi Owner untuk mengunggah gambar QRIS di menu Pengaturan.',
+                )
+              else ...[
+                Container(
+                  padding: const EdgeInsets.all(TokenJarak.j3),
+                  decoration: BoxDecoration(
+                    color: AppColors.background,
+                    borderRadius: BorderRadius.circular(TokenRadius.sedang),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Column(
+                    children: [
+                      Text(
+                        'Minta pelanggan memindai QRIS apotek ini sebesar ${formatRupiah(widget.total)}',
+                        textAlign: TextAlign.center,
+                        style: TokenTipografi.tabel
+                            .copyWith(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: TokenJarak.j3),
+                      if (_qrisBytes != null)
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: Image.memory(
+                            _qrisBytes!,
+                            height: 220,
+                            fit: BoxFit.contain,
+                          ),
+                        )
+                      else
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 20),
+                          child: Text('Memuat gambar QRIS...'),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: TokenJarak.j3),
+                IsianTeksPos(
+                  controller: _refCtrl,
+                  label: 'Nomor Referensi / Catatan (Opsional)',
+                  placeholder: 'Contoh: QRIS BCA / GoPay',
+                ),
+              ],
+              const SizedBox(height: TokenJarak.j4),
+              TombolPos(
+                label: 'Pembayaran Sudah Diterima',
+                memuat: _memuat,
+                onPressed: qrisSiap ? _simpanNontunaiKonfirmasi : null,
+              ),
+            ] else if (_cara == 'debit') ...[
+              Container(
+                padding: const EdgeInsets.all(TokenJarak.j3),
+                decoration: BoxDecoration(
+                  color: AppColors.infoBg,
+                  borderRadius: BorderRadius.circular(TokenRadius.sedang),
+                ),
+                child: Row(
                   children: [
-                    QrImageView(data: _nontunai!.kodeBayar, size: 180),
-                    const SizedBox(height: TokenJarak.j2),
-                    Text(
-                      '${(_sisaDetik ~/ 60).toString().padLeft(2, '0')}:${(_sisaDetik % 60).toString().padLeft(2, '0')}',
-                      style: TokenTipografi.angkaTabular(TokenTipografi.seksi),
-                    ),
-                    const SizedBox(height: TokenJarak.j2),
-                    LencanaStatusPos(
-                      status: _nontunai!.status == 'kedaluwarsa'
-                          ? 'kedaluwarsa'
-                          : 'menunggu',
-                    ),
-                    if (_nontunai!.status == 'kedaluwarsa') ...[
-                      const SizedBox(height: TokenJarak.j3),
-                      TombolPos(
-                        label: 'Buat Ulang Kode',
-                        onPressed: () => _mulaiNontunai(_cara),
+                    const Icon(LucideIcons.creditCard,
+                        size: 20, color: AppColors.info),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Gesek atau tap kartu debit pelanggan di mesin EDC sebesar ${formatRupiah(widget.total)}, lalu catat data struk EDC di bawah.',
+                        style: TokenTipografi.tabel
+                            .copyWith(color: AppColors.textPrimary),
                       ),
-                    ],
-                    if (modeDev && _nontunai!.status == 'menunggu') ...[
-                      const SizedBox(height: TokenJarak.j3),
-                      TombolPos(
-                        label: 'Simulasi Bayar',
-                        jenis: JenisTombol.sekunder,
-                        onPressed: () async {
-                          await ref
-                              .read(penjualanRepositoriProvider)
-                              .simulasiBayar(_nontunai!.id);
-                        },
-                      ),
-                    ],
+                    ),
                   ],
                 ),
+              ),
+              const SizedBox(height: TokenJarak.j3),
+              IsianTeksPos(
+                controller: _bankEdcCtrl,
+                label: 'Nama Bank Kartu / EDC',
+                placeholder: 'Contoh: BCA, BRI, Mandiri, BRK Syariah',
+              ),
+              const SizedBox(height: TokenJarak.j2),
+              IsianTeksPos(
+                controller: _refCtrl,
+                label: 'Nomor Approval / Referensi EDC',
+                placeholder: 'Contoh: APPR 482910',
+              ),
+              const SizedBox(height: TokenJarak.j4),
+              TombolPos(
+                label: 'Pembayaran Sudah Diterima',
+                memuat: _memuat,
+                onPressed: _simpanNontunaiKonfirmasi,
+              ),
+            ] else if (_cara == 'transfer') ...[
+              if (_memuatPengaturan)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 24),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (!rekeningSiap)
+                const PesanPos(
+                  jenis: JenisPesan.peringatan,
+                  teks:
+                      'Rekening transfer apotek belum diatur, hubungi Owner untuk mengisi data rekening di menu Pengaturan.',
+                )
+              else
+                Container(
+                  padding: const EdgeInsets.all(TokenJarak.j3),
+                  decoration: BoxDecoration(
+                    color: AppColors.background,
+                    borderRadius: BorderRadius.circular(TokenRadius.sedang),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Rekening Tujuan Transfer',
+                          style: TokenTipografi.keterangan),
+                      const SizedBox(height: 4),
+                      Text(
+                        _bankNama!,
+                        style: TokenTipografi.dasar
+                            .copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 2),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              _bankNomor!,
+                              style: TokenTipografi.angkaTabular(
+                                      TokenTipografi.subjudul)
+                                  .copyWith(color: AppColors.primary),
+                            ),
+                          ),
+                          TextButton.icon(
+                            onPressed: () {
+                              Clipboard.setData(
+                                  ClipboardData(text: _bankNomor!));
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Nomor rekening disalin'),
+                                ),
+                              );
+                            },
+                            icon: const Icon(LucideIcons.copy, size: 15),
+                            label: const Text('Salin'),
+                          ),
+                        ],
+                      ),
+                      if ((_bankAtasNama ?? '').isNotEmpty)
+                        Text(
+                          'a.n. $_bankAtasNama',
+                          style: TokenTipografi.tabel
+                              .copyWith(color: AppColors.textSecondary),
+                        ),
+                      const Divider(height: 16),
+                      Text(
+                        'Nominal transfer: ${formatRupiah(widget.total)}',
+                        style: TokenTipografi.dasar
+                            .copyWith(fontWeight: FontWeight.w700),
+                      ),
+                    ],
+                  ),
+                ),
+              const SizedBox(height: TokenJarak.j3),
+              IsianTeksPos(
+                controller: _refCtrl,
+                label: 'Nama Pengirim / Nomor Referensi',
+                placeholder: 'Contoh: a.n. Budi / Ref 99201',
+              ),
+              const SizedBox(height: TokenJarak.j4),
+              TombolPos(
+                label: 'Pembayaran Sudah Diterima',
+                memuat: _memuat,
+                onPressed: rekeningSiap ? _simpanNontunaiKonfirmasi : null,
               ),
             ],
           ],
@@ -1496,7 +1858,8 @@ class _LayarRiwayatPenjualanState extends ConsumerState<LayarRiwayatPenjualan> {
                           const SizedBox(height: TokenJarak.j2),
                       itemBuilder: (ctx, i) {
                         final r = _daftar[i];
-                        final cara = (r['cara_bayar'] as String).toUpperCase();
+                        final caraKode = (r['cara_bayar'] as String?) ?? 'tunai';
+                        final caraLabel = labelCaraBayar(caraKode);
                         return Container(
                           padding: const EdgeInsets.all(TokenJarak.j3),
                           decoration: BoxDecoration(
@@ -1526,8 +1889,8 @@ class _LayarRiwayatPenjualanState extends ConsumerState<LayarRiwayatPenjualan> {
                                         Text(formatJam(r['waktu']),
                                             style: TokenTipografi.keterangan),
                                         StatusBadge(
-                                          label: cara,
-                                          varian: cara == 'TUNAI'
+                                          label: caraLabel,
+                                          varian: caraKode == 'tunai'
                                               ? VarianStatus.success
                                               : VarianStatus.info,
                                         ),

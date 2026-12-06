@@ -9,10 +9,24 @@ class _BasisDataDrift extends GeneratedDatabase implements BasisDataLokal {
   _BasisDataDrift(super.executor);
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   Iterable<TableInfo<Table, dynamic>> get allTables => const [];
+
+  Future<void> _buatTabelDitahan() async {
+    await customStatement('''
+      CREATE TABLE IF NOT EXISTS keranjang_ditahan (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        pengguna_id INTEGER NOT NULL,
+        label TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        total_estimasi INTEGER NOT NULL DEFAULT 0,
+        jumlah_item INTEGER NOT NULL DEFAULT 0,
+        dibuat_pada TEXT NOT NULL
+      )
+    ''');
+  }
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -49,6 +63,12 @@ class _BasisDataDrift extends GeneratedDatabase implements BasisDataLokal {
               diperbarui_pada TEXT NOT NULL
             )
           ''');
+          await _buatTabelDitahan();
+        },
+        onUpgrade: (m, from, to) async {
+          if (from < 2) {
+            await _buatTabelDitahan();
+          }
         },
       );
 
@@ -220,6 +240,60 @@ class _BasisDataDrift extends GeneratedDatabase implements BasisDataLokal {
           ),
         )
         .toList();
+  }
+
+  @override
+  Future<int> simpanDitahan({
+    required int penggunaId,
+    required String label,
+    required String payloadJson,
+    required int totalEstimasi,
+    required int jumlahItem,
+  }) {
+    return customInsert(
+      '''
+      INSERT INTO keranjang_ditahan
+        (pengguna_id, label, payload_json, total_estimasi, jumlah_item, dibuat_pada)
+      VALUES (?, ?, ?, ?, ?, ?)
+      ''',
+      variables: [
+        Variable.withInt(penggunaId),
+        Variable.withString(label),
+        Variable.withString(payloadJson),
+        Variable.withInt(totalEstimasi),
+        Variable.withInt(jumlahItem),
+        Variable.withString(DateTime.now().toIso8601String()),
+      ],
+    );
+  }
+
+  @override
+  Future<List<KeranjangDitahan>> daftarDitahan(int penggunaId) async {
+    final rows = await customSelect(
+      'SELECT * FROM keranjang_ditahan WHERE pengguna_id = ? ORDER BY dibuat_pada DESC, id DESC',
+      variables: [Variable.withInt(penggunaId)],
+    ).get();
+    return rows
+        .map(
+          (row) => KeranjangDitahan(
+            id: row.read<int>('id'),
+            penggunaId: row.read<int>('pengguna_id'),
+            label: row.read<String>('label'),
+            payloadJson: row.read<String>('payload_json'),
+            totalEstimasi: row.read<int>('total_estimasi'),
+            jumlahItem: row.read<int>('jumlah_item'),
+            dibuatPada: row.read<String>('dibuat_pada'),
+          ),
+        )
+        .toList();
+  }
+
+  @override
+  Future<void> hapusDitahan(int id) async {
+    await customStatement(
+      'DELETE FROM keranjang_ditahan WHERE id = ?',
+      [id],
+    );
   }
 }
 

@@ -46,6 +46,9 @@ export const skemaSimpanPenjualan = z
     cara_bayar: z.enum(['tunai', 'qris', 'debit', 'transfer', 'ewallet']),
     uang_diterima: skemaUang.nullable().optional(),
     pembayaran_nontunai_id: z.string().uuid().nullable().optional(),
+    konfirmasi_nontunai: z.boolean().optional(),
+    referensi_pembayaran: z.string().trim().max(120).nullable().optional(),
+    bank_edc: z.string().trim().max(80).nullable().optional(),
     waktu_perangkat: z.string().trim().optional().nullable(),
     resep: z
       .object({
@@ -183,9 +186,12 @@ async function formatPenjualanLengkap(
     total_hpp: string;
     uang_diterima: string | null;
     kembalian: string | null;
+    referensi_pembayaran: string | null;
+    bank_edc: string | null;
   }>(
     `SELECT p.id, p.nomor, p.waktu, p.kasir_id, u.nama_lengkap AS kasir_nama,
-            p.cara_bayar, p.total, p.total_hpp, p.uang_diterima, p.kembalian
+            p.cara_bayar, p.total, p.total_hpp, p.uang_diterima, p.kembalian,
+            p.referensi_pembayaran, p.bank_edc
      FROM penjualan p
      JOIN pengguna u ON u.id = p.kasir_id
      WHERE p.id = $1`,
@@ -260,6 +266,8 @@ async function formatPenjualanLengkap(
     ...(sertakanHpp ? { total_hpp: keUangBulat(p.total_hpp) } : {}),
     uang_diterima: p.uang_diterima !== null ? keUangBulat(p.uang_diterima) : null,
     kembalian: p.kembalian !== null ? keUangBulat(p.kembalian) : null,
+    referensi_pembayaran: p.referensi_pembayaran,
+    bank_edc: p.bank_edc,
     baris,
   };
 }
@@ -278,10 +286,30 @@ export async function simpanPenjualanLayanan(
       });
     }
   } else {
-    if (!input.pembayaran_nontunai_id || (input.uang_diterima !== null && input.uang_diterima !== undefined)) {
+    if (input.uang_diterima !== null && input.uang_diterima !== undefined) {
       throw new GalatAplikasi('VALIDASI_GAGAL', {
-        pembayaran_nontunai_id: ['Pembayaran nontunai wajib mengisi pembayaran_nontunai_id dan tanpa uang_diterima.'],
+        uang_diterima: ['Pembayaran nontunai tidak mengisi uang_diterima.'],
       });
+    }
+    const pakaiManual = input.konfirmasi_nontunai === true;
+    if (!input.pembayaran_nontunai_id && !pakaiManual) {
+      throw new GalatAplikasi('VALIDASI_GAGAL', {
+        pembayaran_nontunai_id: ['Pembayaran nontunai wajib mengisi pembayaran_nontunai_id atau konfirmasi_nontunai.'],
+      });
+    }
+    if (pakaiManual && input.cara_bayar === 'debit') {
+      if (!input.bank_edc || !input.referensi_pembayaran) {
+        throw new GalatAplikasi('VALIDASI_GAGAL', {
+          referensi_pembayaran: ['Pembayaran Debit EDC wajib mengisi nama bank dan nomor referensi/approval.'],
+        });
+      }
+    }
+    if (pakaiManual && input.cara_bayar === 'transfer') {
+      if (!input.referensi_pembayaran) {
+        throw new GalatAplikasi('VALIDASI_GAGAL', {
+          referensi_pembayaran: ['Pembayaran Transfer wajib mengisi nama pengirim atau nomor referensi.'],
+        });
+      }
     }
   }
 
@@ -443,8 +471,8 @@ export async function simpanPenjualanLayanan(
           throw new GalatAplikasi('UANG_KURANG', { kekurangan: total - uangDiterima });
         }
         kembalian = uangDiterima - total;
-      } else {
-        pembayaranId = input.pembayaran_nontunai_id!;
+      } else if (input.pembayaran_nontunai_id) {
+        pembayaranId = input.pembayaran_nontunai_id;
         const payRes = await client.query<{
           id: string;
           cara: string;
@@ -481,8 +509,9 @@ export async function simpanPenjualanLayanan(
       const penRes = await client.query<{ id: string }>(
         `INSERT INTO penjualan
           (apotek_id, nomor, kunci_idempoten, hash_permintaan, waktu, waktu_perangkat,
-           kasir_id, cara_bayar, total, total_hpp, uang_diterima, kembalian, pembayaran_nontunai_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+           kasir_id, cara_bayar, total, total_hpp, uang_diterima, kembalian, pembayaran_nontunai_id,
+           referensi_pembayaran, bank_edc)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
          RETURNING id`,
         [
           pengguna.apotekId,
@@ -498,6 +527,8 @@ export async function simpanPenjualanLayanan(
           uangDiterima,
           kembalian,
           pembayaranId,
+          input.referensi_pembayaran ?? null,
+          input.bank_edc ?? null,
         ],
       );
       const penjualanId = Number(penRes.rows[0]!.id);

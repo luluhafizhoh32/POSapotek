@@ -14,6 +14,10 @@ export const skemaUbahPengaturan = z
     laporan_bulanan_tanggal: z.number().int().min(1).max(28).optional(),
     kepala_struk: z.string().trim().max(200).optional(),
     kaki_struk: z.string().trim().max(200).optional(),
+    qris_lampiran_id: z.string().uuid().nullable().optional(),
+    bank_nama: teksOpsional(100).optional(),
+    bank_nomor_rekening: teksOpsional(60).optional(),
+    bank_atas_nama: teksOpsional(150).optional(),
   })
   .strict();
 
@@ -28,10 +32,15 @@ export async function ambilPengaturanLayanan(apotekId: number) {
       laporan_bulanan_tanggal: number;
       kepala_struk: string;
       kaki_struk: string;
+      qris_lampiran_id: string | null;
+      bank_nama: string | null;
+      bank_nomor_rekening: string | null;
+      bank_atas_nama: string | null;
     }>(
       `SELECT a.kode, a.nama, a.alamat, a.telepon,
               p.batas_near_expired_hari, p.laporan_bulanan_tanggal,
-              p.kepala_struk, p.kaki_struk
+              p.kepala_struk, p.kaki_struk,
+              p.qris_lampiran_id, p.bank_nama, p.bank_nomor_rekening, p.bank_atas_nama
        FROM apotek a
        JOIN pengaturan_apotek p ON p.apotek_id = a.id
        WHERE a.id = $1`,
@@ -54,6 +63,10 @@ export async function ambilPengaturanLayanan(apotekId: number) {
       laporan_bulanan_tanggal: row.laporan_bulanan_tanggal,
       kepala_struk: row.kepala_struk,
       kaki_struk: row.kaki_struk,
+      qris_lampiran_id: row.qris_lampiran_id,
+      bank_nama: row.bank_nama,
+      bank_nomor_rekening: row.bank_nomor_rekening,
+      bank_atas_nama: row.bank_atas_nama,
     };
   });
 }
@@ -89,20 +102,36 @@ export async function ubahPengaturanLayanan(
       input.batas_near_expired_hari !== undefined ||
       input.laporan_bulanan_tanggal !== undefined ||
       input.kepala_struk !== undefined ||
-      input.kaki_struk !== undefined
+      input.kaki_struk !== undefined ||
+      input.qris_lampiran_id !== undefined ||
+      input.bank_nama !== undefined ||
+      input.bank_nomor_rekening !== undefined ||
+      input.bank_atas_nama !== undefined
     ) {
       await client.query(
         `UPDATE pengaturan_apotek
          SET batas_near_expired_hari = COALESCE($1, batas_near_expired_hari),
              laporan_bulanan_tanggal = COALESCE($2, laporan_bulanan_tanggal),
              kepala_struk = COALESCE($3, kepala_struk),
-             kaki_struk = COALESCE($4, kaki_struk)
-         WHERE apotek_id = $5`,
+             kaki_struk = COALESCE($4, kaki_struk),
+             qris_lampiran_id = CASE WHEN $5::boolean THEN $6::uuid ELSE qris_lampiran_id END,
+             bank_nama = CASE WHEN $7::boolean THEN $8 ELSE bank_nama END,
+             bank_nomor_rekening = CASE WHEN $9::boolean THEN $10 ELSE bank_nomor_rekening END,
+             bank_atas_nama = CASE WHEN $11::boolean THEN $12 ELSE bank_atas_nama END
+         WHERE apotek_id = $13`,
         [
           input.batas_near_expired_hari ?? null,
           input.laporan_bulanan_tanggal ?? null,
           input.kepala_struk ?? null,
           input.kaki_struk ?? null,
+          input.qris_lampiran_id !== undefined,
+          input.qris_lampiran_id ?? null,
+          input.bank_nama !== undefined,
+          input.bank_nama ?? null,
+          input.bank_nomor_rekening !== undefined,
+          input.bank_nomor_rekening ?? null,
+          input.bank_atas_nama !== undefined,
+          input.bank_atas_nama ?? null,
           pengguna.apotekId,
         ],
       );

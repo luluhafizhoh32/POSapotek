@@ -24,6 +24,8 @@ import '../fitur/penerimaan/tampilan/layar_surat_pesanan.dart';
 import '../fitur/pengajuan/tampilan/layar_pengajuan.dart';
 import '../fitur/pengaturan/tampilan/layar_pengaturan.dart';
 import '../fitur/pengguna/tampilan/layar_pengguna.dart';
+import '../fitur/penjualan/state/ditahan_provider.dart';
+import '../fitur/penjualan/tampilan/layar_ditahan.dart';
 import '../fitur/penjualan/tampilan/layar_penjualan.dart';
 import '../inti/antrean.dart';
 import '../inti/klien_api.dart';
@@ -91,6 +93,7 @@ class _CangkangUtamaState extends ConsumerState<CangkangUtama>
       ref.read(antreanProvider.notifier).muat().then((_) {
         ref.read(antreanProvider.notifier).prosesAntrean();
       });
+      ref.read(ditahanProvider.notifier).muat();
       _segarkanNotif();
     });
 
@@ -154,8 +157,9 @@ class _CangkangUtamaState extends ConsumerState<CangkangUtama>
         .watch(antreanProvider)
         .where((e) => e.status == 'tertunda' || e.status == 'gagal')
         .length;
+    final ditahanCount = ref.watch(ditahanProvider).length;
 
-    final tabs = _bangunTabUntukPeran(pengguna.peran, antreanCount);
+    final tabs = _bangunTabUntukPeran(pengguna.peran, antreanCount, ditahanCount);
     final idxAman = _indeks.clamp(0, tabs.length - 1);
 
     return ResponsiveScaffold(
@@ -168,6 +172,7 @@ class _CangkangUtamaState extends ConsumerState<CangkangUtama>
           'Beranda' => 'Ringkasan',
           'Penjualan' ||
           'Riwayat' ||
+          'Ditahan' ||
           'Antrean' ||
           'Penerimaan' ||
           'Opname' ||
@@ -194,6 +199,7 @@ class _CangkangUtamaState extends ConsumerState<CangkangUtama>
       _bangunTabUntukPeran(
     String peran,
     int antreanCount,
+    int ditahanCount,
   ) {
     switch (peran) {
       case 'kasir':
@@ -214,10 +220,12 @@ class _CangkangUtamaState extends ConsumerState<CangkangUtama>
             badge: 0,
           ),
           (
-            label: 'Antrean',
-            ikon: LucideIcons.uploadCloud,
-            layar: const LayarAntrean(),
-            badge: antreanCount,
+            label: 'Ditahan',
+            ikon: LucideIcons.pauseCircle,
+            layar: LayarDitahan(
+              onLanjutkanKeKasir: () => setState(() => _indeks = 0),
+            ),
+            badge: ditahanCount,
           ),
           (
             label: 'Akun',

@@ -3,6 +3,7 @@ import 'drift_db.dart';
 class _BasisDataWeb implements BasisDataLokal {
   final List<ItemAntrean> _antrean = [];
   final List<BarangCache> _barang = [];
+  final List<KeranjangDitahan> _ditahan = [];
   int _nextId = 1;
 
   @override
@@ -111,6 +112,40 @@ class _BasisDataWeb implements BasisDataLokal {
             (b.barcode?.toLowerCase().contains(term) ?? false))
         .take(50)
         .toList();
+  }
+
+  @override
+  Future<int> simpanDitahan({
+    required int penggunaId,
+    required String label,
+    required String payloadJson,
+    required int totalEstimasi,
+    required int jumlahItem,
+  }) async {
+    final id = _nextId++;
+    _ditahan.insert(
+      0,
+      KeranjangDitahan(
+        id: id,
+        penggunaId: penggunaId,
+        label: label,
+        payloadJson: payloadJson,
+        totalEstimasi: totalEstimasi,
+        jumlahItem: jumlahItem,
+        dibuatPada: DateTime.now().toIso8601String(),
+      ),
+    );
+    return id;
+  }
+
+  @override
+  Future<List<KeranjangDitahan>> daftarDitahan(int penggunaId) async {
+    return _ditahan.where((e) => e.penggunaId == penggunaId).toList();
+  }
+
+  @override
+  Future<void> hapusDitahan(int id) async {
+    _ditahan.removeWhere((e) => e.id == id);
   }
 
   @override

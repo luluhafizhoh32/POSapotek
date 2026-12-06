@@ -256,7 +256,7 @@ void main() {
 
   testWidgets('Navigasi per peran menampilkan tab yang benar', (tester) async {
     for (final entry in {
-      'kasir': ['Penjualan', 'Riwayat', 'Antrean', 'Akun'],
+      'kasir': ['Penjualan', 'Riwayat', 'Ditahan', 'Akun'],
       'staf_gudang': ['Penerimaan', 'Opname', 'Pengajuan', 'Lainnya'],
       'apa': ['Pengesahan', 'Cek AI', 'Near-expired', 'Lainnya'],
       'pemilik': ['Beranda', 'Laporan', 'Keuangan', 'Lainnya'],

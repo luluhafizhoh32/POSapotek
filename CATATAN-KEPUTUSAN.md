@@ -14,3 +14,8 @@
    - `GET /api/v1/laporan/defekta` (`['staf_gudang', 'apa', 'pemilik']`).
    - `GET /api/v1/laporan/golongan-khusus` (`['apa', 'pemilik']`) — diperlukan apoteker untuk pelaporan obat narkotika, psikotropika, dan prekursor.
    - Endpoint `near-expired`, `pengajuan-pengurangan`, `surat-pesanan`, `barang`, `resep-terverifikasi`, dan `/ai/cek-interaksi`.
+
+## 2026-12-06 — Fase 1 Perbaikan UI & Alur Kasir (Pembayaran Nyata, QRIS Statis, Transaksi Ditahan)
+- **Alur pembayaran non-tunai nyata**: Menambahkan migrasi `0009_pembayaran_pengaturan_rekening.sql` (kolom `qris_lampiran_id`, `bank_nama`, `bank_nomor_rekening`, `bank_atas_nama` pada `pengaturan_apotek`; `referensi_pembayaran`, `bank_edc` pada `penjualan`).
+- **Kompatibilitas `GerbangPembayaran`**: Antarmuka `GerbangPembayaran` dan alur `pembayaran_nontunai_id` tetap dipertahankan di backend agar siap diintegrasikan ke payment gateway nyata (Midtrans/Xendit) dan seluruh uji integrasi lama tetap lulus. Pada UI Kasir, metode QRIS/E-Wallet kini menampilkan gambar QRIS statis milik apotek (bukan QR palsu), Debit menggunakan instruksi mesin EDC + nama bank + nomor referensi, dan Transfer menampilkan rekening apotek + referensi pengirim.
+- **Transaksi Ditahan (Hold Transaction)**: Menambahkan tabel lokal `keranjang_ditahan` (schema Drift versi 2) agar keranjang yang ditahan tetap aman saat aplikasi ditutup tanpa memotong stok, menggantikan tab `Antrean` di navigasi bawah Kasir (antrean offline kini tampil sebagai banner kondisional saat ada data tertunda).

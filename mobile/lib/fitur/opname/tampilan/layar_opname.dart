@@ -720,7 +720,7 @@ class _LayarOpnameState extends ConsumerState<LayarOpname> {
             ),
             const SizedBox(height: TokenJarak.j1),
             const Text(
-              'Pengajuan penyesuaian stok kurang muncul di menu Pengajuan. Stok belum berubah sampai disahkan APA.',
+              'Pengajuan penyesuaian stok kurang muncul di menu Pengajuan. Stok belum berubah sampai disahkan Apoteker.',
               style: TokenTipografi.keterangan,
             ),
           ] else if (!tertunda && jumlahKurang == 0 && jumlahLebih == 0) ...[
