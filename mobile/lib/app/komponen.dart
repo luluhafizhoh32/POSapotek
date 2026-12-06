@@ -95,6 +95,7 @@ class AppBarPharma extends StatelessWidget implements PreferredSizeWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bisaKembali = Navigator.of(context).canPop();
     return Container(
       decoration: const BoxDecoration(
         color: AppColors.surface,
@@ -105,9 +106,21 @@ class AppBarPharma extends StatelessWidget implements PreferredSizeWidget {
       child: SafeArea(
         bottom: false,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          padding: EdgeInsets.fromLTRB(bisaKembali ? 6 : 16, 10, 16, 10),
           child: Row(
             children: [
+              if (bisaKembali) ...[
+                IconButton(
+                  onPressed: () => Navigator.of(context).maybePop(),
+                  icon: const Icon(
+                    LucideIcons.arrowLeft,
+                    size: 20,
+                    color: AppColors.textPrimary,
+                  ),
+                  tooltip: 'Kembali',
+                ),
+                const SizedBox(width: 2),
+              ],
               const LogoPharmaPos(ukuran: 34),
               const SizedBox(width: 10),
               Expanded(

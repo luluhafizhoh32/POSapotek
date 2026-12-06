@@ -3,6 +3,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'komponen.dart';
 import 'token.dart';
 
+export 'komponen_fase0.dart';
+
 enum VarianStatus { success, warning, danger, info, neutral }
 
 /// Lencana status dengan ikon & teks (tidak pernah hanya warna).
