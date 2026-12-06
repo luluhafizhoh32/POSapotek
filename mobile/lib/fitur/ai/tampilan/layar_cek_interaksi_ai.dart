@@ -1,11 +1,37 @@
+import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../app/komponen.dart';
+import '../../../app/komponen_v2.dart';
 import '../../../app/token.dart';
 import '../../../inti/format.dart';
 import '../../../inti/galat.dart';
 import '../../../inti/klien_api.dart';
+
+class _ObatResep {
+  final int? barangId;
+  final String nama;
+  final String dosis;
+  final int jumlah;
+  final String satuan;
+  final bool keras;
+  final bool adaDiStok;
+  final int? stokTersedia;
+
+  const _ObatResep({
+    this.barangId,
+    required this.nama,
+    required this.dosis,
+    required this.jumlah,
+    required this.satuan,
+    this.keras = false,
+    this.adaDiStok = true,
+    this.stokTersedia,
+  });
+
+  String get labelJumlah => '$jumlah $satuan';
+}
 
 class LayarCekInteraksiAi extends ConsumerStatefulWidget {
   const LayarCekInteraksiAi({super.key});
@@ -16,49 +42,36 @@ class LayarCekInteraksiAi extends ConsumerStatefulWidget {
 }
 
 class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
-  int _tab = 0; // 0: Verifikasi Resep, 1: Riwayat Terverifikasi
-  final _pasienCtrl = TextEditingController(text: 'Budi Santoso, 52 th');
-  final _dokterCtrl = TextEditingController(text: 'dr. Rina Kusuma, Sp.PD');
-  final _obatInputCtrl = TextEditingController();
-  final List<({String nama, String dosis, String jumlah, bool keras})>
-      _daftarObat = [
-    (
-      nama: 'Simvastatin 20 mg',
-      dosis: '1×1 malam hari',
-      jumlah: '30 tab',
-      keras: true,
-    ),
-    (
-      nama: 'Klaritromisin 500 mg',
-      dosis: '2×1 sesudah makan',
-      jumlah: '14 tab',
-      keras: true,
-    ),
-    (
-      nama: 'Amlodipin 5 mg',
-      dosis: '1×1 pagi hari',
-      jumlah: '30 tab',
-      keras: true,
-    ),
-  ];
+  int _tab = 0; // 0: Verifikasi Resep, 1: Riwayat
+  final _pasienCtrl = TextEditingController();
+  final _usiaCtrl = TextEditingController();
+  final _dokterCtrl = TextEditingController();
+  final List<_ObatResep> _daftarObat = [];
 
-  bool _memuat = false;
-  bool _menyimpanVerifikasi = false;
-  bool _terverifikasi = false;
-  bool _ditolak = false;
-  String? _alasanPenolakan;
+  bool _selesaiVerifikasi = false;
+  bool _selesaiTolak = false;
   String? _nomorResepTersimpan;
-  DateTime? _waktuVerifikasi;
+  String? _alasanPenolakanTersimpan;
   String? _galat;
-  Map<String, dynamic>? _hasil;
 
+  // Riwayat state
   List<Map<String, dynamic>> _riwayat = [];
   bool _memuatRiwayat = false;
+  String _filterStatusRiwayat = 'semua';
+  String _cariPasienRiwayat = '';
 
   @override
   void initState() {
     super.initState();
     Future.microtask(_muatRiwayat);
+  }
+
+  @override
+  void dispose() {
+    _pasienCtrl.dispose();
+    _usiaCtrl.dispose();
+    _dokterCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _muatRiwayat() async {
@@ -77,37 +90,1042 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
     }
   }
 
-  Future<void> _verifikasiDanSimpan() async {
-    final dokter = _dokterCtrl.text.trim();
-    final pasien = _pasienCtrl.text.trim();
-    if (dokter.isEmpty || pasien.isEmpty || _daftarObat.isEmpty) {
-      setState(() => _galat =
-          'Lengkapi nama dokter, nama pasien, dan minimal 1 obat sebelum verifikasi.');
-      return;
-    }
-
+  void _resetResepBaru() {
     setState(() {
-      _menyimpanVerifikasi = true;
+      _pasienCtrl.clear();
+      _usiaCtrl.clear();
+      _dokterCtrl.clear();
+      _daftarObat.clear();
+      _selesaiVerifikasi = false;
+      _selesaiTolak = false;
+      _nomorResepTersimpan = null;
+      _alasanPenolakanTersimpan = null;
       _galat = null;
     });
+  }
 
+  String get _namaPasienLengkap {
+    final nama = _pasienCtrl.text.trim();
+    final usia = _usiaCtrl.text.trim();
+    if (usia.isEmpty) return nama;
+    return '$nama ($usia th)';
+  }
+
+  Future<void> _bukaSheetTambahObat({_ObatResep? editItem, int? editIndex}) async {
+    final hasil = await showModalBottomSheet<_ObatResep>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => _SheetTambahObatResep(
+        klienApi: ref.read(klienApiProvider),
+        awal: editItem,
+      ),
+    );
+    if (hasil != null && mounted) {
+      setState(() {
+        _galat = null;
+        if (editIndex != null) {
+          _daftarObat[editIndex] = hasil;
+        } else {
+          _daftarObat.add(hasil);
+        }
+      });
+    }
+  }
+
+  Future<void> _cekInteraksiModal() async {
+    final dokter = _dokterCtrl.text.trim();
+    final pasien = _pasienCtrl.text.trim();
+    if (pasien.isEmpty || dokter.isEmpty) {
+      setState(() => _galat = 'Isi nama pasien dan nama dokter terlebih dahulu.');
+      return;
+    }
+    if (_daftarObat.isEmpty) {
+      setState(() => _galat = 'Tambahkan minimal 1 obat pada resep.');
+      return;
+    }
+    setState(() => _galat = null);
+
+    final hasilKeputusan = await showModalBottomSheet<
+        ({String aksi, String? nomor, String? alasan})>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => _SheetHasilCekAi(
+        klienApi: ref.read(klienApiProvider),
+        namaPasien: _namaPasienLengkap,
+        namaDokter: dokter,
+        daftarObat: List.of(_daftarObat),
+      ),
+    );
+
+    if (hasilKeputusan != null && mounted) {
+      setState(() {
+        _nomorResepTersimpan = hasilKeputusan.nomor;
+        if (hasilKeputusan.aksi == 'verifikasi') {
+          _selesaiVerifikasi = true;
+          _selesaiTolak = false;
+        } else if (hasilKeputusan.aksi == 'tolak') {
+          _selesaiTolak = true;
+          _selesaiVerifikasi = false;
+          _alasanPenolakanTersimpan = hasilKeputusan.alasan;
+        }
+      });
+      _muatRiwayat();
+    }
+  }
+
+  void _bukaDetailRiwayat(Map<String, dynamic> r) {
+    final obat = (r['daftar_obat'] as List?) ?? const [];
+    final peringatan = (r['peringatan_ai'] as List?) ?? const [];
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.7,
+          maxChildSize: 0.9,
+          minChildSize: 0.4,
+          builder: (_, scrollCtrl) => ListView(
+            controller: scrollCtrl,
+            padding: const EdgeInsets.all(TokenJarak.j4),
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      (r['nomor_resep'] as String?) ?? '-',
+                      style: TokenTipografi.seksi,
+                    ),
+                  ),
+                  ChipStatus.dariKode('${r['status']}'),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Pasien: ${r['nama_pasien']} · Dokter: ${r['nama_dokter']}',
+                style: TokenTipografi.tabel,
+              ),
+              const SizedBox(height: 2),
+              Text(
+                'Waktu: ${formatTanggalJam(r['diverifikasi_pada'])}',
+                style: TokenTipografi.keterangan,
+              ),
+              if (r['alasan_penolakan'] != null &&
+                  '${r['alasan_penolakan']}'.isNotEmpty) ...[
+                const SizedBox(height: TokenJarak.j3),
+                PesanPos(
+                  jenis: JenisPesan.bahaya,
+                  teks: 'Alasan Penolakan: ${r['alasan_penolakan']}',
+                ),
+              ],
+              const SizedBox(height: TokenJarak.j4),
+              Text('Daftar Obat (${obat.length})',
+                  style: TokenTipografi.subjudul),
+              const SizedBox(height: TokenJarak.j2),
+              ...obat.map((raw) {
+                final o = raw as Map<String, dynamic>;
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.background,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${o['nama']}',
+                        style: TokenTipografi.dasar
+                            .copyWith(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${o['dosis'] ?? '-'} · Jumlah: ${o['jumlah'] ?? '1'}',
+                        style: TokenTipografi.keterangan,
+                      ),
+                    ],
+                  ),
+                );
+              }),
+              if (peringatan.isNotEmpty) ...[
+                const SizedBox(height: TokenJarak.j3),
+                Text('Catatan Interaksi AI (${peringatan.length})',
+                    style: TokenTipografi.subjudul),
+                const SizedBox(height: TokenJarak.j2),
+                ...peringatan.map((raw) {
+                  final p = raw as Map<String, dynamic>;
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.warningBg,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${p['judul'] ?? 'Peringatan Interaksi'}',
+                          style: TokenTipografi.tabel
+                              .copyWith(fontWeight: FontWeight.w700),
+                        ),
+                        if (p['saran'] != null) ...[
+                          const SizedBox(height: 4),
+                          Text('${p['saran']}',
+                              style: TokenTipografi.keterangan),
+                        ],
+                      ],
+                    ),
+                  );
+                }),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_selesaiVerifikasi || _selesaiTolak) {
+      return Scaffold(
+        appBar: const AppBarPharma(
+          peranLabel: 'APOTEKER',
+          subjudul: 'Verifikasi Resep',
+        ),
+        body: RingkasanHasil(
+          judul: _selesaiVerifikasi
+              ? 'Resep Terverifikasi & Dikirim ke Kasir'
+              : 'Resep Ditolak',
+          subjudul: _nomorResepTersimpan != null
+              ? 'Nomor Resep: $_nomorResepTersimpan'
+              : null,
+          ikon: _selesaiVerifikasi
+              ? LucideIcons.checkCircle2
+              : LucideIcons.xCircle,
+          warnaIkon:
+              _selesaiVerifikasi ? AppColors.success : AppColors.danger,
+          latarIkon:
+              _selesaiVerifikasi ? AppColors.successBg : AppColors.dangerBg,
+          daftarDampak: [
+            DampakHasil(
+              teks: 'Pasien: $_namaPasienLengkap · Dokter: ${_dokterCtrl.text.trim()}',
+            ),
+            DampakHasil(
+              teks: '${_daftarObat.length} item obat tercatat pada resep.',
+            ),
+            if (_selesaiVerifikasi)
+              const DampakHasil(
+                ikon: LucideIcons.shoppingCart,
+                warna: AppColors.primary,
+                teks:
+                    'Resep kini muncul di layar Kasir sebagai Resep Siap Ditebus.',
+              )
+            else if (_alasanPenolakanTersimpan != null)
+              DampakHasil(
+                ikon: LucideIcons.alertCircle,
+                warna: AppColors.danger,
+                teks: 'Alasan penolakan: $_alasanPenolakanTersimpan',
+              ),
+          ],
+          labelUtama: 'Verifikasi Resep Baru',
+          onUtama: _resetResepBaru,
+          labelSekunder: 'Lihat Riwayat Resep',
+          onSekunder: () {
+            _resetResepBaru();
+            setState(() => _tab = 1);
+          },
+        ),
+      );
+    }
+
+    return Scaffold(
+      appBar: const AppBarPharma(
+        peranLabel: 'APOTEKER',
+        subjudul: 'Cek Interaksi AI & Resep',
+      ),
+      body: Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+            decoration: const BoxDecoration(
+              color: AppColors.surface,
+              border: Border(bottom: BorderSide(color: AppColors.border)),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: SegmentedButton<int>(
+                    segments: [
+                      const ButtonSegment(
+                        value: 0,
+                        icon: Icon(LucideIcons.sparkles, size: 16),
+                        label: Text('Verifikasi Baru'),
+                      ),
+                      ButtonSegment(
+                        value: 1,
+                        icon: const Icon(LucideIcons.history, size: 16),
+                        label: Text('Riwayat (${_riwayat.length})'),
+                      ),
+                    ],
+                    selected: {_tab},
+                    onSelectionChanged: (s) {
+                      setState(() => _tab = s.first);
+                      if (s.first == 1) _muatRiwayat();
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: _tab == 0 ? _bangunFormVerifikasi() : _bangunTabRiwayat(),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _bangunFormVerifikasi() {
+    return PageContainer(
+      maxWidth: 760,
+      child: ListView(
+        children: [
+          if (_galat != null) ...[
+            PesanPos(jenis: JenisPesan.bahaya, teks: _galat!),
+            const SizedBox(height: TokenJarak.j3),
+          ],
+          Container(
+            padding: const EdgeInsets.all(TokenJarak.j4),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(TokenRadius.sedang),
+              border: Border.all(color: AppColors.border),
+              boxShadow: AppShadows.card,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Data Pasien & Dokter', style: TokenTipografi.subjudul),
+                const SizedBox(height: TokenJarak.j3),
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: IsianTeksPos(
+                        controller: _pasienCtrl,
+                        label: 'Nama Pasien',
+                        placeholder: 'Masukkan nama pasien',
+                      ),
+                    ),
+                    const SizedBox(width: TokenJarak.j2),
+                    Expanded(
+                      flex: 1,
+                      child: IsianTeksPos(
+                        controller: _usiaCtrl,
+                        label: 'Usia (th)',
+                        placeholder: 'Opsional',
+                        keyboardType: TextInputType.number,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: TokenJarak.j3),
+                IsianTeksPos(
+                  controller: _dokterCtrl,
+                  label: 'Nama Dokter Penulis Resep',
+                  placeholder: 'Contoh: dr. Siti Rahma',
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: TokenJarak.j3),
+          Container(
+            padding: const EdgeInsets.all(TokenJarak.j4),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(TokenRadius.sedang),
+              border: Border.all(color: AppColors.border),
+              boxShadow: AppShadows.card,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Daftar Obat Resep (${_daftarObat.length})',
+                        style: TokenTipografi.subjudul,
+                      ),
+                    ),
+                    FilledButton.tonalIcon(
+                      onPressed: () => _bukaSheetTambahObat(),
+                      icon: const Icon(LucideIcons.plus, size: 16),
+                      label: const Text('Tambah Obat'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: TokenJarak.j3),
+                if (_daftarObat.isEmpty)
+                  KeadaanKosong(
+                    ikon: LucideIcons.pill,
+                    judul: 'Belum ada obat ditambahkan',
+                    deskripsi:
+                        'Ketuk "Tambah Obat" untuk mencari obat dari katalog stok apotek.',
+                    labelAksi: 'Tambah Obat Pertama',
+                    onAksi: () => _bukaSheetTambahObat(),
+                  )
+                else
+                  ...List.generate(_daftarObat.length, (i) {
+                    final o = _daftarObat[i];
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: TokenJarak.j2),
+                      padding: const EdgeInsets.all(TokenJarak.j3),
+                      decoration: BoxDecoration(
+                        color: AppColors.background,
+                        borderRadius: BorderRadius.circular(TokenRadius.kecil),
+                        border: Border.all(color: AppColors.border),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 36,
+                            height: 36,
+                            decoration: BoxDecoration(
+                              color: o.adaDiStok
+                                  ? AppColors.primaryTint
+                                  : AppColors.warningBg,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Icon(
+                              LucideIcons.pill,
+                              size: 18,
+                              color: o.adaDiStok
+                                  ? AppColors.primary
+                                  : AppColors.warning,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        o.nama,
+                                        style: TokenTipografi.dasar.copyWith(
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                    if (!o.adaDiStok)
+                                      const ChipStatus(
+                                        label: 'Tidak tersedia di stok',
+                                        varian: VarianStatus.warning,
+                                        padat: true,
+                                      ),
+                                  ],
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${o.dosis} · ${o.labelJumlah}',
+                                  style: TokenTipografi.keterangan,
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(LucideIcons.pencil, size: 17),
+                            tooltip: 'Ubah',
+                            onPressed: () => _bukaSheetTambahObat(
+                              editItem: o,
+                              editIndex: i,
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(LucideIcons.trash2,
+                                size: 17, color: AppColors.danger),
+                            tooltip: 'Hapus',
+                            onPressed: () =>
+                                setState(() => _daftarObat.removeAt(i)),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+              ],
+            ),
+          ),
+          const SizedBox(height: TokenJarak.j5),
+          TombolPos(
+            label: 'Cek Interaksi AI',
+            ikon: LucideIcons.sparkles,
+            onPressed: _cekInteraksiModal,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _bangunTabRiwayat() {
+    final q = _cariPasienRiwayat.trim().toLowerCase();
+    final tersaring = _riwayat.where((r) {
+      final st = '${r['status']}';
+      if (_filterStatusRiwayat != 'semua' && st != _filterStatusRiwayat) {
+        return false;
+      }
+      if (q.isNotEmpty) {
+        final pasien = '${r['nama_pasien'] ?? ''}'.toLowerCase();
+        final dokter = '${r['nama_dokter'] ?? ''}'.toLowerCase();
+        final nomor = '${r['nomor_resep'] ?? ''}'.toLowerCase();
+        return pasien.contains(q) || dokter.contains(q) || nomor.contains(q);
+      }
+      return true;
+    }).toList();
+
+    return RefreshIndicator(
+      onRefresh: _muatRiwayat,
+      child: _memuatRiwayat
+          ? const SkeletonLoader()
+          : PageContainer(
+              maxWidth: 860,
+              child: ListView(
+                children: [
+                  TextField(
+                    onChanged: (v) => setState(() => _cariPasienRiwayat = v),
+                    decoration: InputDecoration(
+                      hintText: 'Cari nama pasien, dokter, atau nomor resep...',
+                      prefixIcon: const Icon(LucideIcons.search, size: 18),
+                      filled: true,
+                      fillColor: AppColors.surface,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(TokenRadius.kecil),
+                        borderSide: const BorderSide(color: AppColors.border),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: TokenJarak.j2),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        ('semua', 'Semua'),
+                        ('siap_ditebus', 'Siap Ditebus'),
+                        ('ditebus', 'Sudah Ditebus'),
+                        ('ditolak', 'Ditolak'),
+                      ].map((f) {
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ChoiceChip(
+                            label: Text(f.$2),
+                            selected: _filterStatusRiwayat == f.$1,
+                            selectedColor: AppColors.primaryTint,
+                            onSelected: (_) =>
+                                setState(() => _filterStatusRiwayat = f.$1),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                  const SizedBox(height: TokenJarak.j3),
+                  if (tersaring.isEmpty)
+                    const KeadaanKosong(
+                      ikon: LucideIcons.fileText,
+                      judul: 'Belum ada riwayat resep',
+                      deskripsi:
+                          'Resep yang sudah diverifikasi atau ditolak oleh Apoteker akan tercatat di sini.',
+                    )
+                  else
+                    ...tersaring.map((r) {
+                      final st = '${r['status']}';
+                      final obat = (r['daftar_obat'] as List?) ?? const [];
+                      final (warnaIkon, latarIkon, ikon) = switch (st) {
+                        'siap_ditebus' => (
+                            AppColors.info,
+                            AppColors.infoBg,
+                            LucideIcons.clock
+                          ),
+                        'ditebus' => (
+                            AppColors.success,
+                            AppColors.successBg,
+                            LucideIcons.checkCircle2
+                          ),
+                        _ => (
+                            AppColors.danger,
+                            AppColors.dangerBg,
+                            LucideIcons.xCircle
+                          ),
+                      };
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: TokenJarak.j2),
+                        child: KartuDaftar(
+                          ikon: ikon,
+                          warnaIkon: warnaIkon,
+                          latarIkon: latarIkon,
+                          judul: '${r['nama_pasien']}',
+                          subjudul:
+                              '${r['nama_dokter']} · ${obat.length} obat',
+                          meta: [
+                            '${r['nomor_resep']}',
+                            formatTanggalJam(r['diverifikasi_pada']),
+                          ],
+                          status: ChipStatus.dariKode(st, padat: true),
+                          onTap: () => _bukaDetailRiwayat(r),
+                        ),
+                      );
+                    }),
+                ],
+              ),
+            ),
+    );
+  }
+}
+
+/// Bottom sheet untuk memilih obat dari katalog stok apotek (atau ketik manual jika tidak di stok).
+class _SheetTambahObatResep extends StatefulWidget {
+  final KlienApi klienApi;
+  final _ObatResep? awal;
+
+  const _SheetTambahObatResep({required this.klienApi, this.awal});
+
+  @override
+  State<_SheetTambahObatResep> createState() => _SheetTambahObatResepState();
+}
+
+class _SheetTambahObatResepState extends State<_SheetTambahObatResep> {
+  final _cariCtrl = TextEditingController();
+  final _dosisCtrl = TextEditingController();
+  Timer? _debounce;
+  List<Map<String, dynamic>> _hasil = [];
+  bool _memuat = false;
+
+  int? _barangId;
+  String _namaTerpilih = '';
+  String _satuan = 'strip';
+  bool _keras = false;
+  bool _adaDiStok = true;
+  int? _stokTersedia;
+  int _jumlah = 1;
+  String _frekuensi = '3×1';
+  String _waktuMinum = 'sesudah makan';
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.awal != null) {
+      final a = widget.awal!;
+      _barangId = a.barangId;
+      _namaTerpilih = a.nama;
+      _cariCtrl.text = a.nama;
+      _satuan = a.satuan;
+      _keras = a.keras;
+      _adaDiStok = a.adaDiStok;
+      _stokTersedia = a.stokTersedia;
+      _jumlah = a.jumlah;
+      _dosisCtrl.text = a.dosis;
+    } else {
+      _dosisCtrl.text = '$_frekuensi $_waktuMinum';
+    }
+    _cariKatalog('');
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _cariCtrl.dispose();
+    _dosisCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _cariKatalog(String q) async {
+    setState(() => _memuat = true);
     try {
-      final k = ref.read(klienApiProvider);
+      final res = await widget.klienApi.kirim(
+        () => widget.klienApi.dio.get(
+          '/barang',
+          queryParameters: {
+            if (q.trim().isNotEmpty) 'q': q.trim(),
+            'per_halaman': 25,
+          },
+        ),
+      );
+      if (mounted) {
+        setState(() {
+          _hasil = (res.data['data'] as List).cast<Map<String, dynamic>>();
+        });
+      }
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _memuat = false);
+    }
+  }
+
+  void _perbaruiDosisDariChip() {
+    _dosisCtrl.text = '$_frekuensi $_waktuMinum';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.of(context).viewInsets.bottom,
+        ),
+        child: SizedBox(
+          height: MediaQuery.of(context).size.height * 0.84,
+          child: Column(
+            children: [
+              const SizedBox(height: 8),
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppColors.borderStrong,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        widget.awal == null ? 'Tambah Obat Resep' : 'Ubah Obat',
+                        style: TokenTipografi.subjudul,
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.pop(context),
+                      icon: const Icon(LucideIcons.x, size: 20),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  children: [
+                    TextField(
+                      controller: _cariCtrl,
+                      onChanged: (v) {
+                        setState(() {
+                          _namaTerpilih = v.trim();
+                          _barangId = null;
+                          _adaDiStok = false;
+                          _stokTersedia = null;
+                        });
+                        _debounce?.cancel();
+                        _debounce = Timer(const Duration(milliseconds: 250),
+                            () => _cariKatalog(v));
+                      },
+                      decoration: InputDecoration(
+                        labelText: 'Cari Obat di Katalog Stok',
+                        hintText: 'Ketik nama obat (mis. Amoxicillin)...',
+                        prefixIcon: const Icon(LucideIcons.search, size: 18),
+                        filled: true,
+                        fillColor: AppColors.surfaceAlt,
+                        border: OutlineInputBorder(
+                          borderRadius:
+                              BorderRadius.circular(TokenRadius.kecil),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    if (_memuat)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 12),
+                        child: Center(child: LinearProgressIndicator()),
+                      )
+                    else if (_hasil.isNotEmpty && _barangId == null)
+                      Container(
+                        constraints: const BoxConstraints(maxHeight: 190),
+                        decoration: BoxDecoration(
+                          border: Border.all(color: AppColors.border),
+                          borderRadius:
+                              BorderRadius.circular(TokenRadius.kecil),
+                        ),
+                        child: ListView.separated(
+                          shrinkWrap: true,
+                          itemCount: _hasil.length,
+                          separatorBuilder: (_, __) =>
+                              const Divider(height: 1),
+                          itemBuilder: (_, i) {
+                            final b = _hasil[i];
+                            final stok = (b['stok_total'] as num?)?.toInt() ?? 0;
+                            return ListTile(
+                              dense: true,
+                              title: Text(
+                                '${b['nama']}',
+                                style: TokenTipografi.tabel
+                                    .copyWith(fontWeight: FontWeight.w600),
+                              ),
+                              subtitle: Text(
+                                '${labelGolongan('${b['golongan']}')} · Stok $stok ${b['satuan']}',
+                                style: TokenTipografi.keterangan,
+                              ),
+                              trailing: ChipStatus(
+                                label: stok > 0 ? 'Tersedia' : 'Habis',
+                                varian: stok > 0
+                                    ? VarianStatus.success
+                                    : VarianStatus.danger,
+                                padat: true,
+                              ),
+                              onTap: () {
+                                setState(() {
+                                  _barangId = (b['id'] as num).toInt();
+                                  _namaTerpilih = '${b['nama']}';
+                                  _cariCtrl.text = _namaTerpilih;
+                                  _satuan = (b['satuan'] as String?) ?? 'strip';
+                                  _keras = b['golongan'] == 'keras' ||
+                                      b['golongan'] == 'prekursor';
+                                  _adaDiStok = stok > 0;
+                                  _stokTersedia = stok;
+                                });
+                              },
+                            );
+                          },
+                        ),
+                      ),
+                    if (_barangId != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Row(
+                          children: [
+                            ChipStatus(
+                              label: _adaDiStok
+                                  ? 'Terhubung ke katalog (stok $_stokTersedia $_satuan)'
+                                  : 'Stok habis di gudang',
+                              varian: _adaDiStok
+                                  ? VarianStatus.success
+                                  : VarianStatus.warning,
+                              padat: true,
+                            ),
+                            const Spacer(),
+                            TextButton(
+                              onPressed: () => setState(() {
+                                _barangId = null;
+                                _cariCtrl.clear();
+                                _namaTerpilih = '';
+                              }),
+                              child: const Text('Ganti'),
+                            ),
+                          ],
+                        ),
+                      )
+                    else if (_namaTerpilih.isNotEmpty)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 6),
+                        child: ChipStatus(
+                          label: 'Obat ketik manual (Tidak tersedia di stok)',
+                          varian: VarianStatus.warning,
+                          padat: true,
+                        ),
+                      ),
+                    const SizedBox(height: TokenJarak.j4),
+                    Text('Aturan Pakai',
+                        style: TokenTipografi.tabel
+                            .copyWith(fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: ['1×1', '2×1', '3×1'].map((f) {
+                        return ChoiceChip(
+                          label: Text(f),
+                          selected: _frekuensi == f,
+                          selectedColor: AppColors.primaryTint,
+                          onSelected: (_) {
+                            setState(() => _frekuensi = f);
+                            _perbaruiDosisDariChip();
+                          },
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        'sesudah makan',
+                        'sebelum makan',
+                        'malam hari',
+                      ].map((w) {
+                        return ChoiceChip(
+                          label: Text(w),
+                          selected: _waktuMinum == w,
+                          selectedColor: AppColors.primaryTint,
+                          onSelected: (_) {
+                            setState(() => _waktuMinum = w);
+                            _perbaruiDosisDariChip();
+                          },
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: TokenJarak.j2),
+                    IsianTeksPos(
+                      controller: _dosisCtrl,
+                      label: 'Catatan Aturan Pakai',
+                      placeholder: 'Contoh: 3×1 sesudah makan',
+                    ),
+                    const SizedBox(height: TokenJarak.j4),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text('Jumlah',
+                            style: TokenTipografi.tabel
+                                .copyWith(fontWeight: FontWeight.w600)),
+                        IsianJumlah(
+                          nilai: _jumlah,
+                          min: 1,
+                          satuan: _satuan,
+                          onUbah: (v) => setState(() => _jumlah = v),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: TokenJarak.j4),
+                  ],
+                ),
+              ),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(16),
+                decoration: const BoxDecoration(
+                  color: AppColors.surface,
+                  border: Border(top: BorderSide(color: AppColors.border)),
+                ),
+                child: FilledButton(
+                  onPressed: _namaTerpilih.trim().isEmpty
+                      ? null
+                      : () {
+                          Navigator.pop(
+                            context,
+                            _ObatResep(
+                              barangId: _barangId,
+                              nama: _namaTerpilih.trim(),
+                              dosis: _dosisCtrl.text.trim().isEmpty
+                                  ? 'Sesuai anjuran dokter'
+                                  : _dosisCtrl.text.trim(),
+                              jumlah: _jumlah,
+                              satuan: _satuan,
+                              keras: _keras,
+                              adaDiStok: _barangId != null && _adaDiStok,
+                              stokTersedia: _stokTersedia,
+                            ),
+                          );
+                        },
+                  child: Text(widget.awal == null
+                      ? 'Tambahkan ke Resep'
+                      : 'Simpan Perubahan'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Modal DraggableScrollableSheet untuk hasil Cek Interaksi AI + tombol Verifikasi / Tolak.
+class _SheetHasilCekAi extends StatefulWidget {
+  final KlienApi klienApi;
+  final String namaPasien;
+  final String namaDokter;
+  final List<_ObatResep> daftarObat;
+
+  const _SheetHasilCekAi({
+    required this.klienApi,
+    required this.namaPasien,
+    required this.namaDokter,
+    required this.daftarObat,
+  });
+
+  @override
+  State<_SheetHasilCekAi> createState() => _SheetHasilCekAiState();
+}
+
+class _SheetHasilCekAiState extends State<_SheetHasilCekAi> {
+  bool _memuat = true;
+  bool _menyimpan = false;
+  String? _galat;
+  Map<String, dynamic>? _hasil;
+
+  @override
+  void initState() {
+    super.initState();
+    _jalankanCek();
+  }
+
+  Future<void> _jalankanCek() async {
+    setState(() {
+      _memuat = true;
+      _galat = null;
+    });
+    try {
+      final res = await widget.klienApi.kirim(
+        () => widget.klienApi.dio.post(
+          '/ai/cek-interaksi',
+          data: {
+            'daftar_obat': widget.daftarObat.map((o) => o.nama).toList(),
+            'nama_pasien': widget.namaPasien,
+            'dokter': widget.namaDokter,
+          },
+        ),
+      );
+      if (mounted) {
+        setState(() => _hasil = res.data['data'] as Map<String, dynamic>);
+      }
+    } on GalatApi catch (g) {
+      if (mounted) setState(() => _galat = g.pesan);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _galat = 'Gagal menghubungi layanan Cek Interaksi AI.');
+      }
+    } finally {
+      if (mounted) setState(() => _memuat = false);
+    }
+  }
+
+  List<Map<String, dynamic>> _payloadDaftarObat() => widget.daftarObat
+      .map((o) => {
+            if (o.barangId != null) 'barang_id': o.barangId,
+            'nama': o.nama,
+            'dosis': o.dosis,
+            'jumlah': o.labelJumlah,
+          })
+      .toList();
+
+  Future<void> _verifikasi() async {
+    setState(() {
+      _menyimpan = true;
+      _galat = null;
+    });
+    try {
       final peringatan =
           (_hasil?['peringatan'] as List?)?.cast<Map<String, dynamic>>() ?? [];
-      final res = await k.kirim(
-        () => k.dio.post(
+      final res = await widget.klienApi.kirim(
+        () => widget.klienApi.dio.post(
           '/resep-terverifikasi',
           data: {
-            'nama_dokter': dokter,
-            'nama_pasien': pasien,
-            'daftar_obat': _daftarObat
-                .map((o) => {
-                      'nama': o.nama,
-                      'dosis': o.dosis,
-                      'jumlah': o.jumlah,
-                    })
-                .toList(),
+            'nama_dokter': widget.namaDokter,
+            'nama_pasien': widget.namaPasien,
+            'daftar_obat': _payloadDaftarObat(),
             'peringatan_ai': peringatan,
             'catatan_klinis': _hasil?['catatan_klinis'],
           },
@@ -115,50 +1133,23 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
       );
       final saved = res.data['data'] as Map<String, dynamic>;
       if (mounted) {
-        setState(() {
-          _terverifikasi = true;
-          _nomorResepTersimpan = saved['nomor_resep'] as String?;
-          _waktuVerifikasi = DateTime.now();
-        });
-        _muatRiwayat();
+        Navigator.pop(
+          context,
+          (
+            aksi: 'verifikasi',
+            nomor: saved['nomor_resep'] as String?,
+            alasan: null,
+          ),
+        );
       }
     } on GalatApi catch (g) {
       if (mounted) setState(() => _galat = g.pesan);
-    } catch (_) {
-      if (mounted) {
-        setState(() => _galat =
-            'Gagal menyimpan verifikasi resep ke server. Pastikan backend berjalan.');
-      }
     } finally {
-      if (mounted) setState(() => _menyimpanVerifikasi = false);
+      if (mounted) setState(() => _menyimpan = false);
     }
   }
 
-  void _resetResepBaru() {
-    setState(() {
-      _pasienCtrl.clear();
-      _dokterCtrl.clear();
-      _obatInputCtrl.clear();
-      _daftarObat.clear();
-      _hasil = null;
-      _terverifikasi = false;
-      _ditolak = false;
-      _alasanPenolakan = null;
-      _nomorResepTersimpan = null;
-      _waktuVerifikasi = null;
-      _galat = null;
-    });
-  }
-
-  Future<void> _tolakResepDialog() async {
-    final dokter = _dokterCtrl.text.trim();
-    final pasien = _pasienCtrl.text.trim();
-    if (dokter.isEmpty || pasien.isEmpty || _daftarObat.isEmpty) {
-      setState(() => _galat =
-          'Lengkapi nama dokter, nama pasien, dan minimal 1 obat sebelum menolak resep.');
-      return;
-    }
-
+  Future<void> _tolakResep() async {
     const pilihanCepat = [
       'Interaksi obat berisiko tinggi, perlu konfirmasi dokter',
       'Resep tidak lengkap / tidak terbaca',
@@ -170,996 +1161,389 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
     final ketCtrl = TextEditingController();
     String? galatDialog;
 
-    final hasilAlasan = await showModalBottomSheet<String>(
+    final alasan = await showDialog<String>(
       context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius:
-            BorderRadius.vertical(top: Radius.circular(TokenRadius.sedang)),
-      ),
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => SafeArea(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-              TokenJarak.j4,
-              TokenJarak.j4,
-              TokenJarak.j4,
-              MediaQuery.of(ctx).viewInsets.bottom + TokenJarak.j4,
-            ),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text('Tolak Resep', style: TokenTipografi.seksi),
-                      IconButton(
-                        onPressed: () => Navigator.pop(ctx),
-                        icon: const Icon(LucideIcons.x, size: 18),
-                      ),
-                    ],
-                  ),
+        builder: (ctx, setStateDialog) => AlertDialog(
+          title: const Text('Tolak Resep'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Pilih alasan penolakan (min. 10 karakter):',
+                  style: TokenTipografi.keterangan,
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: pilihanCepat.map((opsi) {
+                    return ChoiceChip(
+                      label: Text(opsi),
+                      selected: pilihan == opsi,
+                      onSelected: (_) => setStateDialog(() {
+                        pilihan = opsi;
+                        galatDialog = null;
+                      }),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 10),
+                IsianTeksPos(
+                  controller: ketCtrl,
+                  label: pilihan == 'Lainnya'
+                      ? 'Alasan Penolakan (Wajib)'
+                      : 'Catatan Tambahan (Opsional)',
+                  placeholder: 'Tuliskan detail alasan...',
+                  maksBaris: 2,
+                ),
+                if (galatDialog != null) ...[
+                  const SizedBox(height: 6),
                   Text(
-                    'Pilih alasan penolakan resep (min. 10 karakter):',
-                    style: TokenTipografi.keterangan,
-                  ),
-                  const SizedBox(height: TokenJarak.j2),
-                  Wrap(
-                    spacing: TokenJarak.j2,
-                    runSpacing: TokenJarak.j1,
-                    children: pilihanCepat.map((opsi) {
-                      final dipilih = pilihan == opsi;
-                      return ChoiceChip(
-                        label: Text(opsi),
-                        selected: dipilih,
-                        onSelected: (_) {
-                          setModalState(() {
-                            pilihan = opsi;
-                            galatDialog = null;
-                          });
-                        },
-                      );
-                    }).toList(),
-                  ),
-                  const SizedBox(height: TokenJarak.j3),
-                  IsianTeksPos(
-                    controller: ketCtrl,
-                    label: pilihan == 'Lainnya'
-                        ? 'Keterangan Alasan Penolakan (Wajib)'
-                        : 'Catatan Tambahan (Opsional)',
-                    placeholder: 'Tuliskan detail alasan penolakan...',
-                    maksBaris: 2,
-                  ),
-                  if (galatDialog != null) ...[
-                    const SizedBox(height: TokenJarak.j2),
-                    PesanPos(jenis: JenisPesan.bahaya, teks: galatDialog!),
-                  ],
-                  const SizedBox(height: TokenJarak.j4),
-                  TombolPos(
-                    label: 'Konfirmasi Tolak Resep',
-                    jenis: JenisTombol.bahaya,
-                    ikon: LucideIcons.xCircle,
-                    onPressed: () {
-                      final tambahan = ketCtrl.text.trim();
-                      if (pilihan == 'Lainnya' && tambahan.length < 10) {
-                        setModalState(() => galatDialog =
-                            'Untuk pilihan Lainnya, isi keterangan minimal 10 karakter.');
-                        return;
-                      }
-                      final gabungan = pilihan == 'Lainnya'
-                          ? tambahan
-                          : (tambahan.isEmpty
-                              ? pilihan
-                              : '$pilihan ($tambahan)');
-                      if (gabungan.length < 10) {
-                        setModalState(() => galatDialog =
-                            'Alasan penolakan minimal 10 karakter.');
-                        return;
-                      }
-                      Navigator.pop(ctx, gabungan);
-                    },
+                    galatDialog!,
+                    style: TokenTipografi.keterangan
+                        .copyWith(color: AppColors.danger),
                   ),
                 ],
-              ),
+              ],
             ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+              onPressed: () {
+                final tambahan = ketCtrl.text.trim();
+                final gabungan = pilihan == 'Lainnya'
+                    ? tambahan
+                    : (tambahan.isEmpty ? pilihan : '$pilihan ($tambahan)');
+                if (gabungan.length < 10) {
+                  setStateDialog(
+                      () => galatDialog = 'Alasan minimal 10 karakter.');
+                  return;
+                }
+                Navigator.pop(ctx, gabungan);
+              },
+              child: const Text('Tolak Resep'),
+            ),
+          ],
         ),
       ),
     );
-
     ketCtrl.dispose();
-    if (hasilAlasan == null || !mounted) return;
+    if (alasan == null || !mounted) return;
 
     setState(() {
-      _menyimpanVerifikasi = true;
+      _menyimpan = true;
       _galat = null;
     });
-
     try {
-      final k = ref.read(klienApiProvider);
       final peringatan =
           (_hasil?['peringatan'] as List?)?.cast<Map<String, dynamic>>() ?? [];
-      final res = await k.kirim(
-        () => k.dio.post(
+      final res = await widget.klienApi.kirim(
+        () => widget.klienApi.dio.post(
           '/resep-terverifikasi/tolak',
           data: {
-            'nama_dokter': dokter,
-            'nama_pasien': pasien,
-            'daftar_obat': _daftarObat
-                .map((o) => {
-                      'nama': o.nama,
-                      'dosis': o.dosis,
-                      'jumlah': o.jumlah,
-                    })
-                .toList(),
+            'nama_dokter': widget.namaDokter,
+            'nama_pasien': widget.namaPasien,
+            'daftar_obat': _payloadDaftarObat(),
             'peringatan_ai': peringatan,
             'catatan_klinis': _hasil?['catatan_klinis'],
-            'alasan_penolakan': hasilAlasan,
+            'alasan_penolakan': alasan,
           },
         ),
       );
       final saved = res.data['data'] as Map<String, dynamic>;
       if (mounted) {
-        setState(() {
-          _ditolak = true;
-          _terverifikasi = false;
-          _alasanPenolakan = hasilAlasan;
-          _nomorResepTersimpan = saved['nomor_resep'] as String?;
-          _waktuVerifikasi = DateTime.now();
-        });
-        _muatRiwayat();
+        Navigator.pop(
+          context,
+          (
+            aksi: 'tolak',
+            nomor: saved['nomor_resep'] as String?,
+            alasan: alasan,
+          ),
+        );
       }
     } on GalatApi catch (g) {
       if (mounted) setState(() => _galat = g.pesan);
-    } catch (_) {
-      if (mounted) {
-        setState(() => _galat =
-            'Gagal menyimpan penolakan resep ke server. Pastikan backend berjalan.');
-      }
     } finally {
-      if (mounted) setState(() => _menyimpanVerifikasi = false);
+      if (mounted) setState(() => _menyimpan = false);
     }
-  }
-
-  @override
-  void dispose() {
-    _pasienCtrl.dispose();
-    _dokterCtrl.dispose();
-    _obatInputCtrl.dispose();
-    super.dispose();
-  }
-
-  void _tambahObat() {
-    final teks = _obatInputCtrl.text.trim();
-    if (teks.isEmpty) return;
-    setState(() {
-      _daftarObat.add((
-        nama: teks,
-        dosis: 'Sesuai anjuran dokter',
-        jumlah: '10 tab',
-        keras: true,
-      ));
-      _obatInputCtrl.clear();
-      _hasil = null;
-      _terverifikasi = false;
-    });
-  }
-
-  Future<void> _cekInteraksi() async {
-    if (_daftarObat.isEmpty) {
-      setState(() => _galat = 'Tambahkan minimal 1 obat untuk diperiksa.');
-      return;
-    }
-    setState(() {
-      _memuat = true;
-      _galat = null;
-      _terverifikasi = false;
-    });
-    try {
-      final k = ref.read(klienApiProvider);
-      final res = await k.kirim(
-        () => k.dio.post(
-          '/ai/cek-interaksi',
-          data: {
-            'daftar_obat': _daftarObat.map((e) => e.nama).toList(),
-            'nama_pasien': _pasienCtrl.text.trim(),
-            'dokter': _dokterCtrl.text.trim(),
-          },
-        ),
-      );
-      if (mounted) {
-        setState(() => _hasil = res.data['data'] as Map<String, dynamic>);
-      }
-    } catch (_) {
-      if (mounted) {
-        setState(() => _galat =
-            'Gagal memeriksa interaksi obat. Pastikan server backend aktif.');
-      }
-    } finally {
-      if (mounted) setState(() => _memuat = false);
-    }
-  }
-
-  Widget _buildTabBar() {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(
-        TokenJarak.j4,
-        TokenJarak.j3,
-        TokenJarak.j4,
-        0,
-      ),
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceAlt,
-        borderRadius: BorderRadius.circular(TokenRadius.sedang),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Row(
-        children: [
-          (0, 'Verifikasi Resep'),
-          (1, 'Riwayat (${_riwayat.length})'),
-        ].map((t) {
-          final aktif = _tab == t.$1;
-          return Expanded(
-            child: InkWell(
-              borderRadius: BorderRadius.circular(TokenRadius.kecil),
-              onTap: () {
-                setState(() => _tab = t.$1);
-                if (t.$1 == 1) _muatRiwayat();
-              },
-              child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 9),
-                decoration: BoxDecoration(
-                  color: aktif ? AppColors.primary : Colors.transparent,
-                  borderRadius: BorderRadius.circular(TokenRadius.kecil),
-                ),
-                child: Text(
-                  t.$2,
-                  textAlign: TextAlign.center,
-                  style: TokenTipografi.tabel.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: aktif
-                        ? AppColors.textOnPrimary
-                        : AppColors.textSecondary,
-                  ),
-                ),
-              ),
-            ),
-          );
-        }).toList(),
-      ),
-    );
-  }
-
-  Widget _buildRiwayatView() {
-    if (_memuatRiwayat && _riwayat.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (_riwayat.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(TokenJarak.j6),
-          child: Text(
-            'Belum ada resep yang diverifikasi. Resep yang sudah diverifikasi akan tersimpan di sini dan diteruskan ke Kasir POS.',
-            textAlign: TextAlign.center,
-            style: TokenTipografi.tabel.copyWith(color: TokenTeks.sekunder),
-          ),
-        ),
-      );
-    }
-
-    return RefreshIndicator(
-      onRefresh: _muatRiwayat,
-      child: ListView.separated(
-        padding: const EdgeInsets.all(TokenJarak.j4),
-        itemCount: _riwayat.length,
-        separatorBuilder: (_, __) => const SizedBox(height: TokenJarak.j3),
-        itemBuilder: (_, i) {
-          final r = _riwayat[i];
-          final status = (r['status'] as String?) ?? 'siap_ditebus';
-          final obat = (r['daftar_obat'] as List?) ?? const [];
-          final alasanTolak = r['alasan_penolakan'] as String?;
-          final (labelStatus, fgStatus, bgStatus) = switch (status) {
-            'ditebus' => (
-                'Sudah Ditebus',
-                TokenStatus.berhasilTeks,
-                TokenStatus.berhasilLatar,
-              ),
-            'ditolak' => (
-                'Ditolak',
-                TokenStatus.bahayaTeks,
-                TokenStatus.bahayaLatar,
-              ),
-            _ => (
-                'Siap Ditebus di Kasir',
-                TokenStatus.informasiTeks,
-                TokenStatus.informasiLatar,
-              ),
-          };
-
-          return Container(
-            padding: const EdgeInsets.all(TokenJarak.j4),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: TokenGaris.pemisah),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        (r['nomor_resep'] as String?) ?? '-',
-                        style: TokenTipografi.dasar.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: bgStatus,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        labelStatus,
-                        style: TokenTipografi.keterangan.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: fgStatus,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Pasien: ${r['nama_pasien']} · Dokter: ${r['nama_dokter']}',
-                  style: TokenTipografi.tabel,
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  obat
-                      .map((o) => (o as Map<String, dynamic>)['nama'])
-                      .join(', '),
-                  style: TokenTipografi.keterangan,
-                ),
-                if (status == 'ditolak' &&
-                    alasanTolak != null &&
-                    alasanTolak.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: TokenStatus.bahayaLatar,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      'Alasan penolakan: $alasanTolak',
-                      style: TokenTipografi.keterangan.copyWith(
-                        color: TokenStatus.bahayaTeks,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 6),
-                Text(
-                  'Diputuskan oleh ${r['nama_apoteker'] ?? 'Apoteker'} · ${formatTanggalJam(r['diverifikasi_pada'] as String? ?? '')}',
-                  style: TokenTipografi.keterangan
-                      .copyWith(color: TokenTeks.sekunder),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
   }
 
   @override
   Widget build(BuildContext context) {
     final peringatan =
         (_hasil?['peringatan'] as List?)?.cast<Map<String, dynamic>>() ?? [];
+    final tingkatTertinggi = peringatan.any((p) => p['tingkat'] == 'tinggi')
+        ? 'tinggi'
+        : peringatan.any((p) => p['tingkat'] == 'sedang')
+            ? 'sedang'
+            : 'aman';
 
-    if ((_terverifikasi || _ditolak) && _tab == 0) {
-      final waktu = _waktuVerifikasi ?? DateTime.now();
-      final jamStr =
-          '${waktu.hour.toString().padLeft(2, '0')}:${waktu.minute.toString().padLeft(2, '0')}';
-
-      return Scaffold(
-        appBar: AppBarPharma(
-          peranLabel: 'APOTEKER',
-          subjudul: _ditolak ? 'Resep Ditolak' : 'Hasil Verifikasi Resep',
+    final (judulStatus, warnaHeader, latarHeader, ikonHeader) =
+        switch (tingkatTertinggi) {
+      'tinggi' => (
+          'INTERAKSI TINGGI TERDETEKSI',
+          AppColors.danger,
+          AppColors.dangerBg,
+          LucideIcons.alertOctagon
         ),
-        body: ListView(
-          padding: const EdgeInsets.all(TokenJarak.j4),
-          children: [
-            Container(
-              padding: const EdgeInsets.all(TokenJarak.j4),
-              decoration: BoxDecoration(
-                color: _ditolak
-                    ? TokenStatus.bahayaLatar
-                    : TokenStatus.berhasilLatar,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: (_ditolak
-                          ? TokenStatus.bahayaTeks
-                          : TokenStatus.berhasilTeks)
-                      .withValues(alpha: 0.35),
+      'sedang' => (
+          'INTERAKSI SEDANG TERDETEKSI',
+          AppColors.warning,
+          AppColors.warningBg,
+          LucideIcons.alertTriangle
+        ),
+      _ => (
+          'AMAN · TIDAK ADA INTERAKSI BERISIKO',
+          AppColors.success,
+          AppColors.successBg,
+          LucideIcons.shieldCheck
+        ),
+    };
+
+    return DraggableScrollableSheet(
+      initialChildSize: 0.85,
+      minChildSize: 0.5,
+      maxChildSize: 0.95,
+      builder: (_, scrollCtrl) => Container(
+        decoration: const BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 44,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppColors.borderStrong,
+                  borderRadius: BorderRadius.circular(999),
                 ),
               ),
-              child: Column(
-                children: [
-                  Icon(
-                    _ditolak ? LucideIcons.xCircle : LucideIcons.checkCircle2,
-                    size: 44,
-                    color: _ditolak
-                        ? TokenStatus.bahayaTeks
-                        : TokenStatus.berhasilTeks,
-                  ),
-                  const SizedBox(height: TokenJarak.j2),
-                  Text(
-                    _ditolak
-                        ? 'Resep Ditolak oleh Apoteker'
-                        : 'Resep Terverifikasi & Dikirim ke Kasir POS',
-                    textAlign: TextAlign.center,
-                    style: TokenTipografi.seksi.copyWith(
-                      color: _ditolak
-                          ? TokenStatus.bahayaTeks
-                          : TokenStatus.berhasilTeks,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 12, 10, 8),
+                child: Row(
+                  children: [
+                    const Icon(LucideIcons.sparkles,
+                        size: 20, color: AppColors.primary),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text('Hasil Analisis Interaksi AI',
+                          style: TokenTipografi.subjudul),
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    _ditolak
-                        ? 'No. Resep: ${_nomorResepTersimpan ?? '-'} · Pukul $jamStr · Tidak diteruskan ke Kasir'
-                        : 'No. Resep: ${_nomorResepTersimpan ?? '-'} · Pukul $jamStr · Status: Siap Ditebus',
-                    textAlign: TextAlign.center,
-                    style: TokenTipografi.keterangan.copyWith(
-                      color: _ditolak
-                          ? TokenStatus.bahayaTeks
-                          : TokenStatus.berhasilTeks,
-                    ),
-                  ),
-                  if (_ditolak && _alasanPenolakan != null) ...[
-                    const SizedBox(height: TokenJarak.j2),
-                    Text(
-                      'Alasan: $_alasanPenolakan',
-                      textAlign: TextAlign.center,
-                      style: TokenTipografi.tabel.copyWith(
-                        color: TokenStatus.bahayaTeks,
-                        fontWeight: FontWeight.w600,
-                      ),
+                    IconButton(
+                      onPressed: () => Navigator.pop(context),
+                      icon: const Icon(LucideIcons.x, size: 20),
                     ),
                   ],
-                ],
+                ),
               ),
-            ),
-            const SizedBox(height: TokenJarak.j4),
-            Container(
-              padding: const EdgeInsets.all(TokenJarak.j4),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: TokenGaris.pemisah),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Ringkasan Resep', style: TokenTipografi.seksi),
-                  const SizedBox(height: TokenJarak.j2),
-                  Text(
-                    'Dokter: ${_dokterCtrl.text.trim().isEmpty ? '-' : _dokterCtrl.text.trim()}',
-                    style: TokenTipografi.dasar,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Pasien: ${_pasienCtrl.text.trim().isEmpty ? '-' : _pasienCtrl.text.trim()}',
-                    style: TokenTipografi.dasar,
-                  ),
-                  const Divider(height: TokenJarak.j4),
-                  Text(
-                    'Daftar Obat (${_daftarObat.length} item)',
-                    style: TokenTipografi.tabel.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: TokenTeks.sekunder,
-                    ),
-                  ),
-                  const SizedBox(height: TokenJarak.j2),
-                  ..._daftarObat.map(
-                    (o) => Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '${o.nama} · ${o.dosis}',
-                              style: TokenTipografi.tabel,
-                            ),
-                          ),
-                          Text(
-                            o.jumlah,
-                            style: TokenTipografi.tabel.copyWith(
-                              fontWeight: FontWeight.w600,
-                              color: TokenTeks.sekunder,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const Divider(height: TokenJarak.j4),
-                  Text(
-                    _ditolak
-                        ? 'Resep ditolak. Hubungi dokter penulis resep untuk konfirmasi.'
-                        : 'Resep diverifikasi apoteker · Siap ditebus',
-                    style: TokenTipografi.keterangan.copyWith(
-                      color: _ditolak
-                          ? TokenStatus.bahayaTeks
-                          : TokenStatus.berhasilTeks,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: TokenJarak.j5),
-            TombolPos(
-              label: 'Lihat Riwayat Resep',
-              ikon: LucideIcons.clipboardList,
-              onPressed: () {
-                setState(() {
-                  _terverifikasi = false;
-                  _ditolak = false;
-                  _tab = 1;
-                });
-                _muatRiwayat();
-              },
-            ),
-            const SizedBox(height: TokenJarak.j2),
-            TombolPos(
-              label: 'Periksa Resep Baru',
-              jenis: JenisTombol.sekunder,
-              ikon: LucideIcons.plus,
-              onPressed: _resetResepBaru,
-            ),
-          ],
-        ),
-      );
-    }
-
-    return Scaffold(
-      appBar: const AppBarPharma(
-        peranLabel: 'APOTEKER',
-        subjudul: 'Resep Dokter & AI Safety',
-      ),
-      body: Column(
-        children: [
-          _buildTabBar(),
-          Expanded(
-            child: _tab == 1
-                ? _buildRiwayatView()
-                : ListView(
-                    padding: const EdgeInsets.all(TokenJarak.j4),
-                    children: [
-                      // Header Resep Dokter seperti di video
-                      Container(
-                        padding: const EdgeInsets.all(TokenJarak.j4),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: TokenGaris.pemisah),
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Color(0x0A064E3B),
-                              blurRadius: 10,
-                              offset: Offset(0, 3),
-                            ),
+              const Divider(height: 1),
+              Expanded(
+                child: _memuat
+                    ? const Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            CircularProgressIndicator(),
+                            SizedBox(height: 12),
+                            Text('Menganalisis kombinasi obat...'),
                           ],
                         ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      )
+                    : ListView(
+                        controller: scrollCtrl,
+                        padding: const EdgeInsets.all(TokenJarak.j4),
+                        children: [
+                          if (_galat != null) ...[
+                            PesanPos(jenis: JenisPesan.bahaya, teks: _galat!),
+                            const SizedBox(height: TokenJarak.j3),
+                          ],
+                          // Header status besar
+                          Container(
+                            padding: const EdgeInsets.all(TokenJarak.j4),
+                            decoration: BoxDecoration(
+                              color: latarHeader,
+                              borderRadius:
+                                  BorderRadius.circular(TokenRadius.sedang),
+                              border: Border.all(
+                                  color: warnaHeader.withValues(alpha: 0.35)),
+                            ),
+                            child: Row(
                               children: [
-                                const Text('Resep Dokter',
-                                    style: TokenTipografi.seksi),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 10, vertical: 4),
-                                  decoration: BoxDecoration(
-                                    color: _terverifikasi
-                                        ? TokenStatus.berhasilLatar
-                                        : TokenStatus.peringatanLatar,
-                                    borderRadius: BorderRadius.circular(20),
-                                  ),
-                                  child: Text(
-                                    _terverifikasi
-                                        ? '✓ Terverifikasi'
-                                        : 'Menunggu Verifikasi',
-                                    style: TokenTipografi.keterangan.copyWith(
-                                      fontWeight: FontWeight.w700,
-                                      color: _terverifikasi
-                                          ? TokenStatus.berhasilTeks
-                                          : TokenStatus.peringatanTeks,
-                                    ),
+                                Icon(ikonHeader, size: 30, color: warnaHeader),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        judulStatus,
+                                        style: TokenTipografi.dasar.copyWith(
+                                          fontWeight: FontWeight.w800,
+                                          color: warnaHeader,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        'Pasien: ${widget.namaPasien} · ${widget.daftarObat.length} obat diperiksa',
+                                        style: TokenTipografi.keterangan
+                                            .copyWith(
+                                                color: AppColors.textPrimary),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ],
                             ),
-                            const SizedBox(height: TokenJarak.j3),
-                            IsianTeksPos(
-                                controller: _dokterCtrl,
-                                label: 'Dokter Penulis Resep'),
-                            const SizedBox(height: TokenJarak.j2),
-                            IsianTeksPos(
-                                controller: _pasienCtrl, label: 'Pasien'),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: TokenJarak.j4),
-
-                      // Daftar Obat Resep
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('Daftar Obat (${_daftarObat.length} item)',
-                              style: TokenTipografi.dasar
-                                  .copyWith(fontWeight: FontWeight.w700)),
-                          Text('No. Resep: R-2458',
-                              style: TokenTipografi.keterangan),
-                        ],
-                      ),
-                      const SizedBox(height: TokenJarak.j2),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: IsianTeksPos(
-                              controller: _obatInputCtrl,
-                              label: 'Tambah Obat ke Resep',
-                              placeholder: 'cth: Warfarin 2 mg / Ibuprofen',
-                            ),
                           ),
-                          const SizedBox(width: TokenJarak.j2),
-                          Padding(
-                            padding: const EdgeInsets.only(top: 22),
-                            child: TombolPos(
-                              label: 'Tambah',
-                              jenis: JenisTombol.sekunder,
-                              penuh: false,
-                              onPressed: _tambahObat,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: TokenJarak.j3),
-                      ..._daftarObat.asMap().entries.map((e) {
-                        final item = e.value;
-                        return Container(
-                          margin: const EdgeInsets.only(bottom: TokenJarak.j2),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: TokenJarak.j3,
-                            vertical: TokenJarak.j3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: TokenGaris.pemisah),
-                          ),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 10,
-                                height: 10,
-                                decoration: BoxDecoration(
-                                  color: item.keras
-                                      ? TokenStatus.bahayaTeks
-                                      : TokenAksi.utama,
-                                  shape: BoxShape.circle,
+                          const SizedBox(height: TokenJarak.j3),
+                          if (peringatan.isEmpty)
+                            Container(
+                              padding: const EdgeInsets.all(TokenJarak.j4),
+                              decoration: BoxDecoration(
+                                color: AppColors.background,
+                                borderRadius:
+                                    BorderRadius.circular(TokenRadius.sedang),
+                                border: Border.all(color: AppColors.border),
+                              ),
+                              child: const Text(
+                                'Tidak ditemukan interaksi obat bermakna secara klinis pada daftar obat yang dimasukkan. Tetap periksa dosis dan riwayat alergi pasien.',
+                              ),
+                            )
+                          else
+                            ...peringatan.map((p) {
+                              final tingkat = '${p['tingkat'] ?? 'rendah'}';
+                              return Card(
+                                margin:
+                                    const EdgeInsets.only(bottom: TokenJarak.j2),
+                                elevation: 0,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius:
+                                      BorderRadius.circular(TokenRadius.sedang),
+                                  side: const BorderSide(
+                                      color: AppColors.border),
                                 ),
-                              ),
-                              const SizedBox(width: TokenJarak.j3),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(item.nama,
-                                        style: TokenTipografi.dasar.copyWith(
-                                            fontWeight: FontWeight.w600)),
-                                    Text(item.dosis,
-                                        style: TokenTipografi.keterangan),
-                                  ],
-                                ),
-                              ),
-                              Text(item.jumlah,
-                                  style: TokenTipografi.tabel.copyWith(
-                                      fontWeight: FontWeight.w600,
-                                      color: TokenTeks.sekunder)),
-                              IconButton(
-                                icon: const Icon(LucideIcons.x, size: 18),
-                                onPressed: () {
-                                  setState(() {
-                                    _daftarObat.removeAt(e.key);
-                                    _hasil = null;
-                                  });
-                                },
-                              ),
-                            ],
-                          ),
-                        );
-                      }),
-                      const SizedBox(height: TokenJarak.j3),
-                      if (_galat != null) ...[
-                        PesanPos(jenis: JenisPesan.bahaya, teks: _galat!),
-                        const SizedBox(height: TokenJarak.j3),
-                      ],
-
-                      // Tombol Ungu Gradient Cek Interaksi AI seperti di video
-                      Container(
-                        height: 50,
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFF7C3AED), Color(0xFF6D28D9)],
-                          ),
-                          borderRadius: BorderRadius.circular(12),
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Color(0x337C3AED),
-                              blurRadius: 12,
-                              offset: Offset(0, 4),
-                            ),
-                          ],
-                        ),
-                        child: ElevatedButton.icon(
-                          onPressed: _memuat ? null : _cekInteraksi,
-                          icon: _memuat
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : const Icon(LucideIcons.sparkles,
-                                  color: Colors.white),
-                          label: const Text(
-                            'Cek Interaksi AI',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 16,
-                            ),
-                          ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.transparent,
-                            shadowColor: Colors.transparent,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                        ),
-                      ),
-
-                      // Panel Hasil AI Drug Safety Checker (Kartu Ungu seperti video)
-                      if (_hasil != null) ...[
-                        const SizedBox(height: TokenJarak.j4),
-                        Container(
-                          padding: const EdgeInsets.all(TokenJarak.j4),
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [Color(0xFF7C3AED), Color(0xFF5B21B6)],
-                            ),
-                            borderRadius: BorderRadius.circular(18),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x2E7C3AED),
-                                blurRadius: 16,
-                                offset: Offset(0, 6),
-                              ),
-                            ],
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  const Icon(LucideIcons.sparkles,
-                                      color: Colors.white, size: 20),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      'AI Drug Safety Checker',
-                                      style: TokenTipografi.dasar.copyWith(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ),
-                                  Text(
-                                    '100%',
-                                    style: TokenTipografi.tabel.copyWith(
-                                      color: Colors.white,
+                                child: ExpansionTile(
+                                  initiallyExpanded: tingkat == 'tinggi',
+                                  title: Text(
+                                    '${p['judul'] ?? 'Peringatan Interaksi'}',
+                                    style: TokenTipografi.dasar.copyWith(
                                       fontWeight: FontWeight.w700,
                                     ),
                                   ),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(4),
-                                child: const LinearProgressIndicator(
-                                  value: 1.0,
-                                  minHeight: 6,
-                                  backgroundColor: Color(0x40FFFFFF),
-                                  color: Color(0xFF34D399),
-                                ),
-                              ),
-                              const SizedBox(height: TokenJarak.j3),
-                              if (peringatan.isEmpty)
-                                Container(
-                                  padding: const EdgeInsets.all(TokenJarak.j3),
-                                  decoration: BoxDecoration(
-                                    color: TokenStatus.berhasilLatar,
-                                    borderRadius: BorderRadius.circular(12),
+                                  trailing: ChipStatus.dariKode(
+                                    tingkat,
+                                    labelKustom: tingkat == 'tinggi'
+                                        ? 'Risiko Tinggi'
+                                        : tingkat == 'sedang'
+                                            ? 'Risiko Sedang'
+                                            : 'Risiko Rendah',
+                                    padat: true,
                                   ),
-                                  child: Text(
-                                    _hasil!['catatan_klinis'] as String,
-                                    style: TokenTipografi.tabel.copyWith(
-                                      color: TokenStatus.berhasilTeks,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                )
-                              else
-                                ...peringatan.map((p) {
-                                  final tinggi = p['tingkat'] == 'tinggi';
-                                  return Container(
-                                    margin: const EdgeInsets.only(
-                                        bottom: TokenJarak.j2),
-                                    padding:
-                                        const EdgeInsets.all(TokenJarak.j3),
-                                    decoration: BoxDecoration(
-                                      color: tinggi
-                                          ? const Color(0xFFFEF3C7)
-                                          : Colors.white,
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            Icon(
-                                              LucideIcons.alertTriangle,
-                                              size: 16,
-                                              color: tinggi
-                                                  ? TokenStatus.bahayaTeks
-                                                  : TokenStatus.peringatanTeks,
-                                            ),
-                                            const SizedBox(width: 6),
-                                            Expanded(
-                                              child: Text(
-                                                'INTERAKSI ${(p['tingkat'] as String).toUpperCase()}: ${p['judul']}',
-                                                style: TokenTipografi.tabel
-                                                    .copyWith(
-                                                  fontWeight: FontWeight.w700,
-                                                  color: tinggi
-                                                      ? TokenStatus.bahayaTeks
-                                                      : TokenStatus
-                                                          .peringatanTeks,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 4),
-                                        Text(p['mekanisme'] as String,
-                                            style: TokenTipografi.keterangan
-                                                .copyWith(
-                                                    color: TokenTeks.utama)),
-                                        const SizedBox(height: 6),
-                                        Text(
-                                          'Saran: ${p['saran']}',
+                                  childrenPadding: const EdgeInsets.fromLTRB(
+                                      16, 0, 16, 14),
+                                  children: [
+                                    if (p['mekanisme'] != null) ...[
+                                      Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: Text(
+                                          'Mekanisme:',
                                           style: TokenTipografi.keterangan
                                               .copyWith(
-                                            fontWeight: FontWeight.w700,
-                                            color: TokenTeks.utama,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  );
-                                }),
-                              const SizedBox(height: TokenJarak.j2),
-                              Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: 0.14),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Text(
-                                  (_hasil?['disclaimer'] as String?) ??
-                                      'Hasil AI bersifat pendukung keputusan. Perubahan terapi hanya oleh dokter penulis resep.',
-                                  style: TokenTipografi.keterangan.copyWith(
-                                    color: Colors.white.withValues(alpha: 0.95),
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: TokenJarak.j3),
-                              if (_terverifikasi)
-                                Container(
-                                  width: double.infinity,
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 12),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(
-                                        color: TokenStatus.berhasilTeks,
-                                        width: 2),
-                                  ),
-                                  child: Column(
-                                    children: [
-                                      Text(
-                                        '✓ VERIFIKASI APOTEKER',
-                                        style: TokenTipografi.dasar.copyWith(
-                                          color: TokenStatus.berhasilTeks,
-                                          fontWeight: FontWeight.w800,
-                                          letterSpacing: 1,
+                                                  fontWeight: FontWeight.w700),
                                         ),
                                       ),
-                                      Text(
-                                        'Resep diverifikasi apoteker · Siap ditebus',
-                                        style: TokenTipografi.keterangan,
+                                      const SizedBox(height: 2),
+                                      Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: Text('${p['mekanisme']}',
+                                            style: TokenTipografi.tabel),
+                                      ),
+                                      const SizedBox(height: 8),
+                                    ],
+                                    if (p['saran'] != null) ...[
+                                      Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: Text(
+                                          'Saran Klinis:',
+                                          style: TokenTipografi.keterangan
+                                              .copyWith(
+                                                  fontWeight: FontWeight.w700),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: Text('${p['saran']}',
+                                            style: TokenTipografi.tabel),
                                       ),
                                     ],
-                                  ),
-                                )
-                              else
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: TombolPos(
-                                        label: 'Verifikasi',
-                                        ikon: LucideIcons.checkCircle2,
-                                        memuat: _menyimpanVerifikasi,
-                                        onPressed: _verifikasiDanSimpan,
-                                      ),
-                                    ),
-                                    const SizedBox(width: TokenJarak.j2),
-                                    Expanded(
-                                      child: TombolPos(
-                                        label: 'Tolak Resep',
-                                        jenis: JenisTombol.bahaya,
-                                        ikon: LucideIcons.xCircle,
-                                        onPressed: _menyimpanVerifikasi
-                                            ? null
-                                            : _tolakResepDialog,
-                                      ),
-                                    ),
                                   ],
                                 ),
-                            ],
+                              );
+                            }),
+                          const SizedBox(height: TokenJarak.j3),
+                          const PesanPos(
+                            jenis: JenisPesan.informasi,
+                            teks:
+                                'Catatan: Hasil Cek Interaksi AI bersifat alat bantu skrining. Keputusan klinis dan pengesahan resep tetap menjadi tanggung jawab Apoteker.',
                           ),
+                        ],
+                      ),
+              ),
+              if (!_memuat && _hasil != null)
+                Container(
+                  padding: const EdgeInsets.all(TokenJarak.j3),
+                  decoration: const BoxDecoration(
+                    color: AppColors.surface,
+                    border: Border(top: BorderSide(color: AppColors.border)),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _menyimpan ? null : _tolakResep,
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.danger,
+                            side: const BorderSide(color: AppColors.danger),
+                            minimumSize: const Size(0, 48),
+                          ),
+                          icon: const Icon(LucideIcons.xCircle, size: 17),
+                          label: const Text('Tolak Resep'),
                         ),
-                      ],
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        flex: 2,
+                        child: FilledButton.icon(
+                          onPressed: _menyimpan ? null : _verifikasi,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppColors.success,
+                            minimumSize: const Size(0, 48),
+                          ),
+                          icon:
+                              const Icon(LucideIcons.checkCircle2, size: 17),
+                          label: const Text('Verifikasi & Kirim ke Kasir'),
+                        ),
+                      ),
                     ],
                   ),
+                ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
