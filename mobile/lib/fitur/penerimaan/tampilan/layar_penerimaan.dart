@@ -1,21 +1,27 @@
 import 'dart:typed_data';
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:uuid/uuid.dart';
 import '../../../app/komponen.dart';
+import '../../../app/komponen_v2.dart';
 import '../../../app/token.dart';
 import '../../../inti/antrean.dart';
 import '../../../inti/format.dart';
 import '../../../inti/galat.dart';
 import '../../../inti/klien_api.dart';
+import '../../antrean/tampilan/layar_antrean.dart';
+import '../../master/tampilan/layar_master.dart';
+import '../../opname/tampilan/layar_opname.dart';
+import '../../pengajuan/tampilan/layar_pengajuan.dart';
+import '../../penjualan/tampilan/layar_pindai_barcode.dart';
 
 class _BarisTerima {
   final int barangId;
   final String barangNama;
+  final String satuan;
   final String nomorBatch;
   final String tanggalKedaluwarsa;
   final int jumlah;
@@ -25,11 +31,14 @@ class _BarisTerima {
   _BarisTerima({
     required this.barangId,
     required this.barangNama,
+    required this.satuan,
     required this.nomorBatch,
     required this.tanggalKedaluwarsa,
     required this.jumlah,
     required this.hargaBeli,
   }) : gabungKeBatchAda = false;
+
+  int get subtotal => jumlah * hargaBeli;
 }
 
 class LayarPenerimaan extends ConsumerStatefulWidget {
@@ -40,75 +49,109 @@ class LayarPenerimaan extends ConsumerStatefulWidget {
 }
 
 class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
-  int _tabGudang = 0; // 0: Stok Obat, 1: Urutan FEFO, 2: Penerimaan PO
+  int _tabGudang = 0; // 0: Stok, 1: FEFO, 2: Penerimaan PO
+  int _subTabPenerimaan = 0; // 0: Form Baru, 1: Riwayat Penerimaan
+
   List<Map<String, dynamic>> _pemasok = [];
   List<Map<String, dynamic>> _barang = [];
   List<Map<String, dynamic>> _fefoList = [];
+  List<Map<String, dynamic>> _riwayatPenerimaan = [];
+  int _jumlahPengajuanMenunggu = 0;
+  bool _memuatAwal = true;
+
+  // Filter Stok & FEFO
+  String _cariStok = '';
+  String _filterStok = 'semua'; // semua | menipis | keras | bebas
+  String _cariFefo = '';
+  bool _hanyaMendekatiEd = false;
+
+  // Form Penerimaan PO
   bool _kondisiSesuai = true;
-  int? _pemasokId;
+  Map<String, dynamic>? _pemasokTerpilih;
   final _fakturCtrl = TextEditingController();
-  final _tglFakturCtrl = TextEditingController(
-    text: DateTime.now().toIso8601String().substring(0, 10),
-  );
+  DateTime _tanggalFaktur = DateTime.now();
   final List<_BarisTerima> _baris = [];
   String? _fotoPath;
   Uint8List? _fotoBytes;
   String? _fotoNama;
   String _kunciIdempoten = const Uuid().v4();
-  bool _memuat = false;
+  bool _menyimpan = false;
   String? _pesanGalat;
-  String? _pesanSukses;
   String? _peringatanFaktur;
+
+  // Hasil simpan (untuk RingkasanHasil)
+  List<_BarisTerima>? _hasilSimpanBaris;
+  String? _hasilSimpanNomor;
+  int _hasilSimpanTotal = 0;
 
   @override
   void initState() {
     super.initState();
-    Future.microtask(_muatMaster);
+    Future.microtask(_muatSemua);
   }
 
   @override
   void dispose() {
     _fakturCtrl.dispose();
-    _tglFakturCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _muatMaster() async {
+  Future<void> _muatSemua() async {
+    setState(() => _memuatAwal = true);
     try {
       final k = ref.read(klienApiProvider);
       final resP = await k.kirim(
           () => k.dio.get('/pemasok', queryParameters: {'per_halaman': 100}));
       final resB = await k.kirim(
           () => k.dio.get('/barang', queryParameters: {'per_halaman': 100}));
+
       List<Map<String, dynamic>> fefo = [];
       try {
-        final resNe = await k.kirim(() => k.dio.get('/near-expired'));
-        final ne = resNe.data['data'] as Map<String, dynamic>;
-        fefo = [
-          ...((ne['sudah_kedaluwarsa'] as List?) ?? [])
-              .cast<Map<String, dynamic>>(),
-          ...((ne['mendekati'] as List?) ?? []).cast<Map<String, dynamic>>(),
-        ];
+        final resF = await k.kirim(() => k.dio.get('/batch/fefo'));
+        final dataF = resF.data['data'] as Map<String, dynamic>;
+        fefo = ((dataF['items'] as List?) ?? const [])
+            .cast<Map<String, dynamic>>();
       } catch (_) {}
+
+      List<Map<String, dynamic>> riwayat = [];
+      try {
+        final resR = await k.kirim(() =>
+            k.dio.get('/penerimaan', queryParameters: {'per_halaman': 30}));
+        riwayat = (resR.data['data'] as List).cast<Map<String, dynamic>>();
+      } catch (_) {}
+
+      int menunggu = 0;
+      try {
+        final resPg = await k.kirim(() => k.dio.get('/pengajuan-pengurangan'));
+        final listPg = (resPg.data['data'] as List).cast<Map<String, dynamic>>();
+        menunggu = listPg.where((e) => e['status'] == 'menunggu').length;
+      } catch (_) {}
+
       if (mounted) {
         setState(() {
           _pemasok = (resP.data['data'] as List).cast<Map<String, dynamic>>();
           _barang = (resB.data['data'] as List).cast<Map<String, dynamic>>();
           _fefoList = fefo;
+          _riwayatPenerimaan = riwayat;
+          _jumlahPengajuanMenunggu = menunggu;
         });
       }
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _memuatAwal = false);
+    }
   }
 
   Future<void> _cekFaktur() async {
-    if (_pemasokId == null || _fakturCtrl.text.trim().isEmpty) return;
+    final pid = (_pemasokTerpilih?['id'] as num?)?.toInt();
+    if (pid == null || _fakturCtrl.text.trim().isEmpty) return;
     try {
       final k = ref.read(klienApiProvider);
       final res = await k.kirim(
         () => k.dio.get(
           '/penerimaan/cek-faktur',
           queryParameters: {
-            'pemasok_id': _pemasokId,
+            'pemasok_id': pid,
             'nomor_faktur': _fakturCtrl.text.trim(),
           },
         ),
@@ -117,139 +160,509 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
       if (mounted) {
         setState(() {
           _peringatanFaktur = d['ada'] == true
-              ? 'Nomor faktur ini sudah pernah dicatat.'
+              ? 'Nomor faktur ini sudah pernah dicatat untuk pemasok ini.'
               : null;
         });
       }
     } catch (_) {}
   }
 
-  Future<void> _ambilFoto() async {
-    final picker = ImagePicker();
-    final xfile = await picker.pickImage(
-      source: kIsWeb ? ImageSource.gallery : ImageSource.camera,
-      maxWidth: 1600,
-      maxHeight: 1600,
-      imageQuality: 80,
+  Future<Map<String, dynamic>?> _dialogTambahPemasokBaru(
+      BuildContext ctx) async {
+    final kodeCtrl = TextEditingController();
+    final namaCtrl = TextEditingController();
+    final telpCtrl = TextEditingController();
+    final alamatCtrl = TextEditingController();
+    String? err;
+    Map<String, dynamic>? created;
+
+    await showDialog<void>(
+      context: ctx,
+      builder: (dCtx) => StatefulBuilder(
+        builder: (dCtx, setD) => AlertDialog(
+          title: const Text('Tambah Pemasok (PBF) Baru'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (err != null) ...[
+                  PesanPos(jenis: JenisPesan.bahaya, teks: err!),
+                  const SizedBox(height: 8),
+                ],
+                IsianTeksPos(
+                  controller: kodeCtrl,
+                  label: 'Kode Pemasok',
+                  placeholder: 'Contoh: PBF03',
+                ),
+                const SizedBox(height: 8),
+                IsianTeksPos(
+                  controller: namaCtrl,
+                  label: 'Nama Pemasok (PBF)',
+                  placeholder: 'Contoh: PT Kimia Farma Trading',
+                ),
+                const SizedBox(height: 8),
+                IsianTeksPos(
+                  controller: telpCtrl,
+                  label: 'Telepon (Opsional)',
+                  placeholder: '0812...',
+                ),
+                const SizedBox(height: 8),
+                IsianTeksPos(
+                  controller: alamatCtrl,
+                  label: 'Alamat (Opsional)',
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dCtx),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                if (kodeCtrl.text.trim().isEmpty ||
+                    namaCtrl.text.trim().isEmpty) {
+                  setD(() => err = 'Kode dan nama pemasok wajib diisi.');
+                  return;
+                }
+                try {
+                  final k = ref.read(klienApiProvider);
+                  final res = await k.kirim(
+                    () => k.dio.post('/pemasok', data: {
+                      'kode': kodeCtrl.text.trim(),
+                      'nama': namaCtrl.text.trim(),
+                      if (telpCtrl.text.trim().isNotEmpty)
+                        'telepon': telpCtrl.text.trim(),
+                      if (alamatCtrl.text.trim().isNotEmpty)
+                        'alamat': alamatCtrl.text.trim(),
+                    }),
+                  );
+                  created = res.data['data'] as Map<String, dynamic>;
+                  if (dCtx.mounted) Navigator.pop(dCtx);
+                } on GalatApi catch (g) {
+                  setD(() => err = g.pesan);
+                }
+              },
+              child: const Text('Simpan'),
+            ),
+          ],
+        ),
+      ),
     );
-    if (xfile != null) {
-      final bytes = await xfile.readAsBytes();
-      if (mounted) {
-        setState(() {
-          _fotoPath = xfile.path;
-          _fotoBytes = bytes;
-          _fotoNama = xfile.name.isNotEmpty ? xfile.name : 'faktur.jpg';
-        });
-      }
+    kodeCtrl.dispose();
+    namaCtrl.dispose();
+    telpCtrl.dispose();
+    alamatCtrl.dispose();
+
+    if (created != null && mounted) {
+      setState(() {
+        _pemasok = [..._pemasok, created!];
+      });
+    }
+    return created;
+  }
+
+  Future<Map<String, dynamic>?> _dialogTambahBarangBaru(
+      BuildContext ctx) async {
+    final kodeCtrl = TextEditingController();
+    final namaCtrl = TextEditingController();
+    final satuanCtrl = TextEditingController(text: 'strip');
+    final hargaCtrl = TextEditingController();
+    String kategori = 'generik';
+    String golongan = 'bebas';
+    String? err;
+    Map<String, dynamic>? created;
+
+    await showDialog<void>(
+      context: ctx,
+      builder: (dCtx) => StatefulBuilder(
+        builder: (dCtx, setD) => AlertDialog(
+          title: const Text('Tambah Barang Baru ke Katalog'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (err != null) ...[
+                  PesanPos(jenis: JenisPesan.bahaya, teks: err!),
+                  const SizedBox(height: 8),
+                ],
+                IsianTeksPos(
+                  controller: kodeCtrl,
+                  label: 'Kode Barang',
+                  placeholder: 'Contoh: OBAT01',
+                ),
+                const SizedBox(height: 8),
+                IsianTeksPos(
+                  controller: namaCtrl,
+                  label: 'Nama Barang',
+                  placeholder: 'Contoh: Paracetamol 500 mg',
+                ),
+                const SizedBox(height: 8),
+                IsianTeksPos(controller: satuanCtrl, label: 'Satuan'),
+                const SizedBox(height: 8),
+                IsianRupiahPos(controller: hargaCtrl, label: 'Harga Jual'),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: kategori,
+                  decoration: const InputDecoration(labelText: 'Kategori'),
+                  items: const [
+                    DropdownMenuItem(value: 'generik', child: Text('Generik')),
+                    DropdownMenuItem(value: 'paten', child: Text('Paten')),
+                  ],
+                  onChanged: (v) => kategori = v ?? 'generik',
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: golongan,
+                  decoration: const InputDecoration(labelText: 'Golongan'),
+                  items: const [
+                    DropdownMenuItem(value: 'bebas', child: Text('Obat Bebas')),
+                    DropdownMenuItem(
+                        value: 'bebas_terbatas', child: Text('Bebas Terbatas')),
+                    DropdownMenuItem(value: 'keras', child: Text('Obat Keras')),
+                    DropdownMenuItem(
+                        value: 'prekursor', child: Text('Prekursor')),
+                  ],
+                  onChanged: (v) => golongan = v ?? 'bebas',
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dCtx),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final harga = parseRupiahInput(hargaCtrl.text);
+                if (kodeCtrl.text.trim().isEmpty ||
+                    namaCtrl.text.trim().isEmpty ||
+                    harga <= 0) {
+                  setD(() => err = 'Kode, nama, dan harga jual wajib diisi.');
+                  return;
+                }
+                try {
+                  final k = ref.read(klienApiProvider);
+                  final res = await k.kirim(
+                    () => k.dio.post('/barang', data: {
+                      'kode': kodeCtrl.text.trim(),
+                      'nama': namaCtrl.text.trim(),
+                      'kategori': kategori,
+                      'golongan': golongan,
+                      'satuan': satuanCtrl.text.trim().isEmpty
+                          ? 'strip'
+                          : satuanCtrl.text.trim(),
+                      'harga_jual': harga,
+                      'stok_minimum': 10,
+                    }),
+                  );
+                  created = res.data['data'] as Map<String, dynamic>;
+                  if (dCtx.mounted) Navigator.pop(dCtx);
+                } on GalatApi catch (g) {
+                  setD(() => err = g.pesan);
+                }
+              },
+              child: const Text('Simpan Barang'),
+            ),
+          ],
+        ),
+      ),
+    );
+    kodeCtrl.dispose();
+    namaCtrl.dispose();
+    satuanCtrl.dispose();
+    hargaCtrl.dispose();
+
+    if (created != null && mounted) {
+      setState(() => _barang = [..._barang, created!]);
+    }
+    return created;
+  }
+
+  String _buatNomorBatchOtomatis() {
+    final now = DateTime.now();
+    final yy = (now.year % 100).toString().padLeft(2, '0');
+    final mm = now.month.toString().padLeft(2, '0');
+    final dd = now.day.toString().padLeft(2, '0');
+    final urut = (_baris.length + 1).toString().padLeft(2, '0');
+    return 'B$yy$mm$dd-$urut';
+  }
+
+  Future<void> _tambahBarisSheet() async {
+    Map<String, dynamic>? barangTerpilih =
+        _barang.isNotEmpty ? _barang.first : null;
+    final batchCtrl = TextEditingController(text: _buatNomorBatchOtomatis());
+    final besok = DateTime.now().add(const Duration(days: 1));
+    DateTime tglEd = DateTime.now().add(const Duration(days: 365));
+    int jumlah = 10;
+    final hargaCtrl = TextEditingController();
+    int hargaBeli = 0;
+    String? errBarang;
+    String? errBatch;
+    String? errHarga;
+
+    final hasil = await showModalBottomSheet<_BarisTerima>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) {
+          final sisaHariEd = tglEd.difference(DateTime.now()).inDays;
+          final dekatEd = sisaHariEd < 180;
+          final subtotal = jumlah * hargaBeli;
+          final hargaJualInfo =
+              (barangTerpilih?['harga_jual'] as num?)?.toInt();
+
+          return SafeArea(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                16,
+                12,
+                16,
+                MediaQuery.of(ctx).viewInsets.bottom + 16,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: AppColors.borderStrong,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text('Tambah Barang Diterima',
+                              style: TokenTipografi.subjudul),
+                        ),
+                        IconButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          icon: const Icon(LucideIcons.x, size: 20),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    PilihDariDaftar<Map<String, dynamic>>(
+                      label: 'Pilih Obat / Barang',
+                      hint: 'Cari nama obat...',
+                      ikon: LucideIcons.pill,
+                      daftar: _barang,
+                      nilaiTerpilih: barangTerpilih,
+                      pesanGalat: errBarang,
+                      labelItem: (b) => '${b['nama']}',
+                      subjudulItem: (b) =>
+                          '${labelGolongan('${b['golongan']}')} · Stok ${b['stok_total'] ?? 0} ${b['satuan'] ?? ''}',
+                      labelTambahBaru: 'Barang Baru',
+                      onTambahBaru: (sCtx) => _dialogTambahBarangBaru(sCtx),
+                      onPilih: (b) => setS(() {
+                        barangTerpilih = b;
+                        errBarang = null;
+                      }),
+                    ),
+                    const SizedBox(height: TokenJarak.j3),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Expanded(
+                          child: IsianTeksPos(
+                            controller: batchCtrl,
+                            label: 'Nomor Batch',
+                            placeholder: 'Otomatis atau ketik sesuai kemasan',
+                            pesanSalah: errBatch,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        SizedBox(
+                          height: 48,
+                          child: OutlinedButton(
+                            onPressed: () async {
+                              final kode = await Navigator.of(ctx).push<String>(
+                                MaterialPageRoute(
+                                  builder: (_) => const LayarPindaiBarcode(),
+                                ),
+                              );
+                              if (kode != null && kode.isNotEmpty) {
+                                setS(() => batchCtrl.text = kode);
+                              }
+                            },
+                            child: const Icon(LucideIcons.scanLine, size: 18),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: TokenJarak.j3),
+                    PilihTanggal(
+                      label: 'Tanggal Kedaluwarsa (ED)',
+                      nilai: tglEd,
+                      tanggalMin: besok,
+                      onPilih: (dt) => setS(() => tglEd = dt),
+                    ),
+                    if (dekatEd) ...[
+                      const SizedBox(height: 6),
+                      const PesanPos(
+                        jenis: JenisPesan.peringatan,
+                        teks:
+                            'Perhatian: Tanggal kedaluwarsa kurang dari 6 bulan dari hari ini.',
+                      ),
+                    ],
+                    const SizedBox(height: TokenJarak.j3),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text('Jumlah Diterima',
+                            style: TokenTipografi.tabel
+                                .copyWith(fontWeight: FontWeight.w600)),
+                        IsianJumlah(
+                          nilai: jumlah,
+                          min: 1,
+                          satuan: barangTerpilih?['satuan'] as String?,
+                          onUbah: (v) => setS(() => jumlah = v),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: TokenJarak.j3),
+                    IsianRupiahPos(
+                      controller: hargaCtrl,
+                      label: 'Harga Beli Satuan (HPP)',
+                      pesanSalah: errHarga,
+                      onChangedNominal: (v) => setS(() {
+                        hargaBeli = v;
+                        errHarga = null;
+                      }),
+                    ),
+                    if (hargaJualInfo != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        'Info: Harga jual di kasir saat ini ${formatRupiah(hargaJualInfo)}/${barangTerpilih?['satuan'] ?? 'unit'}',
+                        style: TokenTipografi.keterangan,
+                      ),
+                    ],
+                    const SizedBox(height: TokenJarak.j3),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppColors.primaryTint,
+                        borderRadius: BorderRadius.circular(TokenRadius.kecil),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text('Subtotal Baris',
+                              style: TokenTipografi.tabel
+                                  .copyWith(fontWeight: FontWeight.w600)),
+                          Text(
+                            formatRupiah(subtotal),
+                            style: TokenTipografi.angkaTabular(
+                                    TokenTipografi.subjudul)
+                                .copyWith(color: AppColors.primary),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: TokenJarak.j4),
+                    FilledButton.icon(
+                      onPressed: () {
+                        bool valid = true;
+                        if (barangTerpilih == null) {
+                          errBarang = 'Pilih barang terlebih dahulu.';
+                          valid = false;
+                        }
+                        if (batchCtrl.text.trim().isEmpty) {
+                          errBatch = 'Nomor batch wajib diisi.';
+                          valid = false;
+                        }
+                        if (hargaBeli <= 0) {
+                          errHarga = 'Harga beli harus lebih dari Rp0.';
+                          valid = false;
+                        }
+                        if (!valid) {
+                          setS(() {});
+                          return;
+                        }
+                        Navigator.pop(
+                          ctx,
+                          _BarisTerima(
+                            barangId: (barangTerpilih!['id'] as num).toInt(),
+                            barangNama: '${barangTerpilih!['nama']}',
+                            satuan:
+                                (barangTerpilih!['satuan'] as String?) ?? 'unit',
+                            nomorBatch: batchCtrl.text.trim(),
+                            tanggalKedaluwarsa: formatIsoTanggal(tglEd),
+                            jumlah: jumlah,
+                            hargaBeli: hargaBeli,
+                          ),
+                        );
+                      },
+                      icon: const Icon(LucideIcons.plus, size: 18),
+                      label: const Text('Tambahkan ke Daftar Penerimaan'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    batchCtrl.dispose();
+    hargaCtrl.dispose();
+    if (hasil != null && mounted) {
+      setState(() => _baris.add(hasil));
     }
   }
 
-  Future<void> _tambahBarisDialog() async {
-    if (_barang.isEmpty) return;
-    int selectedBarangId = (_barang.first['id'] as num).toInt();
-    final batchCtrl = TextEditingController();
-    final expCtrl = TextEditingController(text: '2027-12-31');
-    final jmlCtrl = TextEditingController();
-    final hargaCtrl = TextEditingController();
-
-    final ok = await tampilkanDialogPos<bool>(
-      context: context,
-      judul: 'Tambah Barang Diterima',
-      isi: SizedBox(
-        width: 320,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DropdownButtonFormField<int>(
-                initialValue: selectedBarangId,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Barang'),
-                items: _barang
-                    .map((b) => DropdownMenuItem<int>(
-                          value: (b['id'] as num).toInt(),
-                          child: Text(b['nama'] as String,
-                              overflow: TextOverflow.ellipsis),
-                        ))
-                    .toList(),
-                onChanged: (v) {
-                  if (v != null) selectedBarangId = v;
-                },
-              ),
-              const SizedBox(height: TokenJarak.j2),
-              IsianTeksPos(controller: batchCtrl, label: 'Nomor Batch'),
-              const SizedBox(height: TokenJarak.j2),
-              IsianTeksPos(
-                  controller: expCtrl,
-                  label: 'Tanggal Kedaluwarsa (YYYY-MM-DD)'),
-              const SizedBox(height: TokenJarak.j2),
-              IsianTeksPos(
-                controller: jmlCtrl,
-                label: 'Jumlah',
-                keyboardType: TextInputType.number,
-              ),
-              const SizedBox(height: TokenJarak.j2),
-              IsianRupiahPos(controller: hargaCtrl, label: 'Harga Beli Satuan'),
-            ],
-          ),
-        ),
-      ),
-      tombol: [
-        TombolPos(
-          label: 'Batal',
-          jenis: JenisTombol.sekunder,
-          penuh: false,
-          onPressed: () => Navigator.pop(context, false),
-        ),
-        TombolPos(
-          label: 'Tambah',
-          penuh: false,
-          onPressed: () => Navigator.pop(context, true),
-        ),
-      ],
-    );
-
-    if (ok != true) return;
-    final brg =
-        _barang.firstWhere((b) => (b['id'] as num).toInt() == selectedBarangId);
-    final jml = int.tryParse(jmlCtrl.text.trim()) ?? 0;
-    final harga = parseRupiahInput(hargaCtrl.text);
-    if (batchCtrl.text.trim().isEmpty || jml <= 0) return;
-
-    if (mounted) {
+  Future<void> _pilihFoto() async {
+    final picker = ImagePicker();
+    final file =
+        await picker.pickImage(source: ImageSource.gallery, imageQuality: 80);
+    if (file != null && mounted) {
+      final bytes = await file.readAsBytes();
       setState(() {
-        _baris.add(_BarisTerima(
-          barangId: selectedBarangId,
-          barangNama: brg['nama'] as String,
-          nomorBatch: batchCtrl.text.trim(),
-          tanggalKedaluwarsa: expCtrl.text.trim(),
-          jumlah: jml,
-          hargaBeli: harga,
-        ));
+        _fotoPath = file.path;
+        _fotoBytes = bytes;
+        _fotoNama = file.name.isNotEmpty ? file.name : 'faktur.jpg';
       });
     }
   }
 
   Future<void> _simpan() async {
-    if (_pemasokId == null ||
+    final pid = (_pemasokTerpilih?['id'] as num?)?.toInt();
+    if (pid == null ||
         _fakturCtrl.text.trim().isEmpty ||
         _baris.isEmpty ||
-        _fotoPath == null) {
+        (_fotoPath == null && _fotoBytes == null)) {
       setState(() => _pesanGalat =
-          'Lengkapi pemasok, nomor faktur, minimal 1 barang, dan foto faktur.');
+          'Lengkapi pemasok, nomor faktur, minimal 1 barang diterima, dan foto faktur.');
+      return;
+    }
+    if (!_kondisiSesuai) {
+      setState(() => _pesanGalat =
+          'Centang konfirmasi kondisi fisik barang sesuai sebelum menyimpan.');
       return;
     }
 
     setState(() {
-      _memuat = true;
+      _menyimpan = true;
       _pesanGalat = null;
-      _pesanSukses = null;
     });
 
     final payload = {
-      'pemasok_id': _pemasokId,
+      'pemasok_id': pid,
       'nomor_faktur': _fakturCtrl.text.trim(),
-      'tanggal_faktur': _tglFakturCtrl.text.trim(),
+      'tanggal_faktur': formatIsoTanggal(_tanggalFaktur),
       'waktu_perangkat': DateTime.now().toIso8601String(),
       'baris': _baris
           .map((b) => {
@@ -265,31 +678,43 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
 
     try {
       final k = ref.read(klienApiProvider);
+      final bytes = _fotoBytes ?? await XFile(_fotoPath!).readAsBytes();
       final form = FormData.fromMap({
-        'jenis': 'faktur',
-        'berkas': MultipartFile.fromBytes(_fotoBytes!,
-            filename: _fotoNama ?? 'faktur.jpg'),
+        'jenis': 'faktur_penerimaan',
+        'berkas': MultipartFile.fromBytes(
+          bytes,
+          filename: _fotoNama ?? 'faktur.jpg',
+        ),
       });
-      final upRes = await k.kirim(() => k.dio.post('/lampiran', data: form));
-      final lampiranId =
-          (upRes.data['data'] as Map<String, dynamic>)['id'] as String;
-      payload['lampiran_id'] = lampiranId;
+      final up = await k.kirim(() => k.dio.post('/lampiran', data: form));
+      payload['lampiran_id'] =
+          (up.data['data'] as Map<String, dynamic>)['id'] as String;
 
-      await k.kirim(
+      final res = await k.kirim(
         () => k.dio.post(
           '/penerimaan',
           data: payload,
-          options: Options(headers: {'Idempotency-Key': _kunciIdempoten}),
+          options: Options(headers: {'X-Idempotency-Key': _kunciIdempoten}),
         ),
       );
+      final saved = res.data['data'] as Map<String, dynamic>;
+      final totalDisimpan = _baris.fold<int>(0, (a, b) => a + b.subtotal);
+      final barisSalinan = List<_BarisTerima>.of(_baris);
+
       if (mounted) {
         setState(() {
-          _pesanSukses = 'Penerimaan barang berhasil disimpan.';
-          _baris.clear();
+          _hasilSimpanBaris = barisSalinan;
+          _hasilSimpanNomor = (saved['nomor'] as String?) ?? _fakturCtrl.text;
+          _hasilSimpanTotal = totalDisimpan;
           _fakturCtrl.clear();
+          _baris.clear();
           _fotoPath = null;
+          _fotoBytes = null;
+          _fotoNama = null;
+          _peringatanFaktur = null;
           _kunciIdempoten = const Uuid().v4();
         });
+        _muatSemua();
       }
     } on GalatApi catch (g) {
       if (g.adalahGalatJaringan) {
@@ -298,444 +723,1052 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
               kunciIdempoten: _kunciIdempoten,
               payload: payload,
               lampiranPath: _fotoPath,
-              lampiranJenis: 'faktur',
+              lampiranJenis: 'faktur_penerimaan',
             );
         if (mounted) {
           setState(() {
-            _pesanSukses =
-                'Transaksi tertunda. Akan dikirim otomatis saat tersambung.';
             _baris.clear();
-            _fakturCtrl.clear();
             _fotoPath = null;
+            _fotoBytes = null;
             _kunciIdempoten = const Uuid().v4();
           });
-        }
-      } else if (g.kode == 'BATCH_SUDAH_ADA' && mounted) {
-        final idx = (g.detail['indeks'] as num?)?.toInt() ?? 0;
-        final stokBatch =
-            ((g.detail['batch'] as Map?)?['stok'] as num?)?.toInt() ?? 0;
-        final gabung = await tampilkanDialogPos<bool>(
-          context: context,
-          judul: 'Batch Sudah Ada',
-          isi: Text(
-              'Batch sudah ada (stok $stokBatch). Tambahkan ke batch ini?'),
-          tombol: [
-            TombolPos(
-              label: 'Ubah Nomor Batch',
-              jenis: JenisTombol.sekunder,
-              penuh: false,
-              onPressed: () => Navigator.pop(context, false),
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Offline: penerimaan disimpan ke antrean kirim.'),
             ),
-            TombolPos(
-              label: 'Ya',
-              penuh: false,
-              onPressed: () => Navigator.pop(context, true),
-            ),
-          ],
-        );
-        if (gabung == true && idx < _baris.length) {
-          _baris[idx].gabungKeBatchAda = true;
-          await _simpan();
+          );
         }
-      } else if (mounted) {
-        setState(() => _pesanGalat = g.pesan);
+      } else if (g.kode == 'BATCH_SUDAH_ADA') {
+        if (mounted) {
+          setState(() {
+            for (final b in _baris) {
+              b.gabungKeBatchAda = true;
+            }
+            _pesanGalat =
+                'Nomor batch sudah ada dengan ED & harga sama. Tekan Simpan sekali lagi untuk menggabungkan stok.';
+          });
+        }
+      } else {
+        if (mounted) setState(() => _pesanGalat = g.pesan);
       }
     } finally {
-      if (mounted) setState(() => _memuat = false);
+      if (mounted) setState(() => _menyimpan = false);
     }
+  }
+
+  Future<void> _bukaDetailBarang(Map<String, dynamic> b) async {
+    final k = ref.read(klienApiProvider);
+    List<Map<String, dynamic>> batches = [];
+    try {
+      final res =
+          await k.kirim(() => k.dio.get('/barang/${b['id']}/batch'));
+      batches = (res.data['data'] as List).cast<Map<String, dynamic>>();
+    } catch (_) {}
+    if (!mounted) return;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.72,
+          maxChildSize: 0.92,
+          builder: (_, scrollCtrl) => ListView(
+            controller: scrollCtrl,
+            padding: const EdgeInsets.all(TokenJarak.j4),
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text('${b['nama']}', style: TokenTipografi.seksi),
+                  ),
+                  ChipStatus(
+                    label: labelGolongan('${b['golongan']}'),
+                    varian: b['golongan'] == 'keras'
+                        ? VarianStatus.danger
+                        : VarianStatus.success,
+                    padat: true,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Kode: ${b['kode']} · Harga jual: ${formatRupiah((b['harga_jual'] as num).toInt())}/${b['satuan']} · Min. stok: ${b['stok_minimum']}',
+                style: TokenTipografi.keterangan,
+              ),
+              const SizedBox(height: TokenJarak.j3),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        Navigator.of(context)
+                            .push(MaterialPageRoute(
+                                builder: (_) => const LayarMasterBarang()))
+                            .then((_) => _muatSemua());
+                      },
+                      icon: const Icon(LucideIcons.pencil, size: 16),
+                      label: const Text('Kelola / Ubah Barang'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: TokenJarak.j4),
+              Text('Daftar Batch Aktif (${batches.length})',
+                  style: TokenTipografi.subjudul),
+              const SizedBox(height: TokenJarak.j2),
+              if (batches.isEmpty)
+                const Text('Belum ada batch berstok.',
+                    style: TokenTipografi.keterangan)
+              else
+                ...batches.map((bt) => Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppColors.background,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: AppColors.border),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('${bt['nomor_batch']}',
+                                    style: TokenTipografi.dasar.copyWith(
+                                        fontWeight: FontWeight.w600)),
+                                Text(
+                                  'ED: ${formatTanggalPendek(bt['tanggal_kedaluwarsa'])} · HPP: ${formatRupiah((bt['harga_beli'] as num).toInt())}',
+                                  style: TokenTipografi.keterangan,
+                                ),
+                              ],
+                            ),
+                          ),
+                          Text(
+                            '${bt['stok']} ${b['satuan']}',
+                            style: TokenTipografi.angkaTabular(
+                                    TokenTipografi.dasar)
+                                .copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.primary),
+                          ),
+                        ],
+                      ),
+                    )),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _bukaDetailRiwayatPenerimaan(Map<String, dynamic> p) async {
+    final k = ref.read(klienApiProvider);
+    Map<String, dynamic>? detail;
+    Uint8List? fotoBytes;
+    try {
+      final res = await k.kirim(() => k.dio.get('/penerimaan/${p['id']}'));
+      detail = res.data['data'] as Map<String, dynamic>;
+      final lid = detail['lampiran_id'] as String?;
+      if (lid != null && lid.isNotEmpty) {
+        final img = await k.dio.get<List<int>>(
+          '/lampiran/$lid',
+          options: Options(responseType: ResponseType.bytes),
+        );
+        if (img.data != null) fotoBytes = Uint8List.fromList(img.data!);
+      }
+    } catch (_) {}
+    if (!mounted || detail == null) return;
+
+    final baris = (detail['baris'] as List?) ?? const [];
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.78,
+          maxChildSize: 0.94,
+          builder: (_, scrollCtrl) => ListView(
+            controller: scrollCtrl,
+            padding: const EdgeInsets.all(TokenJarak.j4),
+            children: [
+              Text('${detail!['nomor']}', style: TokenTipografi.seksi),
+              const SizedBox(height: 4),
+              Text(
+                'Faktur ${detail['nomor_faktur']} · ${formatTanggalPendek(detail['tanggal_faktur'])}',
+                style: TokenTipografi.tabel,
+              ),
+              Text(
+                'Pemasok: ${(detail['pemasok'] as Map?)?['nama'] ?? '-'} · Total: ${formatRupiah((detail['total'] as num).toInt())}',
+                style: TokenTipografi.keterangan,
+              ),
+              if (fotoBytes != null) ...[
+                const SizedBox(height: TokenJarak.j3),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: Image.memory(fotoBytes,
+                      height: 180, width: double.infinity, fit: BoxFit.cover),
+                ),
+              ],
+              const SizedBox(height: TokenJarak.j4),
+              Text('Barang Diterima (${baris.length})',
+                  style: TokenTipografi.subjudul),
+              const SizedBox(height: TokenJarak.j2),
+              ...baris.map((raw) {
+                final b = raw as Map<String, dynamic>;
+                final brg = b['barang'] as Map<String, dynamic>;
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.background,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('${brg['nama']}',
+                                style: TokenTipografi.dasar
+                                    .copyWith(fontWeight: FontWeight.w600)),
+                            Text(
+                              'Batch ${b['nomor_batch']} · ED ${formatTanggalPendek(b['tanggal_kedaluwarsa'])}',
+                              style: TokenTipografi.keterangan,
+                            ),
+                          ],
+                        ),
+                      ),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text('+${b['jumlah']} ${brg['satuan']}',
+                              style: TokenTipografi.tabel.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.success)),
+                          Text(
+                            formatRupiah((b['subtotal'] as num).toInt()),
+                            style: TokenTipografi.keterangan,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                );
+              }),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final totalSku = _barang.length;
-    final menipisCount = _barang.where((b) {
-      final stok = ((b['stok_total'] ?? 0) as num).toInt();
-      final min = ((b['stok_minimum'] ?? 10) as num).toInt();
-      return stok <= min;
-    }).length;
+    final antreanCount = ref
+        .watch(antreanProvider)
+        .where((e) => e.status == 'tertunda' || e.status == 'gagal')
+        .length;
+
+    if (_hasilSimpanBaris != null) {
+      return Scaffold(
+        appBar: const AppBarPharma(
+          peranLabel: 'GUDANG',
+          subjudul: 'Penerimaan Tersimpan',
+        ),
+        body: RingkasanHasil(
+          judul: 'Penerimaan Barang Tersimpan',
+          subjudul:
+              'Nomor $_hasilSimpanNomor · Total ${formatRupiah(_hasilSimpanTotal)}',
+          daftarDampak: [
+            for (final b in _hasilSimpanBaris!.take(5))
+              DampakHasil(
+                teks:
+                    'Stok ${b.barangNama} +${b.jumlah} ${b.satuan} (batch ${b.nomorBatch}, ED ${formatTanggalPendek(b.tanggalKedaluwarsa)})',
+              ),
+            if (_hasilSimpanBaris!.length > 5)
+              DampakHasil(
+                teks: '+${_hasilSimpanBaris!.length - 5} item lainnya ditambahkan ke stok.',
+              ),
+            const DampakHasil(
+              ikon: LucideIcons.receipt,
+              warna: AppColors.info,
+              teks: 'Jurnal persediaan & utang usaha PBF dicatat otomatis.',
+            ),
+          ],
+          labelUtama: 'Lihat Stok Gudang',
+          onUtama: () => setState(() {
+            _hasilSimpanBaris = null;
+            _tabGudang = 0;
+          }),
+          labelSekunder: 'Lihat Riwayat Penerimaan',
+          onSekunder: () => setState(() {
+            _hasilSimpanBaris = null;
+            _tabGudang = 2;
+            _subTabPenerimaan = 1;
+          }),
+          labelTersier: 'Terima Barang Lagi',
+          onTersier: () => setState(() {
+            _hasilSimpanBaris = null;
+            _tabGudang = 2;
+            _subTabPenerimaan = 0;
+          }),
+        ),
+      );
+    }
 
     return Scaffold(
       appBar: const AppBarPharma(
         peranLabel: 'GUDANG',
-        subjudul: 'Stok, FEFO & Penerimaan PO',
+        subjudul: 'Gudang & Penerimaan',
       ),
       body: Column(
         children: [
-          // 3 Sub-tab Gudang seperti di video PharmaPOS
+          BannerAntreanOffline(
+            jumlah: antreanCount,
+            onKirimSekarang: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const LayarAntrean()),
+            ),
+          ),
           Container(
-            color: Colors.white,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+            decoration: const BoxDecoration(
+              color: AppColors.surface,
+              border: Border(bottom: BorderSide(color: AppColors.border)),
+            ),
+            child: SegmentedButton<int>(
+              segments: const [
+                ButtonSegment(
+                  value: 0,
+                  icon: Icon(LucideIcons.package, size: 15),
+                  label: Text('Stok'),
+                ),
+                ButtonSegment(
+                  value: 1,
+                  icon: Icon(LucideIcons.clock, size: 15),
+                  label: Text('FEFO'),
+                ),
+                ButtonSegment(
+                  value: 2,
+                  icon: Icon(LucideIcons.truck, size: 15),
+                  label: Text('Penerimaan'),
+                ),
+              ],
+              selected: {_tabGudang},
+              onSelectionChanged: (s) => setState(() => _tabGudang = s.first),
+            ),
+          ),
+          Expanded(
+            child: _memuatAwal
+                ? const SkeletonLoader()
+                : RefreshIndicator(
+                    onRefresh: _muatSemua,
+                    child: switch (_tabGudang) {
+                      0 => _bangunTabStok(),
+                      1 => _bangunTabFefo(),
+                      _ => _bangunTabPenerimaan(),
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _bangunTabStok() {
+    final stokMenipisCount = _barang.where((b) {
+      final stok = (b['stok_total'] as num?)?.toInt() ?? 0;
+      final min = (b['stok_minimum'] as num?)?.toInt() ?? 0;
+      return stok <= min;
+    }).length;
+    final dekatEdCount =
+        _fefoList.where((e) => e['mendekati_kedaluwarsa'] == true).length;
+    final hariIniIso = formatIsoTanggal(DateTime.now());
+    final penerimaanHariIni = _riwayatPenerimaan
+        .where((r) => '${r['tanggal_faktur'] ?? ''}'.startsWith(hariIniIso))
+        .length;
+
+    final q = _cariStok.trim().toLowerCase();
+    final tersaring = _barang.where((b) {
+      if (_filterStok == 'menipis') {
+        final s = (b['stok_total'] as num?)?.toInt() ?? 0;
+        final m = (b['stok_minimum'] as num?)?.toInt() ?? 0;
+        if (s > m) return false;
+      } else if (_filterStok == 'keras' && b['golongan'] != 'keras') {
+        return false;
+      } else if (_filterStok == 'bebas' &&
+          b['golongan'] != 'bebas' &&
+          b['golongan'] != 'bebas_terbatas') {
+        return false;
+      }
+      if (q.isNotEmpty) {
+        final nama = '${b['nama'] ?? ''}'.toLowerCase();
+        final kode = '${b['kode'] ?? ''}'.toLowerCase();
+        return nama.contains(q) || kode.contains(q);
+      }
+      return true;
+    }).toList();
+
+    return PageContainer(
+      maxWidth: 920,
+      child: ListView(
+        children: [
+          // 4 kartu ringkasan klikable
+          GridView.count(
+            crossAxisCount: MediaQuery.of(context).size.width >= 720 ? 4 : 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 8,
+            crossAxisSpacing: 8,
+            childAspectRatio: 1.85,
+            children: [
+              _KartuRingkasGudang(
+                judul: 'Stok Menipis',
+                nilai: '$stokMenipisCount',
+                warna: AppColors.danger,
+                latar: AppColors.dangerBg,
+                ikon: LucideIcons.trendingDown,
+                onTap: () => setState(() => _filterStok =
+                    _filterStok == 'menipis' ? 'semua' : 'menipis'),
+              ),
+              _KartuRingkasGudang(
+                judul: 'Mendekati ED',
+                nilai: '$dekatEdCount',
+                warna: AppColors.warning,
+                latar: AppColors.warningBg,
+                ikon: LucideIcons.alertTriangle,
+                onTap: () => setState(() {
+                  _tabGudang = 1;
+                  _hanyaMendekatiEd = true;
+                }),
+              ),
+              _KartuRingkasGudang(
+                judul: 'Pengajuan Menunggu',
+                nilai: '$_jumlahPengajuanMenunggu',
+                warna: AppColors.info,
+                latar: AppColors.infoBg,
+                ikon: LucideIcons.fileMinus,
+                onTap: () => Navigator.of(context)
+                    .push(MaterialPageRoute(
+                        builder: (_) => const LayarDaftarPengajuan()))
+                    .then((_) => _muatSemua()),
+              ),
+              _KartuRingkasGudang(
+                judul: 'Penerimaan Hari Ini',
+                nilai: '$penerimaanHariIni',
+                warna: AppColors.success,
+                latar: AppColors.successBg,
+                ikon: LucideIcons.packageCheck,
+                onTap: () => setState(() {
+                  _tabGudang = 2;
+                  _subTabPenerimaan = 1;
+                }),
+              ),
+            ],
+          ),
+          const SizedBox(height: TokenJarak.j3),
+          // Aksi cepat
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.icon(
+                onPressed: () => setState(() {
+                  _tabGudang = 2;
+                  _subTabPenerimaan = 0;
+                }),
+                icon: const Icon(LucideIcons.packagePlus, size: 16),
+                label: const Text('Terima Barang'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => Navigator.of(context)
+                    .push(
+                        MaterialPageRoute(builder: (_) => const LayarOpname()))
+                    .then((_) => _muatSemua()),
+                icon: const Icon(LucideIcons.clipboardCheck, size: 16),
+                label: const Text('Mulai Opname'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => Navigator.of(context)
+                    .push(MaterialPageRoute(
+                        builder: (_) => const LayarBuatPengajuan()))
+                    .then((_) => _muatSemua()),
+                icon: const Icon(LucideIcons.fileMinus, size: 16),
+                label: const Text('Ajukan Pengurangan'),
+              ),
+            ],
+          ),
+          const SizedBox(height: TokenJarak.j3),
+          TextField(
+            onChanged: (v) => setState(() => _cariStok = v),
+            decoration: InputDecoration(
+              hintText: 'Cari nama atau kode obat...',
+              prefixIcon: const Icon(LucideIcons.search, size: 18),
+              filled: true,
+              fillColor: AppColors.surface,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(TokenRadius.kecil),
+                borderSide: const BorderSide(color: AppColors.border),
+              ),
+            ),
+          ),
+          const SizedBox(height: TokenJarak.j2),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
             child: Row(
               children: [
-                (0, 'Stok Obat'),
-                (1, 'Urutan FEFO'),
-                (2, 'Penerimaan PO'),
-              ].map((t) {
-                final aktif = _tabGudang == t.$1;
-                return Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 3),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(10),
-                      onTap: () => setState(() => _tabGudang = t.$1),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(vertical: 9),
-                        decoration: BoxDecoration(
-                          color: aktif ? TokenAksi.utama : TokenLatar.halaman,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          t.$2,
-                          textAlign: TextAlign.center,
-                          style: TokenTipografi.keterangan.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: aktif ? Colors.white : TokenTeks.sekunder,
-                          ),
-                        ),
-                      ),
-                    ),
+                ('semua', 'Semua (${_barang.length})'),
+                ('menipis', 'Stok Menipis ($stokMenipisCount)'),
+                ('keras', 'Obat Keras'),
+                ('bebas', 'Obat Bebas'),
+              ].map((f) {
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    label: Text(f.$2),
+                    selected: _filterStok == f.$1,
+                    selectedColor: AppColors.primaryTint,
+                    onSelected: (_) => setState(() => _filterStok = f.$1),
                   ),
                 );
               }).toList(),
             ),
           ),
-          Expanded(
-            child: _tabGudang == 0
-                ? ListView(
-                    padding: const EdgeInsets.all(TokenJarak.j4),
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Container(
-                              padding: const EdgeInsets.all(14),
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(color: TokenGaris.pemisah),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Text('Total SKU Aktif',
-                                      style: TokenTipografi.keterangan),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    '$totalSku',
-                                    style: TokenTipografi.judul
-                                        .copyWith(color: TokenAksi.utama),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: TokenJarak.j3),
-                          Expanded(
-                            child: Container(
-                              padding: const EdgeInsets.all(14),
-                              decoration: BoxDecoration(
-                                color: TokenStatus.bahayaLatar,
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(
-                                    color: TokenStatus.bahayaTeks
-                                        .withValues(alpha: 0.3)),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text('Perlu Restok',
-                                      style: TokenTipografi.keterangan.copyWith(
-                                          color: TokenStatus.bahayaTeks)),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    '$menipisCount',
-                                    style: TokenTipografi.judul.copyWith(
-                                        color: TokenStatus.bahayaTeks),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: TokenJarak.j4),
-                      const Text('Daftar Stok Obat',
-                          style: TokenTipografi.seksi),
-                      const SizedBox(height: TokenJarak.j2),
-                      ..._barang.map((b) {
-                        final stok = ((b['stok_total'] ?? 0) as num).toInt();
-                        final min = ((b['stok_minimum'] ?? 10) as num).toInt();
-                        final menipis = stok <= min;
-                        final rasio =
-                            min > 0 ? (stok / (min * 3)).clamp(0.08, 1.0) : 0.6;
-                        return Container(
-                          margin: const EdgeInsets.only(bottom: TokenJarak.j2),
-                          padding: const EdgeInsets.all(TokenJarak.j3),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: TokenGaris.pemisah),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      b['nama'] as String,
-                                      style: TokenTipografi.dasar.copyWith(
-                                          fontWeight: FontWeight.w600),
-                                    ),
-                                  ),
-                                  if (menipis)
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 8, vertical: 2),
-                                      decoration: BoxDecoration(
-                                        color: TokenStatus.bahayaLatar,
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      child: Text(
-                                        'Menipis',
-                                        style: TokenTipografi.keterangan
-                                            .copyWith(
-                                                color: TokenStatus.bahayaTeks,
-                                                fontWeight: FontWeight.w700),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'Stok: $stok ${b['satuan']} · Min: $min',
-                                style: TokenTipografi.keterangan,
-                              ),
-                              const SizedBox(height: 6),
-                              LinearProgressIndicator(
-                                value: rasio,
-                                minHeight: 6,
-                                backgroundColor: TokenLatar.selang,
-                                color: menipis
-                                    ? TokenStatus.bahayaTeks
-                                    : TokenAksi.utama,
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                            ],
-                          ),
-                        );
-                      }),
-                    ],
-                  )
-                : _tabGudang == 1
-                    ? ListView(
-                        padding: const EdgeInsets.all(TokenJarak.j4),
-                        children: [
-                          const Text('Urutan Keluar Batch (FEFO)',
-                              style: TokenTipografi.seksi),
-                          const SizedBox(height: 2),
-                          const Text(
-                            'Batch dengan kedaluwarsa terdekat otomatis diprioritaskan keluar terlebih dahulu.',
-                            style: TokenTipografi.keterangan,
-                          ),
-                          const SizedBox(height: TokenJarak.j3),
-                          if (_fefoList.isEmpty)
-                            const PesanPos(
-                              jenis: JenisPesan.berhasil,
-                              teks:
-                                  'Semua batch saat ini dalam masa simpan aman (> batas near-expired).',
-                            )
-                          else
-                            ..._fefoList.asMap().entries.map((entry) {
-                              final item = entry.value;
-                              final brg =
-                                  item['barang'] as Map<String, dynamic>;
-                              final sisa =
-                                  ((item['sisa_hari'] ?? 0) as num).toInt();
-                              final bahaya = sisa <= 14;
-                              return Container(
-                                margin: const EdgeInsets.only(
-                                    bottom: TokenJarak.j2),
-                                padding: const EdgeInsets.all(TokenJarak.j3),
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(color: TokenGaris.pemisah),
-                                ),
-                                child: Row(
-                                  children: [
-                                    CircleAvatar(
-                                      radius: 16,
-                                      backgroundColor: bahaya
-                                          ? TokenStatus.bahayaLatar
-                                          : TokenStatus.peringatanLatar,
-                                      child: Text(
-                                        '#${entry.key + 1}',
-                                        style:
-                                            TokenTipografi.keterangan.copyWith(
-                                          fontWeight: FontWeight.w700,
-                                          color: bahaya
-                                              ? TokenStatus.bahayaTeks
-                                              : TokenStatus.peringatanTeks,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: TokenJarak.j3),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            '${brg['nama']} (${item['nomor_batch']})',
-                                            style: TokenTipografi.tabel
-                                                .copyWith(
-                                                    fontWeight:
-                                                        FontWeight.w600),
-                                          ),
-                                          Text(
-                                            'Exp: ${formatTanggal(item['tanggal_kedaluwarsa'])} · Stok ${item['stok']}',
-                                            style: TokenTipografi.keterangan,
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 8, vertical: 3),
-                                      decoration: BoxDecoration(
-                                        color: bahaya
-                                            ? TokenStatus.bahayaLatar
-                                            : TokenStatus.peringatanLatar,
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      child: Text(
-                                        sisa < 0
-                                            ? 'Kedaluwarsa'
-                                            : '$sisa hari lagi',
-                                        style:
-                                            TokenTipografi.keterangan.copyWith(
-                                          fontWeight: FontWeight.w700,
-                                          color: bahaya
-                                              ? TokenStatus.bahayaTeks
-                                              : TokenStatus.peringatanTeks,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              );
-                            }),
-                        ],
-                      )
-                    : ListView(
-                        padding: const EdgeInsets.all(TokenJarak.j4),
-                        children: [
-                          if (_pesanGalat != null) ...[
-                            PesanPos(
-                                jenis: JenisPesan.bahaya, teks: _pesanGalat!),
-                            const SizedBox(height: TokenJarak.j3),
-                          ],
-                          if (_pesanSukses != null) ...[
-                            PesanPos(
-                                jenis: JenisPesan.berhasil,
-                                teks: _pesanSukses!),
-                            const SizedBox(height: TokenJarak.j3),
-                          ],
-                          DropdownButtonFormField<int>(
-                            initialValue: _pemasokId,
-                            decoration: const InputDecoration(
-                                labelText: 'Pemasok (PBF)'),
-                            items: _pemasok
-                                .map((p) => DropdownMenuItem<int>(
-                                      value: (p['id'] as num).toInt(),
-                                      child: Text(p['nama'] as String),
-                                    ))
-                                .toList(),
-                            onChanged: (v) => setState(() => _pemasokId = v),
-                          ),
-                          const SizedBox(height: TokenJarak.j3),
-                          IsianTeksPos(
-                            controller: _fakturCtrl,
-                            label: 'Nomor Faktur',
-                            pesanSalah: _peringatanFaktur,
-                            onEditingComplete: _cekFaktur,
-                          ),
-                          const SizedBox(height: TokenJarak.j3),
-                          IsianTeksPos(
-                              controller: _tglFakturCtrl,
-                              label: 'Tanggal Faktur (YYYY-MM-DD)'),
-                          const SizedBox(height: TokenJarak.j4),
-                          Row(
-                            children: [
-                              const Expanded(
-                                  child: Text('Daftar Barang',
-                                      style: TokenTipografi.seksi)),
-                              TombolPos(
-                                label: 'Tambah',
-                                ikon: LucideIcons.plus,
-                                jenis: JenisTombol.sekunder,
-                                penuh: false,
-                                onPressed: _tambahBarisDialog,
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: TokenJarak.j2),
-                          ..._baris.map((b) {
-                            final expDt =
-                                DateTime.tryParse(b.tanggalKedaluwarsa);
-                            final sisaHari = expDt != null
-                                ? expDt.difference(DateTime.now()).inDays
-                                : 0;
-                            return ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              title: Text('${b.barangNama} (${b.nomorBatch})'),
-                              subtitle: Text(
-                                  '${b.jumlah} x ${formatRupiah(b.hargaBeli)} · Sisa $sisaHari hari'),
-                              trailing: Text(
-                                formatRupiah(b.jumlah * b.hargaBeli),
-                                style: TokenTipografi.angkaTabular(
-                                    TokenTipografi.dasar),
-                              ),
-                            );
-                          }),
-                          const SizedBox(height: TokenJarak.j3),
-                          CheckboxListTile(
-                            contentPadding: EdgeInsets.zero,
-                            value: _kondisiSesuai,
-                            activeColor: TokenAksi.utama,
-                            onChanged: (v) =>
-                                setState(() => _kondisiSesuai = v ?? true),
-                            title: const Text(
-                              'Jumlah & kemasan fisik sesuai faktur PO',
-                              style: TokenTipografi.tabel,
-                            ),
-                          ),
-                          const SizedBox(height: TokenJarak.j3),
-                          TombolPos(
-                            label: _fotoPath == null
-                                ? 'Ambil Foto Faktur (Wajib)'
-                                : 'Foto Faktur Tersimpan',
-                            ikon: LucideIcons.camera,
-                            jenis: JenisTombol.sekunder,
-                            onPressed: _ambilFoto,
-                          ),
-                          if (_fotoBytes != null) ...[
-                            const SizedBox(height: TokenJarak.j2),
-                            Image.memory(_fotoBytes!,
-                                height: 120, fit: BoxFit.cover),
-                          ],
-                          const SizedBox(height: TokenJarak.j5),
-                          TombolPos(
-                              label: 'Konfirmasi & Simpan Penerimaan',
-                              memuat: _memuat,
-                              onPressed: _kondisiSesuai ? _simpan : null),
-                        ],
-                      ),
-          ),
+          const SizedBox(height: TokenJarak.j3),
+          if (tersaring.isEmpty)
+            const KeadaanKosong(
+              ikon: LucideIcons.packageX,
+              judul: 'Tidak ada obat ditemukan',
+              deskripsi: 'Ubah kata kunci pencarian atau filter golongan.',
+            )
+          else
+            ...tersaring.map((b) {
+              final stok = (b['stok_total'] as num?)?.toInt() ?? 0;
+              final min = (b['stok_minimum'] as num?)?.toInt() ?? 0;
+              final menipis = stok <= min;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: TokenJarak.j2),
+                child: KartuDaftar(
+                  ikon: LucideIcons.pill,
+                  warnaIkon: menipis ? AppColors.danger : AppColors.primary,
+                  latarIkon: menipis ? AppColors.dangerBg : AppColors.primaryTint,
+                  judul: '${b['nama']}',
+                  subjudul:
+                      '${labelGolongan('${b['golongan']}')} · Jual ${formatRupiah((b['harga_jual'] as num).toInt())}/${b['satuan']}',
+                  meta: ['Kode ${b['kode']}', 'Min. stok $min'],
+                  status: ChipStatus(
+                    label: '$stok ${b['satuan']}',
+                    varian:
+                        menipis ? VarianStatus.danger : VarianStatus.success,
+                    padat: true,
+                  ),
+                  onTap: () => _bukaDetailBarang(b),
+                ),
+              );
+            }),
         ],
+      ),
+    );
+  }
+
+  Widget _bangunTabFefo() {
+    final q = _cariFefo.trim().toLowerCase();
+    final tersaring = _fefoList.where((item) {
+      if (_hanyaMendekatiEd && item['mendekati_kedaluwarsa'] != true) {
+        return false;
+      }
+      if (q.isNotEmpty) {
+        final brg = item['barang'] as Map<String, dynamic>;
+        final nama = '${brg['nama'] ?? ''}'.toLowerCase();
+        final batch = '${item['nomor_batch'] ?? ''}'.toLowerCase();
+        return nama.contains(q) || batch.contains(q);
+      }
+      return true;
+    }).toList();
+
+    return PageContainer(
+      maxWidth: 920,
+      child: ListView(
+        children: [
+          const PesanPos(
+            jenis: JenisPesan.informasi,
+            teks:
+                'FEFO (First Expired, First Out): Batch dengan tanggal kedaluwarsa terdekat harus dikeluarkan lebih dahulu (Keluar ke-1).',
+          ),
+          const SizedBox(height: TokenJarak.j3),
+          TextField(
+            onChanged: (v) => setState(() => _cariFefo = v),
+            decoration: InputDecoration(
+              hintText: 'Cari nama obat atau nomor batch...',
+              prefixIcon: const Icon(LucideIcons.search, size: 18),
+              filled: true,
+              fillColor: AppColors.surface,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(TokenRadius.kecil),
+                borderSide: const BorderSide(color: AppColors.border),
+              ),
+            ),
+          ),
+          const SizedBox(height: TokenJarak.j2),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilterChip(
+              label: const Text('Hanya yang mendekati kedaluwarsa'),
+              selected: _hanyaMendekatiEd,
+              selectedColor: AppColors.warningBg,
+              onSelected: (v) => setState(() => _hanyaMendekatiEd = v),
+            ),
+          ),
+          const SizedBox(height: TokenJarak.j3),
+          if (tersaring.isEmpty)
+            const KeadaanKosong(
+              ikon: LucideIcons.checkCircle2,
+              judul: 'Tidak ada batch pada filter ini',
+              deskripsi:
+                  'Semua stok aktif yang memiliki tanggal kedaluwarsa akan tampil terurut di sini.',
+            )
+          else
+            ...tersaring.map((item) {
+              final brg = item['barang'] as Map<String, dynamic>;
+              final sisa = (item['sisa_hari'] as num).toInt();
+              final urutan = (item['urutan_fefo'] as num?)?.toInt() ?? 1;
+              final (varian, warnaIkon, latarIkon, teksSisa) = sisa <= 30
+                  ? (
+                      VarianStatus.danger,
+                      AppColors.danger,
+                      AppColors.dangerBg,
+                      sisa < 0 ? 'Kedaluwarsa' : 'Sisa $sisa hari'
+                    )
+                  : sisa <= 90
+                      ? (
+                          VarianStatus.warning,
+                          AppColors.warning,
+                          AppColors.warningBg,
+                          'Sisa $sisa hari'
+                        )
+                      : (
+                          VarianStatus.success,
+                          AppColors.success,
+                          AppColors.successBg,
+                          'Sisa $sisa hari'
+                        );
+
+              return Padding(
+                padding: const EdgeInsets.only(bottom: TokenJarak.j2),
+                child: KartuDaftar(
+                  ikon: LucideIcons.clock,
+                  warnaIkon: warnaIkon,
+                  latarIkon: latarIkon,
+                  judul: '${brg['nama']}',
+                  subjudul:
+                      'Batch ${item['nomor_batch']} · ED ${formatTanggalPendek(item['tanggal_kedaluwarsa'])}',
+                  meta: [
+                    'Keluar ke-$urutan',
+                    'Stok ${item['stok']} ${brg['satuan']}',
+                  ],
+                  status: ChipStatus(
+                    label: teksSisa,
+                    varian: varian,
+                    padat: true,
+                  ),
+                  tampilPanah: false,
+                  bawah: sisa <= 90
+                      ? Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton.icon(
+                            onPressed: () {
+                              Navigator.of(context)
+                                  .push(MaterialPageRoute(
+                                    builder: (_) => LayarBuatPengajuan(
+                                      alasanAwal: sisa < 0
+                                          ? 'kedaluwarsa'
+                                          : 'retur_pbf',
+                                      batchIdAwal:
+                                          (item['batch_id'] as num).toInt(),
+                                      jumlahAwal: (item['stok'] as num).toInt(),
+                                    ),
+                                  ))
+                                  .then((_) => _muatSemua());
+                            },
+                            icon: const Icon(LucideIcons.fileMinus, size: 15),
+                            label: Text(sisa < 0
+                                ? 'Ajukan Pengurangan ED'
+                                : 'Ajukan Retur PBF'),
+                          ),
+                        )
+                      : null,
+                ),
+              );
+            }),
+        ],
+      ),
+    );
+  }
+
+  Widget _bangunTabPenerimaan() {
+    final totalPenerimaan = _baris.fold<int>(0, (a, b) => a + b.subtotal);
+
+    return PageContainer(
+      maxWidth: 820,
+      child: ListView(
+        children: [
+          Row(
+            children: [
+              ChoiceChip(
+                label: const Text('Catat Penerimaan Baru'),
+                selected: _subTabPenerimaan == 0,
+                selectedColor: AppColors.primaryTint,
+                onSelected: (_) => setState(() => _subTabPenerimaan = 0),
+              ),
+              const SizedBox(width: 8),
+              ChoiceChip(
+                label: Text('Riwayat (${_riwayatPenerimaan.length})'),
+                selected: _subTabPenerimaan == 1,
+                selectedColor: AppColors.primaryTint,
+                onSelected: (_) => setState(() => _subTabPenerimaan = 1),
+              ),
+            ],
+          ),
+          const SizedBox(height: TokenJarak.j3),
+          if (_subTabPenerimaan == 1) ...[
+            if (_riwayatPenerimaan.isEmpty)
+              KeadaanKosong(
+                ikon: LucideIcons.truck,
+                judul: 'Belum ada riwayat penerimaan',
+                deskripsi:
+                    'Faktur barang masuk dari PBF yang sudah disimpan akan tercatat di sini.',
+                labelAksi: 'Catat Penerimaan Pertama',
+                onAksi: () => setState(() => _subTabPenerimaan = 0),
+              )
+            else
+              ..._riwayatPenerimaan.map((p) {
+                final pms = p['pemasok'] as Map<String, dynamic>?;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: TokenJarak.j2),
+                  child: KartuDaftar(
+                    ikon: LucideIcons.packageCheck,
+                    warnaIkon: AppColors.success,
+                    latarIkon: AppColors.successBg,
+                    judul: '${pms?['nama'] ?? 'Pemasok'}',
+                    subjudul:
+                        'Faktur ${p['nomor_faktur']} · ${formatRupiah((p['total'] as num).toInt())}',
+                    meta: [
+                      '${p['nomor']}',
+                      formatTanggalPendek(p['tanggal_faktur']),
+                    ],
+                    status: const ChipStatus(
+                      label: 'Tersimpan',
+                      varian: VarianStatus.success,
+                      padat: true,
+                    ),
+                    onTap: () => _bukaDetailRiwayatPenerimaan(p),
+                  ),
+                );
+              }),
+          ] else ...[
+            if (_pesanGalat != null) ...[
+              PesanPos(jenis: JenisPesan.bahaya, teks: _pesanGalat!),
+              const SizedBox(height: TokenJarak.j3),
+            ],
+            // Kartu 1: Info Faktur
+            Container(
+              padding: const EdgeInsets.all(TokenJarak.j4),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(TokenRadius.sedang),
+                border: Border.all(color: AppColors.border),
+                boxShadow: AppShadows.card,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('1. Info Faktur Pemasok',
+                      style: TokenTipografi.subjudul),
+                  const SizedBox(height: TokenJarak.j3),
+                  PilihDariDaftar<Map<String, dynamic>>(
+                    label: 'Pemasok (PBF)',
+                    hint: 'Pilih pemasok...',
+                    ikon: LucideIcons.truck,
+                    daftar: _pemasok,
+                    nilaiTerpilih: _pemasokTerpilih,
+                    labelItem: (p) => '${p['nama']}',
+                    subjudulItem: (p) =>
+                        '${p['kode'] ?? ''} · ${p['telepon'] ?? '-'}',
+                    labelTambahBaru: 'Tambah Pemasok Baru',
+                    onTambahBaru: (ctx) => _dialogTambahPemasokBaru(ctx),
+                    labelKelola: 'Kelola',
+                    onKelola: () => Navigator.of(context)
+                        .push(MaterialPageRoute(
+                            builder: (_) => const LayarMasterPemasok()))
+                        .then((_) => _muatSemua()),
+                    onPilih: (p) {
+                      setState(() => _pemasokTerpilih = p);
+                      _cekFaktur();
+                    },
+                  ),
+                  const SizedBox(height: TokenJarak.j3),
+                  IsianTeksPos(
+                    controller: _fakturCtrl,
+                    label: 'Nomor Faktur PBF',
+                    placeholder: 'Contoh: FKT-2026-001',
+                    onChanged: (_) => _cekFaktur(),
+                  ),
+                  if (_peringatanFaktur != null) ...[
+                    const SizedBox(height: 6),
+                    PesanPos(
+                        jenis: JenisPesan.peringatan, teks: _peringatanFaktur!),
+                  ],
+                  const SizedBox(height: TokenJarak.j3),
+                  PilihTanggal(
+                    label: 'Tanggal Faktur',
+                    nilai: _tanggalFaktur,
+                    tanggalMaks: DateTime.now(),
+                    onPilih: (dt) => setState(() => _tanggalFaktur = dt),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: TokenJarak.j3),
+            // Kartu 2: Barang Diterima
+            Container(
+              padding: const EdgeInsets.all(TokenJarak.j4),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(TokenRadius.sedang),
+                border: Border.all(color: AppColors.border),
+                boxShadow: AppShadows.card,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text('2. Barang Diterima (${_baris.length})',
+                            style: TokenTipografi.subjudul),
+                      ),
+                      FilledButton.tonalIcon(
+                        onPressed: _tambahBarisSheet,
+                        icon: const Icon(LucideIcons.plus, size: 16),
+                        label: const Text('Tambah Barang'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: TokenJarak.j3),
+                  if (_baris.isEmpty)
+                    KeadaanKosong(
+                      ikon: LucideIcons.packagePlus,
+                      judul: 'Belum ada barang ditambahkan',
+                      deskripsi:
+                          'Ketuk "Tambah Barang" untuk memasukkan obat, batch, dan tanggal kedaluwarsa sesuai faktur.',
+                      labelAksi: 'Tambah Barang Pertama',
+                      onAksi: _tambahBarisSheet,
+                    )
+                  else ...[
+                    ...List.generate(_baris.length, (i) {
+                      final b = _baris[i];
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.background,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: AppColors.border),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(b.barangNama,
+                                      style: TokenTipografi.dasar.copyWith(
+                                          fontWeight: FontWeight.w600)),
+                                  Text(
+                                    'Batch ${b.nomorBatch} · ED ${formatTanggalPendek(b.tanggalKedaluwarsa)}',
+                                    style: TokenTipografi.keterangan,
+                                  ),
+                                  Text(
+                                    '${b.jumlah} ${b.satuan} × ${formatRupiah(b.hargaBeli)} = ${formatRupiah(b.subtotal)}',
+                                    style: TokenTipografi.tabel.copyWith(
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.primary),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              onPressed: () =>
+                                  setState(() => _baris.removeAt(i)),
+                              icon: const Icon(LucideIcons.trash2,
+                                  size: 18, color: AppColors.danger),
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                    const Divider(),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text('Total Faktur',
+                            style: TokenTipografi.dasar
+                                .copyWith(fontWeight: FontWeight.w700)),
+                        Text(
+                          formatRupiah(totalPenerimaan),
+                          style: TokenTipografi.angkaTabular(
+                                  TokenTipografi.seksi)
+                              .copyWith(color: AppColors.primary),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: TokenJarak.j3),
+            // Kartu 3: Bukti & Konfirmasi
+            Container(
+              padding: const EdgeInsets.all(TokenJarak.j4),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(TokenRadius.sedang),
+                border: Border.all(color: AppColors.border),
+                boxShadow: AppShadows.card,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('3. Bukti Faktur & Konfirmasi',
+                      style: TokenTipografi.subjudul),
+                  const SizedBox(height: TokenJarak.j3),
+                  if (_fotoBytes != null) ...[
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: Image.memory(_fotoBytes!,
+                          height: 150, fit: BoxFit.cover),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  OutlinedButton.icon(
+                    onPressed: _pilihFoto,
+                    icon: Icon(
+                      _fotoBytes != null
+                          ? LucideIcons.checkCircle2
+                          : LucideIcons.camera,
+                      size: 18,
+                    ),
+                    label: Text(_fotoBytes != null
+                        ? 'Foto Faktur Terlampir (Ganti)'
+                        : 'Unggah Foto Faktur (Wajib)'),
+                  ),
+                  const SizedBox(height: 8),
+                  CheckboxListTile(
+                    value: _kondisiSesuai,
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    title: const Text(
+                      'Kondisi fisik, jumlah, dan tanggal kedaluwarsa barang sudah diperiksa dan sesuai faktur.',
+                    ),
+                    onChanged: (v) =>
+                        setState(() => _kondisiSesuai = v ?? false),
+                  ),
+                  const SizedBox(height: TokenJarak.j3),
+                  TombolPos(
+                    label: 'Simpan Penerimaan',
+                    memuat: _menyimpan,
+                    onPressed: _simpan,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _KartuRingkasGudang extends StatelessWidget {
+  final String judul;
+  final String nilai;
+  final Color warna;
+  final Color latar;
+  final IconData ikon;
+  final VoidCallback onTap;
+
+  const _KartuRingkasGudang({
+    required this.judul,
+    required this.nilai,
+    required this.warna,
+    required this.latar,
+    required this.ikon,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.surface,
+      borderRadius: BorderRadius.circular(TokenRadius.sedang),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(TokenRadius.sedang),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(TokenRadius.sedang),
+            border: Border.all(color: AppColors.border),
+            boxShadow: AppShadows.card,
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: latar,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(ikon, size: 19, color: warna),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      nilai,
+                      style: TokenTipografi.angkaTabular(TokenTipografi.seksi)
+                          .copyWith(color: warna),
+                    ),
+                    Text(
+                      judul,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TokenTipografi.keterangan,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

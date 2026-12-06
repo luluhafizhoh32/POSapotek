@@ -155,7 +155,10 @@ export async function tinjauOpnameLayanan(
   });
 }
 
-export async function daftarBatchOpnameLayanan(apotekId: number) {
+export async function daftarBatchOpnameLayanan(
+  apotekId: number,
+  denganStok = false,
+) {
   return withApotek(apotekId, async (client) => {
     const res = await client.query<{
       batch_id: string;
@@ -165,16 +168,17 @@ export async function daftarBatchOpnameLayanan(apotekId: number) {
       satuan: string;
       nomor_batch: string;
       tanggal_kedaluwarsa: Date | string;
+      stok: number;
     }>(
       `SELECT bb.id AS batch_id, b.id AS barang_id, b.kode, b.nama, b.satuan,
-              bb.nomor_batch, bb.tanggal_kedaluwarsa
+              bb.nomor_batch, bb.tanggal_kedaluwarsa, bb.stok
        FROM batch_barang bb
        JOIN barang b ON b.id = bb.barang_id
        WHERE bb.stok > 0
        ORDER BY b.nama ASC, bb.tanggal_kedaluwarsa ASC, bb.id ASC`,
     );
 
-    // DILARANG menyertakan stok sistem!
+    // Default (blind count): tidak menyertakan stok_sistem kecuali diminta dengan_stok=true
     return res.rows.map((r) => ({
       batch_id: Number(r.batch_id),
       barang: {
@@ -185,6 +189,7 @@ export async function daftarBatchOpnameLayanan(apotekId: number) {
       },
       nomor_batch: r.nomor_batch,
       tanggal_kedaluwarsa: Jam.keTanggalWib(r.tanggal_kedaluwarsa),
+      ...(denganStok ? { stok_sistem: r.stok } : {}),
     }));
   });
 }

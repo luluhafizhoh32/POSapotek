@@ -8,7 +8,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../fitur/ai/tampilan/layar_ai_insight.dart';
 import '../fitur/ai/tampilan/layar_asisten_ai.dart';
 import '../fitur/ai/tampilan/layar_cek_interaksi_ai.dart';
-import '../fitur/antrean/tampilan/layar_antrean.dart';
 import '../fitur/auth/tampilan/layar_auth.dart';
 import '../fitur/dev/layar_katalog_komponen.dart';
 import '../fitur/keuangan/tampilan/layar_aset_anggaran.dart';
@@ -260,21 +259,6 @@ class _CangkangUtamaState extends ConsumerState<CangkangUtama>
             layar: _LayarLainnya(
               item: [
                 (
-                  'Stok & Barang',
-                  LucideIcons.package,
-                  () => const LayarMasterBarang()
-                ),
-                (
-                  'Pemasok',
-                  LucideIcons.truck,
-                  () => const LayarMasterPemasok()
-                ),
-                (
-                  'Near-expired',
-                  LucideIcons.alertTriangle,
-                  () => const LayarNearExpired()
-                ),
-                (
                   'Surat Pesanan (SP)',
                   LucideIcons.fileSignature,
                   () => const LayarSuratPesanan()
@@ -284,16 +268,11 @@ class _CangkangUtamaState extends ConsumerState<CangkangUtama>
                   LucideIcons.trendingDown,
                   () => const LayarDefekta()
                 ),
-                (
-                  'Antrean ($antreanCount)',
-                  LucideIcons.uploadCloud,
-                  () => const LayarAntrean()
-                ),
                 ('Notifikasi', LucideIcons.bell, () => const LayarNotifikasi()),
                 ('Akun', LucideIcons.user, () => const LayarAkun()),
               ],
             ),
-            badge: antreanCount,
+            badge: 0,
           ),
         ];
       case 'apa':

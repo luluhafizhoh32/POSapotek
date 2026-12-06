@@ -20,7 +20,9 @@ export async function ruteOpname(app: FastifyInstance): Promise<void> {
   const bacaOpname = [autentikasi, izinkanPeran(['staf_gudang', 'apa', 'pemilik'])];
 
   app.get('/opname/daftar-batch', { preHandler: hanyaGudang }, async (request, reply) => {
-    const data = await daftarBatchOpnameLayanan(request.pengguna!.apotekId);
+    const q = request.query as Record<string, unknown>;
+    const denganStok = q['dengan_stok'] === 'true' || q['dengan_stok'] === '1';
+    const data = await daftarBatchOpnameLayanan(request.pengguna!.apotekId, denganStok);
     return reply.status(200).send({ data });
   });
 

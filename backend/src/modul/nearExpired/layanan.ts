@@ -97,6 +97,75 @@ export async function nearExpiredLayanan(apotekId: number, batasHari?: number) {
   return withApotek(apotekId, (client) => hitungNearExpiredDiClient(client, apotekId, batasHari));
 }
 
+export async function fefoSemuaBatchLayanan(apotekId: number) {
+  const hariIni = Jam.hariIniWib();
+  return withApotek(apotekId, async (client) => {
+    const pRes = await client.query<{ batas_near_expired_hari: number }>(
+      `SELECT batas_near_expired_hari FROM pengaturan_apotek WHERE apotek_id = $1`,
+      [apotekId],
+    );
+    const batasHari = pRes.rows[0]?.batas_near_expired_hari ?? 90;
+
+    const res = await client.query<{
+      batch_id: string;
+      barang_id: string;
+      kode: string;
+      nama: string;
+      satuan: string;
+      golongan: string;
+      nomor_batch: string;
+      tanggal_kedaluwarsa: Date | string;
+      sisa_hari: number;
+      stok: number;
+      harga_beli: string;
+    }>(
+      `SELECT bb.id AS batch_id, b.id AS barang_id, b.kode, b.nama, b.satuan, b.golongan,
+              bb.nomor_batch, bb.tanggal_kedaluwarsa,
+              (bb.tanggal_kedaluwarsa - $1::date)::int AS sisa_hari,
+              bb.stok, bb.harga_beli
+       FROM batch_barang bb
+       JOIN barang b ON b.id = bb.barang_id
+       WHERE bb.stok > 0 AND b.aktif = true
+       ORDER BY bb.tanggal_kedaluwarsa ASC, b.nama ASC, bb.id ASC`,
+      [hariIni],
+    );
+
+    // Hitung urutan FEFO (ke-1, ke-2, ...) per barang
+    const urutanPerBarang = new Map<number, number>();
+    const items = res.rows.map((r) => {
+      const barangId = Number(r.barang_id);
+      const urutan = (urutanPerBarang.get(barangId) ?? 0) + 1;
+      urutanPerBarang.set(barangId, urutan);
+      const hargaBeli = keUangBulat(r.harga_beli);
+      return {
+        batch_id: Number(r.batch_id),
+        urutan_fefo: urutan,
+        barang: {
+          id: barangId,
+          kode: r.kode,
+          nama: r.nama,
+          satuan: r.satuan,
+          golongan: r.golongan,
+        },
+        nomor_batch: r.nomor_batch,
+        tanggal_kedaluwarsa: Jam.keTanggalWib(r.tanggal_kedaluwarsa),
+        sisa_hari: r.sisa_hari,
+        stok: r.stok,
+        harga_beli: hargaBeli,
+        nilai: r.stok * hargaBeli,
+        mendekati_kedaluwarsa: r.sisa_hari <= batasHari,
+      };
+    });
+
+    return {
+      tanggal: hariIni,
+      batas_hari: batasHari,
+      total_batch: items.length,
+      items,
+    };
+  });
+}
+
 export async function riwayatPemeriksaanNearExpiredLayanan(
   apotekId: number,
   query: z.infer<typeof skemaPaginasi>,
