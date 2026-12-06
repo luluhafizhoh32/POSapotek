@@ -42,9 +42,9 @@ export async function unggahLampiranLayanan(
   namaBerkas: string,
   buffer: Buffer,
 ) {
-  if (jenis !== 'faktur' && jenis !== 'bukti_pengurangan') {
+  if (jenis !== 'faktur' && jenis !== 'bukti_pengurangan' && jenis !== 'qris') {
     throw new GalatAplikasi('VALIDASI_GAGAL', {
-      jenis: ["Jenis lampiran harus 'faktur' atau 'bukti_pengurangan'."],
+      jenis: ["Jenis lampiran harus 'faktur', 'bukti_pengurangan', atau 'qris'."],
     });
   }
   if (buffer.length === 0 || buffer.length > MAKS_UKURAN) {

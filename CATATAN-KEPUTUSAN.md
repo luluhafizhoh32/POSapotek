@@ -24,3 +24,8 @@
 - **Endpoint FEFO (`GET /api/v1/batch/fefo`)**: Menambahkan endpoint baru di modul `nearExpired` yang mengembalikan seluruh batch berstok aktif (`stok > 0`) terurut berdasarkan tanggal kedaluwarsa tercepat lengkap dengan `urutan_fefo` (Keluar ke-1, ke-2, dst.) dan `sisa_hari`. Endpoint `/near-expired` lama tetap dipertahankan untuk kompatibilitas.
 - **Stok Opname Terpandu (`?dengan_stok=true`)**: Endpoint `GET /api/v1/opname/daftar-batch` tetap menjalankan *blind count* secara default agar kontrak uji integrasi `fase4.test.ts` tetap lulus, namun mendukung parameter opsional `?dengan_stok=true` untuk UI Opname terpandu (menampilkan stok sistem dan tombol cepat "Sesuai").
 - **Pembuatan Barang Baru dari Gudang**: Menggunakan izin `POST /api/v1/barang` yang memang sudah diberikan untuk peran `staf_gudang` dan `pemilik`, sehingga staf gudang dapat langsung menambahkan obat baru dari sheet Penerimaan PO.
+
+## 2026-12-06 — Fase 4 Perbaikan UI & Alur Owner (Menu Ringkas, Pengaturan QRIS/Bank, Hapus ABC)
+- **Migrasi `0010_lampiran_qris.sql`**: Mengizinkan `jenis = 'qris'` pada tabel `lampiran` agar Owner dapat mengunggah gambar QRIS statis apotek langsung dari layar Pengaturan.
+- **Penghapusan Analisis ABC**: Menghapus perhitungan `analisis_abc` dari `GET /api/v1/ai/insight` dan UI `LayarAiInsight` agar layar AI Insight fokus pada Prediksi Kebutuhan Stok + tombol mengambang Asisten AI.
+- **Penyederhanaan Menu Owner**: Memindahkan `Utang Usaha`, `Buku Besar`, `Aset Tetap & Anggaran`, `Saldo Awal`, `Jurnal Manual`, dan `Tutup Periode` ke tab `Lanjutan` di dalam `Keuangan`; memindahkan `Apotek Pantau` ke `Laporan`; menyisakan hanya `Pengguna`, `Pengaturan`, `Jejak Audit`, `Notifikasi`, dan `Akun` di menu `Lainnya` Owner.

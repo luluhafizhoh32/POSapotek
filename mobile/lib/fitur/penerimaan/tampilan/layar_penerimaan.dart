@@ -680,7 +680,7 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
       final k = ref.read(klienApiProvider);
       final bytes = _fotoBytes ?? await XFile(_fotoPath!).readAsBytes();
       final form = FormData.fromMap({
-        'jenis': 'faktur_penerimaan',
+        'jenis': 'faktur',
         'berkas': MultipartFile.fromBytes(
           bytes,
           filename: _fotoNama ?? 'faktur.jpg',

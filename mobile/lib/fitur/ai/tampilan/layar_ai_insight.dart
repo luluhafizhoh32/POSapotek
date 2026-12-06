@@ -2,9 +2,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../app/komponen.dart';
+import '../../../app/komponen_v2.dart';
 import '../../../app/token.dart';
 import '../../../inti/format.dart';
 import '../../../inti/klien_api.dart';
+import 'layar_asisten_ai.dart';
 
 class LayarAiInsight extends ConsumerStatefulWidget {
   const LayarAiInsight({super.key});
@@ -38,10 +40,35 @@ class _LayarAiInsightState extends ConsumerState<LayarAiInsight> {
     } catch (_) {
       if (mounted) {
         setState(() => _galat =
-            'Gagal memuat AI Insight. Pastikan backend sudah di-restart (npm run dev).');
+            'Gagal memuat AI Insight. Pastikan server backend berjalan.');
       }
     } finally {
       if (mounted) setState(() => _memuat = false);
+    }
+  }
+
+  void _bukaAsistenAi() {
+    final lebar = MediaQuery.of(context).size.width;
+    if (lebar >= 900) {
+      showDialog<void>(
+        context: context,
+        builder: (_) => Dialog(
+          insetPadding: const EdgeInsets.all(24),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(TokenRadius.besar),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: const SizedBox(
+            width: 520,
+            height: 680,
+            child: LayarAsistenAi(),
+          ),
+        ),
+      );
+    } else {
+      Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const LayarAsistenAi()),
+      );
     }
   }
 
@@ -49,28 +76,24 @@ class _LayarAiInsightState extends ConsumerState<LayarAiInsight> {
   Widget build(BuildContext context) {
     final forecast =
         (_data?['forecast'] as List?)?.cast<Map<String, dynamic>>() ?? [];
-    final abc = _data?['analisis_abc'] as Map<String, dynamic>?;
-    final abcKelas =
-        (abc?['kelas'] as List?)?.cast<Map<String, dynamic>>() ?? [];
     final ring = _data?['ringkasan'] as Map<String, dynamic>?;
-
-    final maxPred = forecast.fold<int>(
-      1,
-      (m, e) {
-        final v = (e['prediksi_minggu_depan'] as num).toInt();
-        return v > m ? v : m;
-      },
-    );
 
     return Scaffold(
       appBar: const AppBarPharma(
         peranLabel: 'OWNER',
         subjudul: 'AI Insight & Prediksi',
       ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _bukaAsistenAi,
+        backgroundColor: AppColors.primary,
+        foregroundColor: Colors.white,
+        icon: const Icon(LucideIcons.sparkles, size: 19),
+        label: const Text('Asisten AI'),
+      ),
       body: RefreshIndicator(
         onRefresh: _muat,
         child: _memuat
-            ? const Center(child: CircularProgressIndicator())
+            ? const SkeletonLoader()
             : _galat != null || _data == null
                 ? Center(
                     child: Padding(
@@ -92,365 +115,187 @@ class _LayarAiInsightState extends ConsumerState<LayarAiInsight> {
                       ),
                     ),
                   )
-                : ListView(
-                    padding: const EdgeInsets.all(TokenJarak.j4),
-                    children: [
-                      // Ringkasan cepat
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _KartuRingkas(
-                              judul: 'Omzet Hari Ini',
-                              nilai: formatRupiah(
-                                  ((ring?['omzet_hari_ini'] ?? 0) as num)
-                                      .toInt()),
-                              aksen: TokenAksi.utama,
+                : PageContainer(
+                    maxWidth: 880,
+                    child: ListView(
+                      padding: const EdgeInsets.only(bottom: 84),
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: KpiCard(
+                                label: 'Omzet Hari Ini',
+                                nilai: formatRupiah(
+                                    ((ring?['omzet_hari_ini'] ?? 0) as num)
+                                        .toInt()),
+                                hero: true,
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: TokenJarak.j3),
-                          Expanded(
-                            child: _KartuRingkas(
-                              judul: 'Laba Bulan Ini',
-                              nilai: formatRupiah(
-                                  ((ring?['laba_bulan_ini'] ?? 0) as num)
-                                      .toInt()),
-                              aksen: WarnaMentah.ai600,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: TokenJarak.j4),
-
-                      // Kartu Ungu AI Demand Forecasting seperti di video
-                      Container(
-                        padding: const EdgeInsets.all(TokenJarak.j4),
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [Color(0xFF7C3AED), Color(0xFF5B21B6)],
-                          ),
-                          borderRadius: BorderRadius.circular(18),
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Color(0x2E7C3AED),
-                              blurRadius: 16,
-                              offset: Offset(0, 6),
+                            const SizedBox(width: TokenJarak.j3),
+                            Expanded(
+                              child: KpiCard(
+                                label: 'Laba Bulan Ini',
+                                nilai: formatRupiah(
+                                    ((ring?['laba_bulan_ini'] ?? 0) as num)
+                                        .toInt()),
+                              ),
                             ),
                           ],
                         ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                const Icon(LucideIcons.sparkles,
-                                    color: Colors.white, size: 20),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    'AI Demand Forecasting',
-                                    style: TokenTipografi.dasar.copyWith(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
+                        const SizedBox(height: TokenJarak.j4),
+                        const SectionHeader(
+                            judul: 'Prediksi Kebutuhan Stok (7 Hari ke Depan)'),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Dihitung dari kecepatan penjualan nyata 30 hari terakhir dibandingkan stok gudang saat ini.',
+                          style: TokenTipografi.keterangan,
+                        ),
+                        const SizedBox(height: TokenJarak.j3),
+                        if (forecast.isEmpty)
+                          const KeadaanKosong(
+                            ikon: LucideIcons.trendingUp,
+                            judul: 'Belum cukup data penjualan',
+                            deskripsi:
+                                'Prediksi kebutuhan stok akan muncul otomatis setelah ada transaksi penjualan dalam 30 hari terakhir.',
+                          )
+                        else
+                          ...forecast.map((f) {
+                            final stok =
+                                (f['stok_saat_ini'] as num?)?.toInt() ?? 0;
+                            final pred =
+                                (f['prediksi_minggu_depan'] as num?)?.toInt() ??
+                                    0;
+                            final terjual30 =
+                                (f['terjual_30_hari'] as num?)?.toInt() ?? 0;
+                            final satuan = (f['satuan'] as String?) ?? 'unit';
+                            final butuhRestok = stok < pred * 2;
+                            final maksSkala =
+                                (stok > pred ? stok : pred).clamp(1, 999999);
+                            final rasioStok = (stok / maksSkala).clamp(0.0, 1.0);
+                            final rasioPred = (pred / maksSkala).clamp(0.0, 1.0);
+
+                            return Container(
+                              margin:
+                                  const EdgeInsets.only(bottom: TokenJarak.j3),
+                              padding: const EdgeInsets.all(TokenJarak.j4),
+                              decoration: BoxDecoration(
+                                color: AppColors.surface,
+                                borderRadius:
+                                    BorderRadius.circular(TokenRadius.sedang),
+                                border: Border.all(
+                                  color: butuhRestok
+                                      ? AppColors.warning
+                                      : AppColors.border,
                                 ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 8, vertical: 3),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withValues(alpha: 0.2),
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  child: Text(
-                                    '7 Hari Ke Depan',
-                                    style: TokenTipografi.keterangan.copyWith(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: TokenJarak.j3),
-                            if (forecast.isEmpty)
-                              Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.all(TokenJarak.j3),
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: 0.14),
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Text(
-                                  'Data belum cukup — belum ada data penjualan 30 hari terakhir.',
-                                  style: TokenTipografi.tabel.copyWith(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                              )
-                            else ...[
-                              // Bar chart Prediksi kebutuhan 7 hari berbasis rata-rata nyata
-                              SizedBox(
-                                height: 110,
-                                child: Row(
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: forecast.take(5).map((f) {
-                                    final pred =
-                                        (f['prediksi_minggu_depan'] as num)
-                                            .toInt();
-                                    final rasio =
-                                        (pred / maxPred).clamp(0.18, 1.0);
-                                    final namaPendek =
-                                        (f['nama'] as String).split(' ').first;
-                                    return Expanded(
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 4),
-                                        child: Column(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.end,
-                                          children: [
-                                            Text(
-                                              '$pred',
-                                              style: TokenTipografi.keterangan
-                                                  .copyWith(
-                                                color: Colors.white,
-                                                fontWeight: FontWeight.w700,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 4),
-                                            Expanded(
-                                              child: Align(
-                                                alignment:
-                                                    Alignment.bottomCenter,
-                                                child: FractionallySizedBox(
-                                                  heightFactor: rasio,
-                                                  child: Container(
-                                                    decoration: BoxDecoration(
-                                                      color: Colors.white
-                                                          .withValues(
-                                                              alpha: 0.85),
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                              6),
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                            const SizedBox(height: 6),
-                                            Text(
-                                              namaPendek,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TokenTipografi.keterangan
-                                                  .copyWith(
-                                                color: Colors.white
-                                                    .withValues(alpha: 0.9),
-                                              ),
-                                            ),
-                                          ],
+                                boxShadow: AppShadows.card,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          '${f['nama']}',
+                                          style: TokenTipografi.dasar.copyWith(
+                                              fontWeight: FontWeight.w700),
                                         ),
                                       ),
-                                    );
-                                  }).toList(),
-                                ),
-                              ),
-                              const SizedBox(height: TokenJarak.j3),
-                              Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.all(TokenJarak.j3),
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      '${forecast.first['nama']}: rata-rata ${forecast.first['rata_harian']}/hari (${forecast.first['terjual_30_hari']} dalam 30 hari)',
-                                      style: TokenTipografi.tabel.copyWith(
-                                        fontWeight: FontWeight.w700,
-                                        color: WarnaMentah.ai700,
+                                      ChipStatus(
+                                        label: butuhRestok
+                                            ? 'Perlu Restok'
+                                            : 'Stok Aman',
+                                        varian: butuhRestok
+                                            ? VarianStatus.warning
+                                            : VarianStatus.success,
+                                        padat: true,
                                       ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      forecast.first['rekomendasi'] as String,
-                                      style: TokenTipografi.keterangan,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: TokenJarak.j4),
-
-                      // Analisis ABC Produk (Pareto) berbasis data penjualan nyata 30 hari terakhir
-                      Container(
-                        padding: const EdgeInsets.all(TokenJarak.j4),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(18),
-                          border: Border.all(color: TokenGaris.pemisah),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                const Icon(LucideIcons.pieChart,
-                                    size: 18, color: WarnaMentah.ai600),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    'Analisis ABC Produk (Pareto)',
-                                    style: TokenTipografi.dasar
-                                        .copyWith(fontWeight: FontWeight.w700),
+                                    ],
                                   ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'Kontribusi omzet produk 30 hari terakhir',
-                              style: TokenTipografi.keterangan,
-                            ),
-                            const SizedBox(height: TokenJarak.j3),
-                            if (abcKelas.isEmpty)
-                              Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.all(TokenJarak.j4),
-                                decoration: BoxDecoration(
-                                  color: TokenLatar.halaman,
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(color: TokenGaris.pemisah),
-                                ),
-                                child: Text(
-                                  'Belum ada data penjualan 30 hari terakhir untuk analisis ABC produk.',
-                                  textAlign: TextAlign.center,
-                                  style: TokenTipografi.keterangan,
-                                ),
-                              )
-                            else
-                              Column(
-                                children: abcKelas.map((k) {
-                                  final w = k['warna'] as String? ?? 'info';
-                                  final (bg, fg) = switch (w) {
-                                    'berhasil' => (
-                                        TokenStatus.berhasilLatar,
-                                        TokenStatus.berhasilTeks
-                                      ),
-                                    'peringatan' => (
-                                        TokenStatus.peringatanLatar,
-                                        TokenStatus.peringatanTeks
-                                      ),
-                                    _ => (
-                                        TokenStatus.informasiLatar,
-                                        TokenStatus.informasiTeks
-                                      ),
-                                  };
-                                  return Container(
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'Terjual $terjual30 $satuan dalam 30 hari terakhir',
+                                    style: TokenTipografi.keterangan,
+                                  ),
+                                  const SizedBox(height: TokenJarak.j3),
+                                  _barPerbandingan(
+                                    label: 'Stok Sekarang',
+                                    nilai: '$stok $satuan',
+                                    rasio: rasioStok,
+                                    warna: butuhRestok
+                                        ? AppColors.warning
+                                        : AppColors.success,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  _barPerbandingan(
+                                    label: 'Perkiraan 7 Hari',
+                                    nilai: '$pred $satuan',
+                                    rasio: rasioPred,
+                                    warna: AppColors.primary,
+                                  ),
+                                  const SizedBox(height: TokenJarak.j3),
+                                  Container(
                                     width: double.infinity,
-                                    margin: const EdgeInsets.only(
-                                        bottom: TokenJarak.j2),
-                                    padding: const EdgeInsets.all(TokenJarak.j3),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 8),
                                     decoration: BoxDecoration(
-                                      color: bg,
-                                      borderRadius: BorderRadius.circular(12),
-                                      border: Border.all(
-                                          color: fg.withValues(alpha: 0.25)),
+                                      color: butuhRestok
+                                          ? AppColors.warningBg
+                                          : AppColors.background,
+                                      borderRadius: BorderRadius.circular(8),
                                     ),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.spaceBetween,
-                                          children: [
-                                            Expanded(
-                                              child: Text(
-                                                k['label'] as String,
-                                                style: TokenTipografi.tabel
-                                                    .copyWith(
-                                                  fontWeight: FontWeight.w700,
-                                                  color: fg,
-                                                ),
-                                              ),
-                                            ),
-                                            Text(
-                                              '${k['jumlah_produk']} produk · ${k['persen_omzet']}%',
-                                              style: TokenTipografi.keterangan
-                                                  .copyWith(
-                                                fontWeight: FontWeight.w700,
-                                                color: TokenTeks.utama,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          'Omzet: ${formatRupiah(((k['total_omzet'] ?? 0) as num).toInt())}',
-                                          style: TokenTipografi.keterangan
-                                              .copyWith(color: TokenTeks.utama),
-                                        ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          'Rekomendasi: ${k['rekomendasi']}',
-                                          style: TokenTipografi.keterangan
-                                              .copyWith(
-                                            fontWeight: FontWeight.w600,
-                                            color: fg,
-                                          ),
-                                        ),
-                                      ],
+                                    child: Text(
+                                      '${f['rekomendasi'] ?? ''}',
+                                      style: TokenTipografi.keterangan.copyWith(
+                                        color: AppColors.textPrimary,
+                                        fontWeight: FontWeight.w600,
+                                      ),
                                     ),
-                                  );
-                                }).toList(),
+                                  ),
+                                ],
                               ),
-                          ],
-                        ),
-                      ),
-                    ],
+                            );
+                          }),
+                      ],
+                    ),
                   ),
       ),
     );
   }
-}
 
-class _KartuRingkas extends StatelessWidget {
-  final String judul;
-  final String nilai;
-  final Color aksen;
-  const _KartuRingkas(
-      {required this.judul, required this.nilai, required this.aksen});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(TokenJarak.j3),
-      decoration: BoxDecoration(
-        color: TokenLatar.latar,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: TokenGaris.pemisah),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(judul, style: TokenTipografi.keterangan),
-          const SizedBox(height: 4),
-          Text(
-            nilai,
-            style: TokenTipografi.angkaTabular(TokenTipografi.seksi)
-                .copyWith(color: aksen, fontWeight: FontWeight.w700),
+  Widget _barPerbandingan({
+    required String label,
+    required String nilai,
+    required double rasio,
+    required Color warna,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(label, style: TokenTipografi.keterangan),
+            Text(
+              nilai,
+              style: TokenTipografi.keterangan.copyWith(
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(999),
+          child: LinearProgressIndicator(
+            value: rasio,
+            minHeight: 7,
+            backgroundColor: AppColors.surfaceAlt,
+            color: warna,
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

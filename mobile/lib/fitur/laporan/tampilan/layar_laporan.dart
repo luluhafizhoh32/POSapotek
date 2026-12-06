@@ -5,9 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../../app/komponen.dart';
+import '../../../app/komponen_v2.dart';
 import '../../../app/token.dart';
 import '../../../inti/format.dart';
 import '../../../inti/klien_api.dart';
+import '../../near_expired/tampilan/layar_near_expired.dart';
+import '../../pengajuan/tampilan/layar_pengajuan.dart';
 
 class LayarBerandaPemilik extends ConsumerStatefulWidget {
   final VoidCallback? onBukaNotifikasi;
@@ -54,31 +57,52 @@ class _LayarBerandaPemilikState extends ConsumerState<LayarBerandaPemilik> {
     }
   }
 
-  Widget _kartuMini(String judul, String nilai, Color latar, Color aksen) {
-    return Container(
-      padding: const EdgeInsets.all(TokenJarak.j3),
-      decoration: BoxDecoration(
-        color: latar,
+  Widget _kartuMini(
+    String judul,
+    String nilai,
+    Color latar,
+    Color aksen, {
+    VoidCallback? onTap,
+  }) {
+    return Material(
+      color: latar,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: aksen.withValues(alpha: 0.25)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            nilai,
-            style: TokenTipografi.angkaTabular(TokenTipografi.judul)
-                .copyWith(color: aksen, fontSize: 22),
+        child: Container(
+          padding: const EdgeInsets.all(TokenJarak.j3),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: aksen.withValues(alpha: 0.25)),
           ),
-          const SizedBox(height: 2),
-          Text(
-            judul,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TokenTipografi.keterangan
-                .copyWith(color: aksen, fontWeight: FontWeight.w600),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      nilai,
+                      style: TokenTipografi.angkaTabular(TokenTipografi.judul)
+                          .copyWith(color: aksen, fontSize: 22),
+                    ),
+                  ),
+                  if (onTap != null)
+                    Icon(LucideIcons.chevronRight, size: 16, color: aksen),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                judul,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TokenTipografi.keterangan
+                    .copyWith(color: aksen, fontWeight: FontWeight.w600),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -232,7 +256,7 @@ class _LayarBerandaPemilikState extends ConsumerState<LayarBerandaPemilik> {
                     ],
                   ),
                   const SizedBox(height: TokenJarak.j3),
-                  // 3 Status Operasional
+                  // 3 Status Operasional (Perlu Perhatian — semua dapat diklik)
                   Row(
                     children: [
                       Expanded(
@@ -241,6 +265,10 @@ class _LayarBerandaPemilikState extends ConsumerState<LayarBerandaPemilik> {
                           '${_data!['pengajuan_menunggu'] ?? 0}',
                           TokenStatus.informasiLatar,
                           TokenStatus.informasiTeks,
+                          onTap: () => Navigator.of(context)
+                              .push(MaterialPageRoute(
+                                  builder: (_) => const LayarDaftarPengajuan()))
+                              .then((_) => _muat()),
                         ),
                       ),
                       const SizedBox(width: TokenJarak.j2),
@@ -250,6 +278,10 @@ class _LayarBerandaPemilikState extends ConsumerState<LayarBerandaPemilik> {
                           '${_data!['near_expired_batch'] ?? 0}',
                           TokenStatus.peringatanLatar,
                           TokenStatus.peringatanTeks,
+                          onTap: () => Navigator.of(context)
+                              .push(MaterialPageRoute(
+                                  builder: (_) => const LayarNearExpired()))
+                              .then((_) => _muat()),
                         ),
                       ),
                       const SizedBox(width: TokenJarak.j2),
@@ -259,6 +291,10 @@ class _LayarBerandaPemilikState extends ConsumerState<LayarBerandaPemilik> {
                           '${_data!['defekta_barang'] ?? 0}',
                           TokenStatus.bahayaLatar,
                           TokenStatus.bahayaTeks,
+                          onTap: () => Navigator.of(context)
+                              .push(MaterialPageRoute(
+                                  builder: (_) => const LayarDefekta()))
+                              .then((_) => _muat()),
                         ),
                       ),
                     ],
@@ -477,7 +513,18 @@ class _LayarLaporanOperasionalState
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Laporan Operasional')),
+      appBar: AppBar(
+        title: const Text('Laporan Operasional'),
+        actions: [
+          TextButton.icon(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const LayarPantauBulanan()),
+            ),
+            icon: const Icon(LucideIcons.eye, size: 16),
+            label: const Text('Apotek Pantau'),
+          ),
+        ],
+      ),
       body: Column(
         children: [
           SingleChildScrollView(
@@ -584,13 +631,17 @@ class _LayarLaporanOperasionalState
                         Row(
                           children: [
                             Expanded(
-                              child: IsianTeksPos(
-                                  controller: _periodeCtrl,
-                                  label: 'Periode (YYYY-MM)'),
+                              child: PilihBulan(
+                                label: 'Periode Laporan',
+                                nilai: DateTime.tryParse(
+                                        '${_periodeCtrl.text}-01') ??
+                                    DateTime.now(),
+                                onPilih: (dt) {
+                                  _periodeCtrl.text = formatIsoBulan(dt);
+                                  _muat();
+                                },
+                              ),
                             ),
-                            const SizedBox(width: TokenJarak.j2),
-                            TombolPos(
-                                label: 'Muat', penuh: false, onPressed: _muat),
                           ],
                         ),
                         const SizedBox(height: TokenJarak.j3),

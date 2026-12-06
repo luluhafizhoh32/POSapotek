@@ -55,7 +55,7 @@ describe('Modul AI PharmaPOS (Cek Interaksi & AI Insight)', () => {
     expect(data.peringatan[0].saran).not.toContain('ganti antibiotik ke Azitromisin');
   });
 
-  it('GET /api/v1/ai/insight mengembalikan ringkasan, tren 7 hari, distribusi 5 metode bayar, forecast nyata, dan analisis ABC', async () => {
+  it('GET /api/v1/ai/insight mengembalikan ringkasan, tren 7 hari, distribusi 5 metode bayar, dan forecast nyata tanpa ABC/RFM', async () => {
     const res = await app.inject({
       method: 'GET',
       url: '/api/v1/ai/insight',
@@ -68,8 +68,7 @@ describe('Modul AI PharmaPOS (Cek Interaksi & AI Insight)', () => {
     expect(data.distribusi_pembayaran).toHaveLength(5);
     expect(Array.isArray(data.forecast)).toBe(true);
     expect(data.rfm).toBeUndefined();
-    expect(data.analisis_abc).toBeDefined();
-    expect(Array.isArray(data.analisis_abc.kelas)).toBe(true);
+    expect(data.analisis_abc).toBeUndefined();
   });
 
   it('POST/GET/tebus /api/v1/resep-terverifikasi menyimpan resep dari APA ke antrean Kasir POS lalu menandai ditebus', async () => {

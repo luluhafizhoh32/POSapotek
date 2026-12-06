@@ -7,6 +7,8 @@ import '../../../app/token.dart';
 import '../../../inti/format.dart';
 import '../../../inti/galat.dart';
 import '../../../inti/klien_api.dart';
+import 'layar_aset_anggaran.dart';
+import 'layar_utang_buku_besar.dart';
 
 class LayarKeuangan extends ConsumerStatefulWidget {
   const LayarKeuangan({super.key});
@@ -79,6 +81,7 @@ class _LayarKeuanganState extends ConsumerState<LayarKeuangan> {
     const tabs = [
       ('neraca-saldo', 'Neraca Saldo', LucideIcons.scale),
       ('laba-rugi', 'Laba Rugi', LucideIcons.trendingUp),
+      ('lanjutan', 'Lanjutan', LucideIcons.folderKanban),
     ];
     return Container(
       padding: const EdgeInsets.all(4),
@@ -97,9 +100,9 @@ class _LayarKeuanganState extends ConsumerState<LayarKeuangan> {
                 if (_tab == t.$1) return;
                 setState(() {
                   _tab = t.$1;
-                  _data = null;
+                  if (t.$1 != 'lanjutan') _data = null;
                 });
-                _muat();
+                if (t.$1 != 'lanjutan') _muat();
               },
               child: AnimatedContainer(
                 duration: AppMotion.fast,
@@ -484,9 +487,15 @@ class _LayarKeuanganState extends ConsumerState<LayarKeuangan> {
                       icon: const Icon(LucideIcons.chevronLeft, size: 18),
                     ),
                     Expanded(
-                      child: IsianTeksPos(
-                        controller: _periodeCtrl,
-                        label: 'Periode (YYYY-MM)',
+                      child: PilihBulan(
+                        label: '',
+                        padat: true,
+                        nilai: DateTime.tryParse('${_periodeCtrl.text}-01') ??
+                            DateTime.now(),
+                        onPilih: (dt) {
+                          _periodeCtrl.text = formatIsoBulan(dt);
+                          _muat();
+                        },
                       ),
                     ),
                     IconButton(
@@ -494,8 +503,6 @@ class _LayarKeuanganState extends ConsumerState<LayarKeuangan> {
                       onPressed: () => _geserBulan(1),
                       icon: const Icon(LucideIcons.chevronRight, size: 18),
                     ),
-                    const SizedBox(width: TokenJarak.j1),
-                    TombolPos(label: 'Muat', penuh: false, onPressed: _muat),
                   ],
                 ),
                 const SizedBox(height: TokenJarak.j3),
@@ -505,17 +512,79 @@ class _LayarKeuanganState extends ConsumerState<LayarKeuangan> {
           ),
           const Divider(height: 1, color: AppColors.border),
           Expanded(
-            child: _memuat
-                ? const SkeletonLoader(jumlahBaris: 5, tinggiKartu: 72)
-                : _galat != null
-                    ? ErrorState(pesan: _galat!, onCobaLagi: _muat)
-                    : _data == null
-                        ? const SkeletonLoader(jumlahBaris: 4, tinggiKartu: 72)
-                        : _tab == 'neraca-saldo'
-                            ? _buildNeracaSaldo(_data!)
-                            : _buildLabaRugi(_data!),
+            child: _tab == 'lanjutan'
+                ? _buildAkuntansiLanjutan(context)
+                : _memuat
+                    ? const SkeletonLoader(jumlahBaris: 5, tinggiKartu: 72)
+                    : _galat != null
+                        ? ErrorState(pesan: _galat!, onCobaLagi: _muat)
+                        : _data == null
+                            ? const SkeletonLoader(
+                                jumlahBaris: 4, tinggiKartu: 72)
+                            : _tab == 'neraca-saldo'
+                                ? _buildNeracaSaldo(_data!)
+                                : _buildLabaRugi(_data!),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildAkuntansiLanjutan(BuildContext context) {
+    final menu = [
+      (
+        'Utang Usaha (PBF)',
+        'Pantau tagihan faktur pembelian dan catat pelunasan ke PBF',
+        LucideIcons.receipt,
+        () => const LayarUtangPemasok(),
+      ),
+      (
+        'Buku Besar',
+        'Rincian mutasi debit & kredit per kode akun akuntansi',
+        LucideIcons.bookMarked,
+        () => const LayarBukuBesar(),
+      ),
+      (
+        'Aset Tetap & Anggaran',
+        'Kelola aset apotek, penyusutan, dan pagu anggaran bulanan',
+        LucideIcons.building2,
+        () => const LayarAsetAnggaran(),
+      ),
+      (
+        'Saldo Awal',
+        'Tetapkan saldo pembukaan kas, bank, peralatan, dan utang',
+        LucideIcons.landmark,
+        () => const LayarSaldoAwal(),
+      ),
+      (
+        'Jurnal Manual',
+        'Catat beban operasional, prive, atau jurnal penyesuaian',
+        LucideIcons.bookOpen,
+        () => const LayarJurnalManual(),
+      ),
+      (
+        'Tutup Periode',
+        'Kunci buku bulanan setelah seluruh transaksi selesai diperiksa',
+        LucideIcons.lock,
+        () => const LayarTutupPeriode(),
+      ),
+    ];
+
+    return PageContainer(
+      maxWidth: 820,
+      child: ListView.separated(
+        itemCount: menu.length,
+        separatorBuilder: (_, __) => const SizedBox(height: TokenJarak.j2),
+        itemBuilder: (ctx, i) {
+          final m = menu[i];
+          return KartuDaftar(
+            ikon: m.$3,
+            judul: m.$1,
+            subjudul: m.$2,
+            onTap: () => Navigator.of(ctx)
+                .push(MaterialPageRoute(builder: (_) => m.$4())),
+          );
+        },
       ),
     );
   }
@@ -580,7 +649,11 @@ class _LayarSaldoAwalState extends ConsumerState<LayarSaldoAwal> {
             PesanPos(jenis: JenisPesan.informasi, teks: _pesan!),
             const SizedBox(height: TokenJarak.j3),
           ],
-          IsianTeksPos(controller: _tglCtrl, label: 'Tanggal (YYYY-MM-DD)'),
+          PilihTanggal(
+            label: 'Tanggal',
+            nilai: DateTime.tryParse(_tglCtrl.text) ?? DateTime.now(),
+            onPilih: (dt) => setState(() => _tglCtrl.text = formatIsoTanggal(dt)),
+          ),
           const SizedBox(height: TokenJarak.j3),
           IsianRupiahPos(
               controller: _kasCtrl,
@@ -698,7 +771,11 @@ class _LayarJurnalManualState extends ConsumerState<LayarJurnalManual> {
             },
           ),
           const SizedBox(height: TokenJarak.j3),
-          IsianTeksPos(controller: _tglCtrl, label: 'Tanggal (YYYY-MM-DD)'),
+          PilihTanggal(
+            label: 'Tanggal',
+            nilai: DateTime.tryParse(_tglCtrl.text) ?? DateTime.now(),
+            onPilih: (dt) => setState(() => _tglCtrl.text = formatIsoTanggal(dt)),
+          ),
           const SizedBox(height: TokenJarak.j3),
           DropdownButtonFormField<String>(
             initialValue: _debitKode,

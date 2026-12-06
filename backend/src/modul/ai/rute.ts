@@ -287,84 +287,6 @@ export async function ruteAi(app: FastifyInstance): Promise<void> {
           };
         });
 
-        // Analisis ABC Produk (Pareto) dari total nilai penjualan 30 hari terakhir
-        const abcRes = await client.query<{
-          barang_id: string;
-          nama: string;
-          omzet: string;
-        }>(
-          `SELECT
-             b.id::text AS barang_id,
-             b.nama,
-             COALESCE(SUM(bp.subtotal), 0)::text AS omzet
-           FROM barang b
-           JOIN baris_penjualan bp ON bp.barang_id = b.id
-           JOIN penjualan p ON p.id = bp.penjualan_id
-           WHERE b.aktif = true
-             AND (p.waktu AT TIME ZONE 'Asia/Jakarta')::date >= ($1::date - INTERVAL '30 days')
-           GROUP BY b.id, b.nama
-           HAVING COALESCE(SUM(bp.subtotal), 0) > 0
-           ORDER BY SUM(bp.subtotal) DESC, b.id ASC`,
-          [hariIni],
-        );
-
-        const totalOmzet30h = abcRes.rows.reduce((acc, r) => acc + Number(r.omzet), 0);
-        const kelasData: Record<'A' | 'B' | 'C', { jumlah: number; omzet: number }> = {
-          A: { jumlah: 0, omzet: 0 },
-          B: { jumlah: 0, omzet: 0 },
-          C: { jumlah: 0, omzet: 0 },
-        };
-
-        if (totalOmzet30h > 0) {
-          let kumulatif = 0;
-          for (const r of abcRes.rows) {
-            const omz = Number(r.omzet);
-            const persenSebelum = (kumulatif / totalOmzet30h) * 100;
-            const kls: 'A' | 'B' | 'C' =
-              persenSebelum < 80 ? 'A' : persenSebelum < 95 ? 'B' : 'C';
-            kelasData[kls].jumlah += 1;
-            kelasData[kls].omzet += omz;
-            kumulatif += omz;
-          }
-        }
-
-        const analisisAbc = {
-          total_omzet_30h: totalOmzet30h,
-          total_produk_terjual: abcRes.rows.length,
-          kelas:
-            totalOmzet30h === 0
-              ? []
-              : [
-                  {
-                    kelas: 'A',
-                    label: 'Kelas A (~80% Omzet)',
-                    jumlah_produk: kelasData.A.jumlah,
-                    total_omzet: kelasData.A.omzet,
-                    persen_omzet: Math.round((kelasData.A.omzet / totalOmzet30h) * 100),
-                    rekomendasi: 'Jaga stok, jangan sampai kosong',
-                    warna: 'berhasil',
-                  },
-                  {
-                    kelas: 'B',
-                    label: 'Kelas B (~15% Omzet)',
-                    jumlah_produk: kelasData.B.jumlah,
-                    total_omzet: kelasData.B.omzet,
-                    persen_omzet: Math.round((kelasData.B.omzet / totalOmzet30h) * 100),
-                    rekomendasi: 'Pantau berkala',
-                    warna: 'peringatan',
-                  },
-                  {
-                    kelas: 'C',
-                    label: 'Kelas C (~5% Omzet)',
-                    jumlah_produk: kelasData.C.jumlah,
-                    total_omzet: kelasData.C.omzet,
-                    persen_omzet: Math.round((kelasData.C.omzet / totalOmzet30h) * 100),
-                    rekomendasi: 'Kurangi pembelian / evaluasi',
-                    warna: 'info',
-                  },
-                ],
-        };
-
         const ring = ringkasanRes.rows[0]!;
         return {
           ringkasan: {
@@ -376,7 +298,6 @@ export async function ruteAi(app: FastifyInstance): Promise<void> {
           tren_7_hari: tren7Hari,
           distribusi_pembayaran: distribusiPembayaran,
           forecast,
-          analisis_abc: analisisAbc,
         };
       });
 

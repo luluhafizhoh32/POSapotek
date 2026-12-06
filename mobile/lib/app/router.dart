@@ -6,13 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../fitur/ai/tampilan/layar_ai_insight.dart';
-import '../fitur/ai/tampilan/layar_asisten_ai.dart';
 import '../fitur/ai/tampilan/layar_cek_interaksi_ai.dart';
 import '../fitur/auth/tampilan/layar_auth.dart';
 import '../fitur/dev/layar_katalog_komponen.dart';
-import '../fitur/keuangan/tampilan/layar_aset_anggaran.dart';
 import '../fitur/keuangan/tampilan/layar_keuangan.dart';
-import '../fitur/keuangan/tampilan/layar_utang_buku_besar.dart';
 import '../fitur/laporan/tampilan/layar_laporan.dart';
 import '../fitur/master/tampilan/layar_master.dart';
 import '../fitur/near_expired/tampilan/layar_near_expired.dart';
@@ -346,36 +343,6 @@ class _CangkangUtamaState extends ConsumerState<CangkangUtama>
             ikon: LucideIcons.menu,
             layar: _LayarLainnya(
               item: [
-                (
-                  'Asisten AI PharmaPOS',
-                  LucideIcons.messageSquare,
-                  () => const LayarAsistenAi()
-                ),
-                (
-                  'Cek Interaksi AI',
-                  LucideIcons.sparkles,
-                  () => const LayarCekInteraksiAi()
-                ),
-                (
-                  'Surat Pesanan (SP)',
-                  LucideIcons.fileSignature,
-                  () => const LayarSuratPesanan()
-                ),
-                (
-                  'Utang Usaha (PBF)',
-                  LucideIcons.receipt,
-                  () => const LayarUtangPemasok()
-                ),
-                (
-                  'Buku Besar',
-                  LucideIcons.bookMarked,
-                  () => const LayarBukuBesar()
-                ),
-                (
-                  'Aset Tetap & Anggaran',
-                  LucideIcons.building2,
-                  () => const LayarAsetAnggaran()
-                ),
                 ('Pengguna', LucideIcons.users, () => const LayarPengguna()),
                 (
                   'Pengaturan',
@@ -383,39 +350,9 @@ class _CangkangUtamaState extends ConsumerState<CangkangUtama>
                   () => const LayarPengaturan()
                 ),
                 (
-                  'Barang',
-                  LucideIcons.package,
-                  () => const LayarMasterBarang()
-                ),
-                (
-                  'Pemasok',
-                  LucideIcons.truck,
-                  () => const LayarMasterPemasok()
-                ),
-                (
-                  'Saldo Awal',
-                  LucideIcons.landmark,
-                  () => const LayarSaldoAwal()
-                ),
-                (
-                  'Jurnal Manual',
-                  LucideIcons.bookOpen,
-                  () => const LayarJurnalManual()
-                ),
-                (
-                  'Tutup Periode',
-                  LucideIcons.lock,
-                  () => const LayarTutupPeriode()
-                ),
-                (
                   'Jejak Audit',
                   LucideIcons.shieldCheck,
                   () => const LayarJejakAudit()
-                ),
-                (
-                  'Apotek Pantau',
-                  LucideIcons.eye,
-                  () => const LayarPantauBulanan()
                 ),
                 ('Notifikasi', LucideIcons.bell, () => const LayarNotifikasi()),
                 ('Akun', LucideIcons.user, () => const LayarAkun()),
