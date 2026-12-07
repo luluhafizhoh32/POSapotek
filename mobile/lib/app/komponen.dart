@@ -295,8 +295,17 @@ class IsianTeksPos extends StatelessWidget {
   final List<TextInputFormatter>? inputFormatters;
   final ValueChanged<String>? onChanged;
   final VoidCallback? onEditingComplete;
+  final ValueChanged<String>? onFieldSubmitted;
   final bool readOnly;
   final int maksBaris;
+  final int? maxLength;
+  final bool tampilkanPenghitung;
+  final FormFieldValidator<String>? validator;
+  final TextCapitalization textCapitalization;
+  final AutovalidateMode? autovalidateMode;
+  final Widget? awalan;
+  final FocusNode? focusNode;
+  final TextInputAction? textInputAction;
 
   const IsianTeksPos({
     super.key,
@@ -307,12 +316,21 @@ class IsianTeksPos extends StatelessWidget {
     this.teksBantu,
     this.sembunyikan = false,
     this.akhiran,
+    this.awalan,
     this.keyboardType,
     this.inputFormatters,
     this.onChanged,
     this.onEditingComplete,
+    this.onFieldSubmitted,
     this.readOnly = false,
     this.maksBaris = 1,
+    this.maxLength,
+    this.tampilkanPenghitung = false,
+    this.validator,
+    this.textCapitalization = TextCapitalization.none,
+    this.autovalidateMode,
+    this.focusNode,
+    this.textInputAction,
   });
 
   @override
@@ -322,65 +340,86 @@ class IsianTeksPos extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          label,
-          style: TokenTipografi.tabel.copyWith(
-            fontWeight: FontWeight.w600,
-            color: TokenTeks.sekunder,
+        if (label.isNotEmpty) ...[
+          Text(
+            label,
+            style: TokenTipografi.tabel.copyWith(
+              fontWeight: FontWeight.w600,
+              color: TokenTeks.sekunder,
+            ),
           ),
-        ),
-        const SizedBox(height: TokenJarak.j1),
-        SizedBox(
-          height: maksBaris == 1 ? TokenUkuran.tinggiIsian : null,
-          child: TextField(
-            controller: controller,
-            obscureText: sembunyikan,
-            keyboardType: keyboardType,
-            inputFormatters: inputFormatters,
-            onChanged: onChanged,
-            onEditingComplete: onEditingComplete,
-            readOnly: readOnly,
-            maxLines: maksBaris,
-            style: TokenTipografi.dasar,
-            decoration: InputDecoration(
-              hintText: placeholder,
-              hintStyle:
-                  TokenTipografi.dasar.copyWith(color: TokenTeks.placeholder),
-              filled: true,
-              fillColor: readOnly ? TokenLatar.nonaktif : TokenLatar.latar,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: TokenJarak.j3,
-                vertical: TokenJarak.j2,
+          const SizedBox(height: TokenJarak.j1),
+        ],
+        TextFormField(
+          controller: controller,
+          focusNode: focusNode,
+          obscureText: sembunyikan,
+          keyboardType: keyboardType,
+          inputFormatters: inputFormatters,
+          onChanged: onChanged,
+          onEditingComplete: onEditingComplete,
+          onFieldSubmitted: onFieldSubmitted,
+          readOnly: readOnly,
+          maxLines: maksBaris,
+          maxLength: maxLength,
+          textCapitalization: textCapitalization,
+          textInputAction: textInputAction,
+          validator: validator,
+          autovalidateMode: autovalidateMode ??
+              (validator != null
+                  ? AutovalidateMode.onUserInteraction
+                  : AutovalidateMode.disabled),
+          style: TokenTipografi.dasar,
+          decoration: InputDecoration(
+            hintText: placeholder,
+            hintStyle:
+                TokenTipografi.dasar.copyWith(color: TokenTeks.placeholder),
+            filled: true,
+            fillColor: readOnly ? TokenLatar.nonaktif : TokenLatar.latar,
+            counterText: tampilkanPenghitung ? null : '',
+            errorText: adaSalah ? pesanSalah : null,
+            errorMaxLines: 2,
+            helperText:
+                !adaSalah && teksBantu != null && teksBantu!.isNotEmpty
+                    ? teksBantu
+                    : null,
+            helperMaxLines: 2,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: TokenJarak.j3,
+              vertical: 12,
+            ),
+            prefixIcon: awalan,
+            suffixIcon: akhiran,
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(TokenRadius.kecil),
+              borderSide: BorderSide(
+                color: adaSalah ? TokenStatus.bahayaTeks : TokenGaris.isian,
+                width: adaSalah ? TokenGarisTebal.t2 : TokenGarisTebal.t1,
               ),
-              suffixIcon: akhiran,
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(TokenRadius.kecil),
-                borderSide: BorderSide(
-                  color: adaSalah ? TokenStatus.bahayaTeks : TokenGaris.isian,
-                  width: adaSalah ? TokenGarisTebal.t2 : TokenGarisTebal.t1,
-                ),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(TokenRadius.kecil),
+              borderSide: BorderSide(
+                color: adaSalah ? TokenStatus.bahayaTeks : TokenAksi.fokus,
+                width: TokenGarisTebal.t2,
               ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(TokenRadius.kecil),
-                borderSide: BorderSide(
-                  color: adaSalah ? TokenStatus.bahayaTeks : TokenAksi.fokus,
-                  width: TokenGarisTebal.t2,
-                ),
+            ),
+            errorBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(TokenRadius.kecil),
+              borderSide: const BorderSide(
+                color: TokenStatus.bahayaTeks,
+                width: TokenGarisTebal.t2,
+              ),
+            ),
+            focusedErrorBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(TokenRadius.kecil),
+              borderSide: const BorderSide(
+                color: TokenStatus.bahayaTeks,
+                width: TokenGarisTebal.t2,
               ),
             ),
           ),
         ),
-        if (adaSalah) ...[
-          const SizedBox(height: TokenJarak.j1),
-          Text(
-            pesanSalah!,
-            style: TokenTipografi.keterangan
-                .copyWith(color: TokenStatus.bahayaTeks),
-          ),
-        ] else if (teksBantu != null && teksBantu!.isNotEmpty) ...[
-          const SizedBox(height: TokenJarak.j1),
-          Text(teksBantu!, style: TokenTipografi.keterangan),
-        ],
       ],
     );
   }
