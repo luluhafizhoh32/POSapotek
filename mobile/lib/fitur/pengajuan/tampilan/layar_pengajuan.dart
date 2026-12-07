@@ -9,6 +9,7 @@ import '../../../app/komponen.dart';
 import '../../../app/komponen_v2.dart';
 import '../../../app/token.dart';
 import '../../../inti/antrean.dart';
+import '../../../inti/aturan_isian.dart';
 import '../../../inti/format.dart';
 import '../../../inti/galat.dart';
 import '../../../inti/klien_api.dart';
@@ -697,10 +698,11 @@ class _LayarBuatPengajuanState extends ConsumerState<LayarBuatPengajuan> {
                     ],
                   ),
                   const SizedBox(height: TokenJarak.j3),
-                  IsianTeksPos(
+                  IsianCatatan(
                     controller: _ketCtrl,
                     label: 'Keterangan (Opsional)',
                     placeholder: 'Contoh: Kemasan basah / pecah saat bongkar',
+                    maxLength: 250,
                     maksBaris: 2,
                   ),
                   const SizedBox(height: TokenJarak.j3),
@@ -729,7 +731,11 @@ class _LayarBuatPengajuanState extends ConsumerState<LayarBuatPengajuan> {
             TombolPos(
               label: 'Kirim Pengajuan ke Apoteker',
               memuat: _memuat,
-              onPressed: _ajukan,
+              onPressed: ((_batchTerpilih != null || _batchIdManual != null) &&
+                      _jumlah > 0 &&
+                      (_alasan != 'retur_pbf' || _pemasokTerpilih != null))
+                  ? _ajukan
+                  : null,
             ),
           ],
         ),
@@ -829,11 +835,15 @@ class _LayarDetailPengajuanState extends ConsumerState<LayarDetailPengajuan> {
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              IsianTeksPos(
+              IsianCatatan(
                 controller: ctrl,
-                label: 'Alasan (wajib, minimal 5 karakter)',
-                placeholder: 'Tuliskan alasan keputusan...',
-                maksBaris: 2,
+                label: 'Alasan (wajib, 10–500 karakter)',
+                placeholder: 'Tuliskan alasan keputusan secara jelas...',
+                minLength: 10,
+                maxLength: 500,
+                wajibIsi: true,
+                maksBaris: 3,
+                onChanged: (_) => setStateDialog(() => galatLokal = null),
               ),
               if (galatLokal != null) ...[
                 const SizedBox(height: 8),
@@ -857,9 +867,9 @@ class _LayarDetailPengajuanState extends ConsumerState<LayarDetailPengajuan> {
                     : AppColors.primary,
               ),
               onPressed: () {
-                if (ctrl.text.trim().length < 5) {
+                if (rapikanTeks(ctrl.text).length < 10) {
                   setStateDialog(
-                      () => galatLokal = 'Alasan minimal 5 karakter.');
+                      () => galatLokal = 'Alasan minimal 10 karakter.');
                   return;
                 }
                 Navigator.pop(ctx, true);

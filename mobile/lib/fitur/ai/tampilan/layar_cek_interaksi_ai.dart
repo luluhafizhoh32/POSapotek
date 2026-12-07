@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../app/komponen.dart';
 import '../../../app/komponen_v2.dart';
 import '../../../app/token.dart';
+import '../../../inti/aturan_isian.dart';
 import '../../../inti/format.dart';
 import '../../../inti/galat.dart';
 import '../../../inti/klien_api.dart';
@@ -42,9 +43,11 @@ class LayarCekInteraksiAi extends ConsumerStatefulWidget {
 }
 
 class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
+  final _formKey = GlobalKey<FormState>();
   int _tab = 0; // 0: Verifikasi Resep, 1: Riwayat
   final _pasienCtrl = TextEditingController();
   final _usiaCtrl = TextEditingController();
+  String _satuanUsia = 'tahun';
   final _dokterCtrl = TextEditingController();
   final List<_ObatResep> _daftarObat = [];
 
@@ -94,6 +97,7 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
     setState(() {
       _pasienCtrl.clear();
       _usiaCtrl.clear();
+      _satuanUsia = 'tahun';
       _dokterCtrl.clear();
       _daftarObat.clear();
       _selesaiVerifikasi = false;
@@ -104,12 +108,25 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
     });
   }
 
-  String get _namaPasienLengkap {
-    final nama = _pasienCtrl.text.trim();
-    final usia = _usiaCtrl.text.trim();
-    if (usia.isEmpty) return nama;
-    return '$nama ($usia th)';
+  int? get _usiaPasienInt {
+    final t = _usiaCtrl.text.trim();
+    if (t.isEmpty) return null;
+    return int.tryParse(t);
   }
+
+  String get _ringkasanPasien {
+    final nama = kapitalTiapKata(_pasienCtrl.text);
+    final usia = _usiaPasienInt;
+    if (usia == null) return nama;
+    return '$nama ($usia ${_satuanUsia == 'bulan' ? 'bln' : 'th'})';
+  }
+
+  bool get _formResepSiap =>
+      ValidasiIsian.nama(_pasienCtrl.text) == null &&
+      ValidasiIsian.nama(_dokterCtrl.text) == null &&
+      ValidasiIsian.usia(_usiaCtrl.text, satuanBulan: _satuanUsia == 'bulan') ==
+          null &&
+      _daftarObat.isNotEmpty;
 
   Future<void> _bukaSheetTambahObat({_ObatResep? editItem, int? editIndex}) async {
     final hasil = await showModalBottomSheet<_ObatResep>(
@@ -137,17 +154,15 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
   }
 
   Future<void> _cekInteraksiModal() async {
-    final dokter = _dokterCtrl.text.trim();
-    final pasien = _pasienCtrl.text.trim();
-    if (pasien.isEmpty || dokter.isEmpty) {
-      setState(() => _galat = 'Isi nama pasien dan nama dokter terlebih dahulu.');
-      return;
-    }
+    if (!(_formKey.currentState?.validate() ?? false)) return;
     if (_daftarObat.isEmpty) {
       setState(() => _galat = 'Tambahkan minimal 1 obat pada resep.');
       return;
     }
     setState(() => _galat = null);
+
+    final namaPasienBersih = kapitalTiapKata(_pasienCtrl.text);
+    final namaDokterBersih = kapitalTiapKata(_dokterCtrl.text);
 
     final hasilKeputusan = await showModalBottomSheet<
         ({String aksi, String? nomor, String? alasan})>(
@@ -156,8 +171,10 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
       backgroundColor: Colors.transparent,
       builder: (ctx) => _SheetHasilCekAi(
         klienApi: ref.read(klienApiProvider),
-        namaPasien: _namaPasienLengkap,
-        namaDokter: dokter,
+        namaPasien: namaPasienBersih,
+        usiaPasien: _usiaPasienInt,
+        satuanUsia: _satuanUsia,
+        namaDokter: namaDokterBersih,
         daftarObat: List.of(_daftarObat),
       ),
     );
@@ -321,7 +338,7 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
               _selesaiVerifikasi ? AppColors.successBg : AppColors.dangerBg,
           daftarDampak: [
             DampakHasil(
-              teks: 'Pasien: $_namaPasienLengkap · Dokter: ${_dokterCtrl.text.trim()}',
+              teks: 'Pasien: $_ringkasanPasien · Dokter: ${kapitalTiapKata(_dokterCtrl.text)}',
             ),
             DampakHasil(
               teks: '${_daftarObat.length} item obat tercatat pada resep.',
@@ -401,56 +418,50 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
   Widget _bangunFormVerifikasi() {
     return PageContainer(
       maxWidth: 760,
-      child: ListView(
-        children: [
-          if (_galat != null) ...[
-            PesanPos(jenis: JenisPesan.bahaya, teks: _galat!),
-            const SizedBox(height: TokenJarak.j3),
-          ],
-          Container(
-            padding: const EdgeInsets.all(TokenJarak.j4),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(TokenRadius.sedang),
-              border: Border.all(color: AppColors.border),
-              boxShadow: AppShadows.card,
+      child: Form(
+        key: _formKey,
+        child: ListView(
+          children: [
+            if (_galat != null) ...[
+              PesanPos(jenis: JenisPesan.bahaya, teks: _galat!),
+              const SizedBox(height: TokenJarak.j3),
+            ],
+            Container(
+              padding: const EdgeInsets.all(TokenJarak.j4),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(TokenRadius.sedang),
+                border: Border.all(color: AppColors.border),
+                boxShadow: AppShadows.card,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Data Pasien & Dokter', style: TokenTipografi.subjudul),
+                  const SizedBox(height: TokenJarak.j3),
+                  IsianNamaOrang(
+                    controller: _pasienCtrl,
+                    label: 'Nama Pasien',
+                    placeholder: 'Masukkan nama lengkap pasien',
+                    onChanged: (_) => setState(() {}),
+                  ),
+                  const SizedBox(height: TokenJarak.j3),
+                  IsianUsia(
+                    controller: _usiaCtrl,
+                    satuan: _satuanUsia,
+                    onUbahSatuan: (s) => setState(() => _satuanUsia = s),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                  const SizedBox(height: TokenJarak.j3),
+                  IsianNamaOrang(
+                    controller: _dokterCtrl,
+                    label: 'Nama Dokter Penulis Resep',
+                    placeholder: 'Contoh: dr. Siti Rahma, Sp.PD',
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ],
+              ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Data Pasien & Dokter', style: TokenTipografi.subjudul),
-                const SizedBox(height: TokenJarak.j3),
-                Row(
-                  children: [
-                    Expanded(
-                      flex: 3,
-                      child: IsianTeksPos(
-                        controller: _pasienCtrl,
-                        label: 'Nama Pasien',
-                        placeholder: 'Masukkan nama pasien',
-                      ),
-                    ),
-                    const SizedBox(width: TokenJarak.j2),
-                    Expanded(
-                      flex: 1,
-                      child: IsianTeksPos(
-                        controller: _usiaCtrl,
-                        label: 'Usia (th)',
-                        placeholder: 'Opsional',
-                        keyboardType: TextInputType.number,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: TokenJarak.j3),
-                IsianTeksPos(
-                  controller: _dokterCtrl,
-                  label: 'Nama Dokter Penulis Resep',
-                  placeholder: 'Contoh: dr. Siti Rahma',
-                ),
-              ],
-            ),
-          ),
           const SizedBox(height: TokenJarak.j3),
           Container(
             padding: const EdgeInsets.all(TokenJarak.j4),
@@ -575,9 +586,10 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
           TombolPos(
             label: 'Cek Interaksi AI',
             ikon: LucideIcons.sparkles,
-            onPressed: _cekInteraksiModal,
+            onPressed: _formResepSiap ? _cekInteraksiModal : null,
           ),
         ],
+      ),
       ),
     );
   }
@@ -607,8 +619,10 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
               child: ListView(
                 children: [
                   TextField(
+                    maxLength: 50,
                     onChanged: (v) => setState(() => _cariPasienRiwayat = v),
                     decoration: InputDecoration(
+                      counterText: '',
                       hintText: 'Cari nama pasien, dokter, atau nomor resep...',
                       prefixIcon: const Icon(LucideIcons.search, size: 18),
                       filled: true,
@@ -822,9 +836,11 @@ class _SheetTambahObatResepState extends State<_SheetTambahObatResep> {
                   children: [
                     TextField(
                       controller: _cariCtrl,
+                      maxLength: 120,
+                      inputFormatters: [FormatIsian.namaBarang],
                       onChanged: (v) {
                         setState(() {
-                          _namaTerpilih = v.trim();
+                          _namaTerpilih = rapikanTeks(v);
                           _barangId = null;
                           _adaDiStok = false;
                           _stokTersedia = null;
@@ -834,6 +850,7 @@ class _SheetTambahObatResepState extends State<_SheetTambahObatResep> {
                             () => _cariKatalog(v));
                       },
                       decoration: InputDecoration(
+                        counterText: '',
                         labelText: 'Cari Obat di Katalog Stok',
                         hintText: 'Ketik nama obat (mis. Amoxicillin)...',
                         prefixIcon: const Icon(LucideIcons.search, size: 18),
@@ -982,6 +999,7 @@ class _SheetTambahObatResepState extends State<_SheetTambahObatResep> {
                       controller: _dosisCtrl,
                       label: 'Catatan Aturan Pakai',
                       placeholder: 'Contoh: 3×1 sesudah makan',
+                      maxLength: 250,
                     ),
                     const SizedBox(height: TokenJarak.j4),
                     Row(
@@ -1010,7 +1028,7 @@ class _SheetTambahObatResepState extends State<_SheetTambahObatResep> {
                   border: Border(top: BorderSide(color: AppColors.border)),
                 ),
                 child: FilledButton(
-                  onPressed: _namaTerpilih.trim().isEmpty
+                  onPressed: ValidasiIsian.namaBarang(_namaTerpilih) != null
                       ? null
                       : () {
                           Navigator.pop(
@@ -1046,12 +1064,16 @@ class _SheetTambahObatResepState extends State<_SheetTambahObatResep> {
 class _SheetHasilCekAi extends StatefulWidget {
   final KlienApi klienApi;
   final String namaPasien;
+  final int? usiaPasien;
+  final String satuanUsia;
   final String namaDokter;
   final List<_ObatResep> daftarObat;
 
   const _SheetHasilCekAi({
     required this.klienApi,
     required this.namaPasien,
+    this.usiaPasien,
+    this.satuanUsia = 'tahun',
     required this.namaDokter,
     required this.daftarObat,
   });
@@ -1125,6 +1147,8 @@ class _SheetHasilCekAiState extends State<_SheetHasilCekAi> {
           data: {
             'nama_dokter': widget.namaDokter,
             'nama_pasien': widget.namaPasien,
+            if (widget.usiaPasien != null) 'usia_pasien': widget.usiaPasien,
+            if (widget.usiaPasien != null) 'satuan_usia': widget.satuanUsia,
             'daftar_obat': _payloadDaftarObat(),
             'peringatan_ai': peringatan,
             'catatan_klinis': _hasil?['catatan_klinis'],
@@ -1191,12 +1215,15 @@ class _SheetHasilCekAiState extends State<_SheetHasilCekAi> {
                   }).toList(),
                 ),
                 const SizedBox(height: 10),
-                IsianTeksPos(
+                IsianCatatan(
                   controller: ketCtrl,
                   label: pilihan == 'Lainnya'
-                      ? 'Alasan Penolakan (Wajib)'
+                      ? 'Alasan Penolakan (Wajib, 10–500 karakter)'
                       : 'Catatan Tambahan (Opsional)',
                   placeholder: 'Tuliskan detail alasan...',
+                  minLength: pilihan == 'Lainnya' ? 10 : 0,
+                  maxLength: 500,
+                  wajibIsi: pilihan == 'Lainnya',
                   maksBaris: 2,
                 ),
                 if (galatDialog != null) ...[
@@ -1251,6 +1278,8 @@ class _SheetHasilCekAiState extends State<_SheetHasilCekAi> {
           data: {
             'nama_dokter': widget.namaDokter,
             'nama_pasien': widget.namaPasien,
+            if (widget.usiaPasien != null) 'usia_pasien': widget.usiaPasien,
+            if (widget.usiaPasien != null) 'satuan_usia': widget.satuanUsia,
             'daftar_obat': _payloadDaftarObat(),
             'peringatan_ai': peringatan,
             'catatan_klinis': _hasil?['catatan_klinis'],
