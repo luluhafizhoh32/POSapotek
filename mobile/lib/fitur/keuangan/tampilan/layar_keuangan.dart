@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../app/komponen.dart';
 import '../../../app/komponen_v2.dart';
 import '../../../app/token.dart';
+import '../../../inti/aturan_isian.dart';
 import '../../../inti/format.dart';
 import '../../../inti/galat.dart';
 import '../../../inti/klien_api.dart';
@@ -795,11 +796,30 @@ class _LayarJurnalManualState extends ConsumerState<LayarJurnalManual> {
             onChanged: (v) => setState(() => _kreditKode = v!),
           ),
           const SizedBox(height: TokenJarak.j3),
-          IsianRupiahPos(controller: _nominalCtrl, label: 'Nominal'),
+          IsianRupiahPos(
+            controller: _nominalCtrl,
+            label: 'Nominal (Rp1–Rp999.999.999)',
+            onChangedNominal: (_) => setState(() {}),
+          ),
           const SizedBox(height: TokenJarak.j3),
-          IsianTeksPos(controller: _ketCtrl, label: 'Keterangan'),
+          IsianCatatan(
+            controller: _ketCtrl,
+            label: 'Keterangan Jurnal',
+            placeholder: 'Tuliskan keterangan transaksi jurnal...',
+            wajibIsi: true,
+            minLength: 3,
+            maxLength: 250,
+            maksBaris: 2,
+            onChanged: (_) => setState(() {}),
+          ),
           const SizedBox(height: TokenJarak.j6),
-          TombolPos(label: 'Simpan Jurnal', onPressed: _simpan),
+          TombolPos(
+            label: 'Simpan Jurnal',
+            onPressed: (parseRupiahInput(_nominalCtrl.text) > 0 &&
+                    rapikanTeks(_ketCtrl.text).length >= 3)
+                ? _simpan
+                : null,
+          ),
         ],
       ),
     );

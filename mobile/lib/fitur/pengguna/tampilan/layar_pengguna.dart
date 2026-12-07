@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../app/komponen.dart';
 import '../../../app/komponen_v2.dart';
 import '../../../app/token.dart';
+import '../../../inti/aturan_isian.dart';
 import '../../../inti/format.dart';
 import '../../../inti/galat.dart';
 import '../../../inti/klien_api.dart';
@@ -42,6 +43,7 @@ class _LayarPenggunaState extends ConsumerState<LayarPengguna> {
   }
 
   Future<void> _tambahPengguna() async {
+    final formKey = GlobalKey<FormState>();
     final userCtrl = TextEditingController();
     final namaCtrl = TextEditingController();
     final sandiCtrl = TextEditingController();
@@ -50,30 +52,48 @@ class _LayarPenggunaState extends ConsumerState<LayarPengguna> {
     await tampilkanDialogPos<void>(
       context: context,
       judul: 'Tambah Pengguna',
-      isi: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          IsianTeksPos(controller: userCtrl, label: 'Username'),
-          const SizedBox(height: TokenJarak.j2),
-          IsianTeksPos(controller: namaCtrl, label: 'Nama Lengkap'),
-          const SizedBox(height: TokenJarak.j2),
-          DropdownButtonFormField<String>(
-            initialValue: peran,
-            decoration: const InputDecoration(labelText: 'Peran'),
-            items: const [
-              DropdownMenuItem(value: 'kasir', child: Text('Kasir')),
-              DropdownMenuItem(
-                  value: 'staf_gudang', child: Text('Staf Gudang')),
-              DropdownMenuItem(value: 'apa', child: Text('Apoteker')),
+      isi: Form(
+        key: formKey,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IsianTeksPos(
+                controller: userCtrl,
+                label: 'Username',
+                placeholder: '4–30 huruf kecil, angka, . atau _',
+                maxLength: 30,
+                inputFormatters: FormatIsian.username,
+                validator: ValidasiIsian.username,
+              ),
+              const SizedBox(height: TokenJarak.j2),
+              IsianNamaOrang(
+                controller: namaCtrl,
+                label: 'Nama Lengkap',
+                placeholder: 'Nama lengkap pegawai',
+              ),
+              const SizedBox(height: TokenJarak.j2),
+              DropdownButtonFormField<String>(
+                initialValue: peran,
+                decoration: const InputDecoration(labelText: 'Peran'),
+                items: const [
+                  DropdownMenuItem(value: 'kasir', child: Text('Kasir')),
+                  DropdownMenuItem(
+                      value: 'staf_gudang', child: Text('Staf Gudang')),
+                  DropdownMenuItem(value: 'apa', child: Text('Apoteker')),
+                ],
+                onChanged: (v) => peran = v ?? 'kasir',
+              ),
+              const SizedBox(height: TokenJarak.j2),
+              IsianKataSandi(
+                controller: sandiCtrl,
+                label: 'Kata Sandi Awal',
+                cekKekuatan: true,
+                tampilkanIndikator: true,
+              ),
             ],
-            onChanged: (v) => peran = v ?? 'kasir',
           ),
-          const SizedBox(height: TokenJarak.j2),
-          IsianTeksPos(
-              controller: sandiCtrl,
-              label: 'Kata Sandi Awal',
-              sembunyikan: true),
-        ],
+        ),
       ),
       tombol: [
         TombolPos(
@@ -86,10 +106,11 @@ class _LayarPenggunaState extends ConsumerState<LayarPengguna> {
           label: 'Simpan',
           penuh: false,
           onPressed: () async {
+            if (!(formKey.currentState?.validate() ?? false)) return;
             final k = ref.read(klienApiProvider);
             await k.kirim(() => k.dio.post('/pengguna', data: {
-                  'username': userCtrl.text.trim(),
-                  'nama_lengkap': namaCtrl.text.trim(),
+                  'username': userCtrl.text.trim().toLowerCase(),
+                  'nama_lengkap': kapitalTiapKata(namaCtrl.text),
                   'peran': peran,
                   'kata_sandi_awal': sandiCtrl.text,
                 }));

@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/komponen.dart';
 import '../../../app/komponen_v2.dart';
 import '../../../app/token.dart';
+import '../../../inti/aturan_isian.dart';
 import '../../../inti/galat.dart';
 import '../../../inti/klien_api.dart';
 
@@ -18,12 +19,14 @@ class LayarPengaturan extends ConsumerStatefulWidget {
 }
 
 class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
+  final _formKey = GlobalKey<FormState>();
   final _namaCtrl = TextEditingController();
   final _batasCtrl = TextEditingController();
   final _tglLapCtrl = TextEditingController();
   final _kepalaCtrl = TextEditingController();
   final _kakiCtrl = TextEditingController();
-  final _bankNamaCtrl = TextEditingController();
+  String _bankTerpilih = 'Bank Riau Kepri';
+  final _bankLainCtrl = TextEditingController();
   final _bankNomorCtrl = TextEditingController();
   final _bankAtasNamaCtrl = TextEditingController();
 
@@ -48,7 +51,7 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
     _tglLapCtrl.dispose();
     _kepalaCtrl.dispose();
     _kakiCtrl.dispose();
-    _bankNamaCtrl.dispose();
+    _bankLainCtrl.dispose();
     _bankNomorCtrl.dispose();
     _bankAtasNamaCtrl.dispose();
     super.dispose();
@@ -65,8 +68,17 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
       _tglLapCtrl.text = '${d['laporan_bulanan_tanggal']}';
       _kepalaCtrl.text = (d['kepala_struk'] ?? '') as String;
       _kakiCtrl.text = (d['kaki_struk'] ?? '') as String;
-      _bankNamaCtrl.text = (d['bank_nama'] ?? '') as String;
-      _bankNomorCtrl.text = (d['bank_nomor_rekening'] ?? '') as String;
+      final bankSrv = ((d['bank_nama'] ?? '') as String).trim();
+      if (bankSrv.isEmpty) {
+        _bankTerpilih = 'Bank Riau Kepri';
+      } else if (daftarBankIndonesia.contains(bankSrv)) {
+        _bankTerpilih = bankSrv;
+      } else {
+        _bankTerpilih = 'Lainnya';
+        _bankLainCtrl.text = bankSrv;
+      }
+      _bankNomorCtrl.text =
+          ((d['bank_nomor_rekening'] ?? '') as String).replaceAll(RegExp(r'[^0-9]'), '');
       _bankAtasNamaCtrl.text = (d['bank_atas_nama'] ?? '') as String;
       final qrisId = d['qris_lampiran_id'] as String?;
       _qrisLampiranId = qrisId;
@@ -132,23 +144,28 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
   }
 
   Future<void> _simpan() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
     setState(() {
       _menyimpan = true;
       _pesan = null;
     });
+    final namaBankFinal = _bankTerpilih == 'Lainnya'
+        ? rapikanTeks(_bankLainCtrl.text)
+        : _bankTerpilih;
     try {
       final k = ref.read(klienApiProvider);
       await k.kirim(() => k.dio.put('/pengaturan', data: {
-            'nama': _namaCtrl.text.trim(),
+            'nama': rapikanTeks(_namaCtrl.text),
             'batas_near_expired_hari':
                 int.tryParse(_batasCtrl.text.trim()) ?? 90,
             'laporan_bulanan_tanggal':
                 int.tryParse(_tglLapCtrl.text.trim()) ?? 3,
             'kepala_struk': _kepalaCtrl.text.trim(),
             'kaki_struk': _kakiCtrl.text.trim(),
-            'bank_nama': _bankNamaCtrl.text.trim(),
-            'bank_nomor_rekening': _bankNomorCtrl.text.trim(),
-            'bank_atas_nama': _bankAtasNamaCtrl.text.trim(),
+            'bank_nama': namaBankFinal,
+            'bank_nomor_rekening':
+                _bankNomorCtrl.text.replaceAll(RegExp(r'[^0-9]'), ''),
+            'bank_atas_nama': kapitalTiapKata(_bankAtasNamaCtrl.text),
           }));
       if (mounted) {
         setState(() {
@@ -176,131 +193,215 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
           ? const SkeletonLoader(jumlahBaris: 5)
           : PageContainer(
               maxWidth: 720,
-              child: ListView(
-                children: [
-                  if (_pesan != null) ...[
-                    PesanPos(
-                      jenis: _pesanGalat
-                          ? JenisPesan.bahaya
-                          : JenisPesan.berhasil,
-                      teks: _pesan!,
-                    ),
-                    const SizedBox(height: TokenJarak.j3),
-                  ],
-                  Container(
-                    padding: const EdgeInsets.all(TokenJarak.j4),
-                    decoration: BoxDecoration(
-                      color: AppColors.surface,
-                      borderRadius: BorderRadius.circular(TokenRadius.besar),
-                      border: Border.all(color: AppColors.border),
-                      boxShadow: AppShadows.card,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const SectionHeader(
-                            judul: 'Profil & Operasional Apotek'),
-                        const SizedBox(height: TokenJarak.j3),
-                        IsianTeksPos(
-                            controller: _namaCtrl, label: 'Nama Apotek'),
-                        const SizedBox(height: TokenJarak.j3),
-                        IsianTeksPos(
-                          controller: _batasCtrl,
-                          label: 'Batas Near-Expired (hari, 1-365)',
-                          keyboardType: TextInputType.number,
-                        ),
-                        const SizedBox(height: TokenJarak.j3),
-                        IsianTeksPos(
-                          controller: _tglLapCtrl,
-                          label: 'Tanggal Laporan Bulanan (1-28)',
-                          keyboardType: TextInputType.number,
-                        ),
-                        const SizedBox(height: TokenJarak.j3),
-                        IsianTeksPos(
-                            controller: _kepalaCtrl, label: 'Kepala Struk'),
-                        const SizedBox(height: TokenJarak.j3),
-                        IsianTeksPos(
-                            controller: _kakiCtrl, label: 'Kaki Struk'),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: TokenJarak.j4),
-                  Container(
-                    padding: const EdgeInsets.all(TokenJarak.j4),
-                    decoration: BoxDecoration(
-                      color: AppColors.surface,
-                      borderRadius: BorderRadius.circular(TokenRadius.besar),
-                      border: Border.all(color: AppColors.border),
-                      boxShadow: AppShadows.card,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const SectionHeader(
-                            judul: 'Pembayaran Non-Tunai (QRIS & Transfer)'),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Gambar QRIS statis dan nomor rekening ini ditampilkan ke pelanggan pada layar pembayaran Kasir.',
-                          style: TokenTipografi.keterangan,
-                        ),
-                        const SizedBox(height: TokenJarak.j3),
-                        if (_qrisBytes != null) ...[
-                          Center(
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(12),
-                              child: Image.memory(
-                                _qrisBytes!,
-                                height: 180,
-                                fit: BoxFit.contain,
-                              ),
+              child: Form(
+                key: _formKey,
+                child: ListView(
+                  children: [
+                    if (_pesan != null) ...[
+                      PesanPos(
+                        jenis: _pesanGalat
+                            ? JenisPesan.bahaya
+                            : JenisPesan.berhasil,
+                        teks: _pesan!,
+                      ),
+                      const SizedBox(height: TokenJarak.j3),
+                    ],
+                    Container(
+                      padding: const EdgeInsets.all(TokenJarak.j4),
+                      decoration: BoxDecoration(
+                        color: AppColors.surface,
+                        borderRadius: BorderRadius.circular(TokenRadius.besar),
+                        border: Border.all(color: AppColors.border),
+                        boxShadow: AppShadows.card,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const SectionHeader(
+                              judul: 'Profil & Operasional Apotek'),
+                          const SizedBox(height: TokenJarak.j3),
+                          IsianTeksPos(
+                            controller: _namaCtrl,
+                            label: 'Nama Apotek',
+                            maxLength: 120,
+                            textCapitalization: TextCapitalization.words,
+                            validator: (v) => ValidasiIsian.panjang(
+                              v,
+                              3,
+                              120,
+                              namaKolom: 'Nama apotek',
                             ),
                           ),
-                          const SizedBox(height: 10),
+                          const SizedBox(height: TokenJarak.j3),
+                          IsianTeksPos(
+                            controller: _batasCtrl,
+                            label: 'Batas Near-Expired (1–365 hari)',
+                            maxLength: 3,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: [
+                              FormatIsian.hanyaAngka,
+                              FormatIsian.batasAngkaMaks(365),
+                            ],
+                            validator: (v) => ValidasiIsian.rentangAngka(
+                              v,
+                              1,
+                              365,
+                              namaKolom: 'Batas near-expired',
+                              satuan: 'hari',
+                            ),
+                          ),
+                          const SizedBox(height: TokenJarak.j3),
+                          IsianTeksPos(
+                            controller: _tglLapCtrl,
+                            label: 'Tanggal Laporan Bulanan (1–28)',
+                            maxLength: 2,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: [
+                              FormatIsian.hanyaAngka,
+                              FormatIsian.batasAngkaMaks(28),
+                            ],
+                            validator: (v) => ValidasiIsian.rentangAngka(
+                              v,
+                              1,
+                              28,
+                              namaKolom: 'Tanggal laporan',
+                            ),
+                          ),
+                          const SizedBox(height: TokenJarak.j3),
+                          IsianTeksPos(
+                            controller: _kepalaCtrl,
+                            label: 'Kepala Struk (maks 3 baris × 32 karakter)',
+                            maksBaris: 3,
+                            maxLength: 98,
+                            tampilkanPenghitung: true,
+                            inputFormatters: [FormatIsian.batasStruk58mm()],
+                            validator: (v) => ValidasiIsian.struk58mm(
+                              v,
+                              namaKolom: 'Kepala struk',
+                            ),
+                          ),
+                          const SizedBox(height: TokenJarak.j3),
+                          IsianTeksPos(
+                            controller: _kakiCtrl,
+                            label: 'Kaki Struk (maks 3 baris × 32 karakter)',
+                            maksBaris: 3,
+                            maxLength: 98,
+                            tampilkanPenghitung: true,
+                            inputFormatters: [FormatIsian.batasStruk58mm()],
+                            validator: (v) => ValidasiIsian.struk58mm(
+                              v,
+                              namaKolom: 'Kaki struk',
+                            ),
+                          ),
                         ],
-                        OutlinedButton.icon(
-                          onPressed: _mengunggahQris ? null : _unggahQris,
-                          icon: Icon(
-                            _qrisLampiranId != null
-                                ? LucideIcons.checkCircle2
-                                : LucideIcons.qrCode,
-                            size: 18,
-                          ),
-                          label: Text(
-                            _mengunggahQris
-                                ? 'Mengunggah QRIS...'
-                                : _qrisLampiranId != null
-                                    ? 'Ganti Gambar QRIS Statis Apotek'
-                                    : 'Unggah Gambar QRIS Statis Apotek',
-                          ),
-                        ),
-                        const SizedBox(height: TokenJarak.j4),
-                        IsianTeksPos(
-                          controller: _bankNamaCtrl,
-                          label: 'Nama Bank Rekening Apotek',
-                          placeholder: 'Contoh: Bank Riau Kepri Syariah / BRI',
-                        ),
-                        const SizedBox(height: TokenJarak.j3),
-                        IsianTeksPos(
-                          controller: _bankNomorCtrl,
-                          label: 'Nomor Rekening Transfer',
-                          placeholder: 'Contoh: 104-20-08912',
-                        ),
-                        const SizedBox(height: TokenJarak.j3),
-                        IsianTeksPos(
-                          controller: _bankAtasNamaCtrl,
-                          label: 'Atas Nama Rekening',
-                          placeholder: 'Contoh: Apotek Binaan KADIN Bengkalis',
-                        ),
-                        const SizedBox(height: TokenJarak.j5),
-                        TombolPos(
-                          label: 'Simpan Semua Pengaturan',
-                          memuat: _menyimpan,
-                          onPressed: _simpan,
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: TokenJarak.j4),
+                    Container(
+                      padding: const EdgeInsets.all(TokenJarak.j4),
+                      decoration: BoxDecoration(
+                        color: AppColors.surface,
+                        borderRadius: BorderRadius.circular(TokenRadius.besar),
+                        border: Border.all(color: AppColors.border),
+                        boxShadow: AppShadows.card,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const SectionHeader(
+                              judul: 'Pembayaran Non-Tunai (QRIS & Transfer)'),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Gambar QRIS statis dan nomor rekening ini ditampilkan ke pelanggan pada layar pembayaran Kasir.',
+                            style: TokenTipografi.keterangan,
+                          ),
+                          const SizedBox(height: TokenJarak.j3),
+                          if (_qrisBytes != null) ...[
+                            Center(
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(12),
+                                child: Image.memory(
+                                  _qrisBytes!,
+                                  height: 180,
+                                  fit: BoxFit.contain,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                          ],
+                          OutlinedButton.icon(
+                            onPressed: _mengunggahQris ? null : _unggahQris,
+                            icon: Icon(
+                              _qrisLampiranId != null
+                                  ? LucideIcons.checkCircle2
+                                  : LucideIcons.qrCode,
+                              size: 18,
+                            ),
+                            label: Text(
+                              _mengunggahQris
+                                  ? 'Mengunggah QRIS...'
+                                  : _qrisLampiranId != null
+                                      ? 'Ganti Gambar QRIS Statis Apotek'
+                                      : 'Unggah Gambar QRIS Statis Apotek',
+                            ),
+                          ),
+                          const SizedBox(height: TokenJarak.j4),
+                          DropdownButtonFormField<String>(
+                            initialValue: _bankTerpilih,
+                            decoration: const InputDecoration(
+                              labelText: 'Nama Bank Rekening Apotek',
+                            ),
+                            items: daftarBankIndonesia
+                                .map((b) =>
+                                    DropdownMenuItem(value: b, child: Text(b)))
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) setState(() => _bankTerpilih = v);
+                            },
+                          ),
+                          if (_bankTerpilih == 'Lainnya') ...[
+                            const SizedBox(height: TokenJarak.j2),
+                            IsianTeksPos(
+                              controller: _bankLainCtrl,
+                              label: 'Nama Bank Lainnya',
+                              maxLength: 80,
+                              validator: (v) => ValidasiIsian.panjang(
+                                v,
+                                3,
+                                80,
+                                namaKolom: 'Nama bank',
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: TokenJarak.j3),
+                          IsianTeksPos(
+                            controller: _bankNomorCtrl,
+                            label: 'Nomor Rekening Transfer (8–16 digit)',
+                            placeholder: 'Contoh: 1042008912',
+                            maxLength: 16,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: [FormatIsian.hanyaAngka],
+                            validator: (v) =>
+                                ValidasiIsian.nomorRekening(v, opsional: true),
+                          ),
+                          const SizedBox(height: TokenJarak.j3),
+                          IsianNamaOrang(
+                            controller: _bankAtasNamaCtrl,
+                            label: 'Atas Nama Rekening',
+                            placeholder: 'Contoh: Apotek Binaan KADIN Bengkalis',
+                            opsional: true,
+                          ),
+                          const SizedBox(height: TokenJarak.j5),
+                          TombolPos(
+                            label: 'Simpan Semua Pengaturan',
+                            memuat: _menyimpan,
+                            onPressed: _simpan,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
     );
