@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../app/komponen.dart';
 import '../../../app/token.dart';
+import '../../../inti/aturan_isian.dart';
 import '../../../inti/format.dart';
 import '../../../inti/galat.dart';
 import '../../../inti/klien_api.dart';
@@ -32,24 +33,31 @@ class _LayarMasukState extends ConsumerState<LayarMasuk> {
   Future<void> _aturServerDialog() async {
     final k = ref.read(klienApiProvider);
     final ctrl = TextEditingController(text: k.dio.options.baseUrl);
+    final formKey = GlobalKey<FormState>();
     final baru = await tampilkanDialogPos<String>(
       context: context,
       judul: 'Alamat Server Backend',
-      isi: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Masukkan URL backend (akhiri dengan /api/v1):',
-            style: TokenTipografi.keterangan,
-          ),
-          const SizedBox(height: TokenJarak.j2),
-          IsianTeksPos(
-            controller: ctrl,
-            label: 'URL Server',
-            placeholder: 'http://172.20.10.3:3000/api/v1',
-          ),
-        ],
+      isi: Form(
+        key: formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Masukkan URL backend (diawali http:// atau https://):',
+              style: TokenTipografi.keterangan,
+            ),
+            const SizedBox(height: TokenJarak.j2),
+            IsianTeksPos(
+              controller: ctrl,
+              label: 'URL Server',
+              placeholder: 'http://192.168.1.10:3000/api/v1',
+              maxLength: 200,
+              keyboardType: TextInputType.url,
+              validator: ValidasiIsian.urlServer,
+            ),
+          ],
+        ),
       ),
       tombol: [
         TombolPos(
@@ -61,7 +69,11 @@ class _LayarMasukState extends ConsumerState<LayarMasuk> {
         TombolPos(
           label: 'Simpan',
           penuh: false,
-          onPressed: () => Navigator.pop(context, ctrl.text.trim()),
+          onPressed: () {
+            if (formKey.currentState?.validate() ?? false) {
+              Navigator.pop(context, ctrl.text.trim());
+            }
+          },
         ),
       ],
     );
@@ -321,6 +333,7 @@ class LayarGantiSandi extends ConsumerStatefulWidget {
 }
 
 class _LayarGantiSandiState extends ConsumerState<LayarGantiSandi> {
+  final _formKey = GlobalKey<FormState>();
   final _lamaCtrl = TextEditingController();
   final _baruCtrl = TextEditingController();
   final _konfCtrl = TextEditingController();
@@ -336,11 +349,13 @@ class _LayarGantiSandiState extends ConsumerState<LayarGantiSandi> {
     super.dispose();
   }
 
+  bool get _formSiap =>
+      _lamaCtrl.text.isNotEmpty &&
+      ValidasiIsian.kataSandi(_baruCtrl.text) == null &&
+      ValidasiIsian.ulangiKataSandi(_konfCtrl.text, _baruCtrl.text) == null;
+
   Future<void> _simpan() async {
-    if (_baruCtrl.text != _konfCtrl.text) {
-      setState(() => _pesanGalat = 'Konfirmasi kata sandi baru tidak cocok.');
-      return;
-    }
+    if (!(_formKey.currentState?.validate() ?? false)) return;
     setState(() {
       _memuat = true;
       _pesanGalat = null;
@@ -381,50 +396,59 @@ class _LayarGantiSandiState extends ConsumerState<LayarGantiSandi> {
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(TokenJarak.j4),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (widget.wajib) ...[
-              const PesanPos(
-                jenis: JenisPesan.peringatan,
-                teks:
-                    'Anda wajib mengganti kata sandi awal sebelum menggunakan aplikasi.',
+        child: Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (widget.wajib) ...[
+                const PesanPos(
+                  jenis: JenisPesan.peringatan,
+                  teks:
+                      'Anda wajib mengganti kata sandi awal sebelum menggunakan aplikasi.',
+                ),
+                const SizedBox(height: TokenJarak.j4),
+              ],
+              if (_pesanGalat != null) ...[
+                PesanPos(jenis: JenisPesan.bahaya, teks: _pesanGalat!),
+                const SizedBox(height: TokenJarak.j4),
+              ],
+              if (_pesanSukses != null) ...[
+                PesanPos(jenis: JenisPesan.berhasil, teks: _pesanSukses!),
+                const SizedBox(height: TokenJarak.j4),
+              ],
+              IsianKataSandi(
+                controller: _lamaCtrl,
+                label: 'Kata sandi lama',
+                placeholder: 'Masukkan kata sandi saat ini',
+                cekKekuatan: false,
+                onChanged: (_) => setState(() {}),
               ),
               const SizedBox(height: TokenJarak.j4),
-            ],
-            if (_pesanGalat != null) ...[
-              PesanPos(jenis: JenisPesan.bahaya, teks: _pesanGalat!),
+              IsianKataSandi(
+                controller: _baruCtrl,
+                label: 'Kata sandi baru',
+                cekKekuatan: true,
+                tampilkanIndikator: true,
+                onChanged: (_) => setState(() {}),
+              ),
               const SizedBox(height: TokenJarak.j4),
+              IsianKataSandi(
+                controller: _konfCtrl,
+                label: 'Ulangi kata sandi baru',
+                placeholder: 'Ketik ulang kata sandi baru',
+                cekKekuatan: false,
+                validator: (v) =>
+                    ValidasiIsian.ulangiKataSandi(v, _baruCtrl.text),
+                onChanged: (_) => setState(() {}),
+              ),
+              const SizedBox(height: TokenJarak.j6),
+              TombolPos(
+                  label: 'Simpan Kata Sandi',
+                  memuat: _memuat,
+                  onPressed: _formSiap ? _simpan : null),
             ],
-            if (_pesanSukses != null) ...[
-              PesanPos(jenis: JenisPesan.berhasil, teks: _pesanSukses!),
-              const SizedBox(height: TokenJarak.j4),
-            ],
-            IsianTeksPos(
-              controller: _lamaCtrl,
-              label: 'Kata sandi lama',
-              sembunyikan: true,
-            ),
-            const SizedBox(height: TokenJarak.j4),
-            IsianTeksPos(
-              controller: _baruCtrl,
-              label: 'Kata sandi baru',
-              sembunyikan: true,
-              teksBantu:
-                  '8-72 karakter, minimal 1 huruf dan 1 angka, tidak sama dengan username.',
-            ),
-            const SizedBox(height: TokenJarak.j4),
-            IsianTeksPos(
-              controller: _konfCtrl,
-              label: 'Ulangi kata sandi baru',
-              sembunyikan: true,
-            ),
-            const SizedBox(height: TokenJarak.j6),
-            TombolPos(
-                label: 'Simpan Kata Sandi',
-                memuat: _memuat,
-                onPressed: _simpan),
-          ],
+          ),
         ),
       ),
     );

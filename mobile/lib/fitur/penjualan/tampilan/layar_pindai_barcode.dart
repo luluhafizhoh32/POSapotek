@@ -130,9 +130,11 @@ class _LayarPindaiBarcodeState extends State<LayarPindaiBarcode>
             TextField(
               controller: ctrl,
               autofocus: true,
+              maxLength: 30,
               textInputAction: TextInputAction.done,
               onSubmitted: (v) => Navigator.of(ctx).pop(v),
               decoration: const InputDecoration(
+                counterText: '',
                 hintText: 'Contoh: 899000100001 atau PCT500',
                 prefixIcon: Icon(LucideIcons.barcode, size: 18),
               ),

@@ -9,6 +9,7 @@ import '../../../app/komponen.dart';
 import '../../../app/komponen_v2.dart';
 import '../../../app/token.dart';
 import '../../../inti/antrean.dart';
+import '../../../inti/aturan_isian.dart';
 import '../../../inti/format.dart';
 import '../../../inti/galat.dart';
 import '../../../inti/klien_api.dart';
@@ -390,7 +391,10 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
             TextField(
               controller: labelCtrl,
               autofocus: true,
+              maxLength: 80,
+              textCapitalization: TextCapitalization.sentences,
               decoration: const InputDecoration(
+                counterText: '',
                 labelText: 'Nama / catatan pelanggan (opsional)',
                 hintText: 'Contoh: Ibu baju merah',
               ),
@@ -445,12 +449,19 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
   }
 
   void _tambahKeKeranjang(ItemBarangPos barang) {
+    final idx = _keranjang.indexWhere((k) => k.barang.id == barang.id);
+    final jumlahBaru = idx >= 0 ? _keranjang[idx].jumlah + 1 : 1;
+    if (barang.stokTotal > 0 && jumlahBaru > barang.stokTotal) {
+      setState(() {
+        _pesanInfo =
+            'Stok ${barang.nama} tersisa ${barang.stokTotal} ${barang.satuan}.';
+      });
+      return;
+    }
     setState(() {
       _pesanInfo = null;
-      final idx = _keranjang.indexWhere((k) => k.barang.id == barang.id);
       if (idx >= 0) {
-        _keranjang[idx] =
-            _keranjang[idx].copyWith(jumlah: _keranjang[idx].jumlah + 1);
+        _keranjang[idx] = _keranjang[idx].copyWith(jumlah: jumlahBaru);
       } else {
         _keranjang.add(ItemKeranjang(barang: barang, jumlah: 1));
       }
@@ -459,7 +470,18 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
   }
 
   void _ubahJumlah(int index, int jumlahBaru) {
+    final item = _keranjang[index];
+    if (jumlahBaru > 0 &&
+        item.barang.stokTotal > 0 &&
+        jumlahBaru > item.barang.stokTotal) {
+      setState(() {
+        _pesanInfo =
+            'Stok ${item.barang.nama} tersisa ${item.barang.stokTotal} ${item.barang.satuan}.';
+      });
+      return;
+    }
     setState(() {
+      _pesanInfo = null;
       if (jumlahBaru <= 0) {
         _keranjang.removeAt(index);
       } else {
@@ -514,6 +536,7 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
   }
 
   Future<void> _isiResepDialog() async {
+    final formKey = GlobalKey<FormState>();
     final noCtrl = TextEditingController(text: _resep?['nomor_resep'] ?? '');
     final dokterCtrl =
         TextEditingController(text: _resep?['nama_dokter'] ?? '');
@@ -529,34 +552,41 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
         builder: (ctx, setStateDialog) => SizedBox(
           width: 320,
           child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IsianTeksPos(
-                  controller: noCtrl,
-                  label: 'Nomor Resep',
-                  placeholder: 'Contoh: RSP-001',
-                ),
-                const SizedBox(height: TokenJarak.j2),
-                IsianTeksPos(
-                  controller: dokterCtrl,
-                  label: 'Nama Dokter',
-                  placeholder: 'Nama dokter penulis resep',
-                ),
-                const SizedBox(height: TokenJarak.j2),
-                IsianTeksPos(
-                  controller: pasienCtrl,
-                  label: 'Nama Pasien',
-                  placeholder: 'Nama lengkap pasien',
-                ),
-                const SizedBox(height: TokenJarak.j2),
-                PilihTanggal(
-                  label: 'Tanggal Resep',
-                  nilai: tanggalResep,
-                  tanggalMaks: DateTime.now(),
-                  onPilih: (dt) => setStateDialog(() => tanggalResep = dt),
-                ),
-              ],
+            child: Form(
+              key: formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IsianTeksPos(
+                    controller: noCtrl,
+                    label: 'Nomor Resep',
+                    placeholder: 'Contoh: RSP-001',
+                    maxLength: 40,
+                    textCapitalization: TextCapitalization.characters,
+                    inputFormatters: FormatIsian.nomorDokumen,
+                    validator: (v) => ValidasiIsian.nomorResep(v),
+                  ),
+                  const SizedBox(height: TokenJarak.j2),
+                  IsianNamaOrang(
+                    controller: dokterCtrl,
+                    label: 'Nama Dokter',
+                    placeholder: 'Contoh: dr. Rina Kusuma, Sp.PD',
+                  ),
+                  const SizedBox(height: TokenJarak.j2),
+                  IsianNamaOrang(
+                    controller: pasienCtrl,
+                    label: 'Nama Pasien',
+                    placeholder: 'Nama lengkap pasien',
+                  ),
+                  const SizedBox(height: TokenJarak.j2),
+                  PilihTanggal(
+                    label: 'Tanggal Resep',
+                    nilai: tanggalResep,
+                    tanggalMaks: DateTime.now(),
+                    onPilih: (dt) => setStateDialog(() => tanggalResep = dt),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -574,19 +604,20 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
         TombolPos(
           label: 'Simpan Resep',
           penuh: false,
-          onPressed: () => Navigator.pop(context, true),
+          onPressed: () {
+            if (formKey.currentState?.validate() ?? false) {
+              Navigator.pop(context, true);
+            }
+          },
         ),
       ],
     );
-    if (ok == true &&
-        noCtrl.text.trim().isNotEmpty &&
-        dokterCtrl.text.trim().isNotEmpty &&
-        pasienCtrl.text.trim().isNotEmpty) {
+    if (ok == true) {
       setState(() {
         _resep = {
-          'nomor_resep': noCtrl.text.trim(),
-          'nama_dokter': dokterCtrl.text.trim(),
-          'nama_pasien': pasienCtrl.text.trim(),
+          'nomor_resep': noCtrl.text.trim().toUpperCase(),
+          'nama_dokter': kapitalTiapKata(dokterCtrl.text),
+          'nama_pasien': kapitalTiapKata(pasienCtrl.text),
           'tanggal_resep': formatIsoTanggal(tanggalResep),
         };
       });
@@ -878,9 +909,11 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
                     height: TokenUkuran.tinggiIsian,
                     child: TextField(
                       controller: _cariCtrl,
+                      maxLength: 50,
                       onChanged: _cariBarang,
                       style: TokenTipografi.dasar,
                       decoration: InputDecoration(
+                        counterText: '',
                         hintText: 'Cari obat atau pindai barcode',
                         hintStyle: TokenTipografi.dasar
                             .copyWith(color: TokenTeks.placeholder),
@@ -1351,8 +1384,8 @@ class _PanelPembayaran extends ConsumerStatefulWidget {
 
 class _PanelPembayaranState extends ConsumerState<_PanelPembayaran> {
   String _cara = 'tunai';
+  String _bankEdcTerpilih = daftarBankIndonesia.first;
   final _uangCtrl = TextEditingController();
-  final _bankEdcCtrl = TextEditingController();
   final _refCtrl = TextEditingController();
   int _uangDiterima = 0;
   bool _memuat = false;
@@ -1407,7 +1440,6 @@ class _PanelPembayaranState extends ConsumerState<_PanelPembayaran> {
   @override
   void dispose() {
     _uangCtrl.dispose();
-    _bankEdcCtrl.dispose();
     _refCtrl.dispose();
     super.dispose();
   }
@@ -1465,17 +1497,19 @@ class _PanelPembayaranState extends ConsumerState<_PanelPembayaran> {
           'Pembayaran non-tunai membutuhkan koneksi internet.');
       return;
     }
-    final bankEdc = _bankEdcCtrl.text.trim();
-    final refText = _refCtrl.text.trim();
+    final bankEdc = _bankEdcTerpilih;
+    final refText = rapikanTeks(_refCtrl.text);
 
-    if (_cara == 'debit' && (bankEdc.isEmpty || refText.isEmpty)) {
-      setState(() => _pesanGalat =
-          'Masukkan nama bank dan nomor referensi/approval dari struk mesin EDC.');
+    if (_cara == 'debit' && ValidasiIsian.referensiEdc(refText) != null) {
+      setState(() => _pesanGalat = ValidasiIsian.referensiEdc(refText));
       return;
     }
-    if (_cara == 'transfer' && refText.isEmpty) {
-      setState(() => _pesanGalat =
-          'Masukkan nama pengirim atau nomor referensi transfer.');
+    if (_cara == 'transfer' &&
+        ValidasiIsian.panjang(refText, 3, 50,
+                namaKolom: 'Nama pengirim / referensi') !=
+            null) {
+      setState(() => _pesanGalat = ValidasiIsian.panjang(refText, 3, 50,
+          namaKolom: 'Nama pengirim / referensi'));
       return;
     }
 
@@ -1558,7 +1592,6 @@ class _PanelPembayaranState extends ConsumerState<_PanelPembayaran> {
                       _cara = c.$1;
                       _pesanGalat = null;
                       _refCtrl.clear();
-                      _bankEdcCtrl.clear();
                     });
                   },
                 );
@@ -1663,7 +1696,9 @@ class _PanelPembayaranState extends ConsumerState<_PanelPembayaran> {
                 IsianTeksPos(
                   controller: _refCtrl,
                   label: 'Nomor Referensi / Catatan (Opsional)',
-                  placeholder: 'Contoh: QRIS BCA / GoPay',
+                  placeholder: 'Contoh: QRIS-BCA-01',
+                  maxLength: 50,
+                  inputFormatters: FormatIsian.nomorDokumen,
                 ),
               ],
               const SizedBox(height: TokenJarak.j4),
@@ -1695,22 +1730,36 @@ class _PanelPembayaranState extends ConsumerState<_PanelPembayaran> {
                 ),
               ),
               const SizedBox(height: TokenJarak.j3),
-              IsianTeksPos(
-                controller: _bankEdcCtrl,
-                label: 'Nama Bank Kartu / EDC',
-                placeholder: 'Contoh: BCA, BRI, Mandiri, BRK Syariah',
+              DropdownButtonFormField<String>(
+                initialValue: _bankEdcTerpilih,
+                decoration: const InputDecoration(
+                  labelText: 'Nama Bank Kartu / EDC',
+                ),
+                items: daftarBankIndonesia
+                    .map((b) => DropdownMenuItem(value: b, child: Text(b)))
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setState(() => _bankEdcTerpilih = v);
+                },
               ),
               const SizedBox(height: TokenJarak.j2),
               IsianTeksPos(
                 controller: _refCtrl,
                 label: 'Nomor Approval / Referensi EDC',
-                placeholder: 'Contoh: APPR 482910',
+                placeholder: 'Contoh: APPR482910 (6–20 huruf/angka)',
+                maxLength: 20,
+                textCapitalization: TextCapitalization.characters,
+                inputFormatters: FormatIsian.referensiEdc,
+                validator: ValidasiIsian.referensiEdc,
+                onChanged: (_) => setState(() {}),
               ),
               const SizedBox(height: TokenJarak.j4),
               TombolPos(
                 label: 'Pembayaran Sudah Diterima',
                 memuat: _memuat,
-                onPressed: _simpanNontunaiKonfirmasi,
+                onPressed: ValidasiIsian.referensiEdc(_refCtrl.text) == null
+                    ? _simpanNontunaiKonfirmasi
+                    : null,
               ),
             ] else if (_cara == 'transfer') ...[
               if (_memuatPengaturan)
@@ -1788,13 +1837,24 @@ class _PanelPembayaranState extends ConsumerState<_PanelPembayaran> {
               IsianTeksPos(
                 controller: _refCtrl,
                 label: 'Nama Pengirim / Nomor Referensi',
-                placeholder: 'Contoh: a.n. Budi / Ref 99201',
+                placeholder: 'Contoh: Budi Santoso / Ref 99201',
+                maxLength: 50,
+                validator: (v) => ValidasiIsian.panjang(
+                  v,
+                  3,
+                  50,
+                  namaKolom: 'Nama pengirim / referensi',
+                ),
+                onChanged: (_) => setState(() {}),
               ),
               const SizedBox(height: TokenJarak.j4),
               TombolPos(
                 label: 'Pembayaran Sudah Diterima',
                 memuat: _memuat,
-                onPressed: rekeningSiap ? _simpanNontunaiKonfirmasi : null,
+                onPressed: rekeningSiap &&
+                        ValidasiIsian.panjang(_refCtrl.text, 3, 50) == null
+                    ? _simpanNontunaiKonfirmasi
+                    : null,
               ),
             ],
           ],
