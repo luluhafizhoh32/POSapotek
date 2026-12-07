@@ -29,3 +29,8 @@
 - **Migrasi `0010_lampiran_qris.sql`**: Mengizinkan `jenis = 'qris'` pada tabel `lampiran` agar Owner dapat mengunggah gambar QRIS statis apotek langsung dari layar Pengaturan.
 - **Penghapusan Analisis ABC**: Menghapus perhitungan `analisis_abc` dari `GET /api/v1/ai/insight` dan UI `LayarAiInsight` agar layar AI Insight fokus pada Prediksi Kebutuhan Stok + tombol mengambang Asisten AI.
 - **Penyederhanaan Menu Owner**: Memindahkan `Utang Usaha`, `Buku Besar`, `Aset Tetap & Anggaran`, `Saldo Awal`, `Jurnal Manual`, dan `Tutup Periode` ke tab `Lanjutan` di dalam `Keuangan`; memindahkan `Apotek Pantau` ke `Laporan`; menyisakan hanya `Pengguna`, `Pengaturan`, `Jejak Audit`, `Notifikasi`, dan `Akun` di menu `Lainnya` Owner.
+
+## 2026-12-07 — Tahap 3 Bagian A: Validasi & Pembatasan Input Terpusat
+- **Frontend (`mobile/lib/inti/aturan_isian.dart`)**: Menambahkan formatter pencegah karakter ilegal sejak diketik (`hanyaAngka`, `hanyaHuruf`, `hurufAngka`, `formatRupiahSaatKetik`, `formatTelepon`, `batasAngkaMaks`, `batasStruk58mm`), validator Bahasa Indonesia, serta preset widget (`IsianNamaOrang`, `IsianUsia` dengan satuan Tahun 0–120 / Bulan 0–11, `IsianTelepon`, `IsianKode`, `IsianKataSandi` dengan indikator kekuatan, `IsianCatatan`).
+- **Backend (`backend/src/lib/aturanValidasi.ts`) & Migrasi `0011_usia_pasien_dan_check.sql`**: Menyamakan batas validasi Zod dengan frontend dan memisahkan `usia_pasien` + `satuan_usia` di tabel `resep_terverifikasi` lengkap dengan database `CHECK` constraint.
+- **Satuan Obat & Bank Indonesia**: Mengubah kolom Satuan dan Nama Bank (EDC/Rekening) menjadi pilihan daftar baku agar data rapi dan bebas salah ketik.

@@ -7,6 +7,7 @@ import { GalatAplikasi } from '../../lib/galat.js';
 import { Jam } from '../../lib/jam.js';
 import { buatNomorDokumen } from '../../lib/nomor.js';
 import { validasiZod } from '../../lib/validasi.js';
+import { zAlasan, zSatuanUsia, zUsia } from '../../lib/aturanValidasi.js';
 
 interface AturanInteraksi {
   obatA: string[];
@@ -425,6 +426,8 @@ PERTANYAAN (${u.peran}): ${pertanyaan}`;
     nomor_resep: z.string().trim().max(60).optional(),
     nama_dokter: z.string().trim().min(1).max(160),
     nama_pasien: z.string().trim().min(1).max(160),
+    usia_pasien: zUsia.nullable().optional(),
+    satuan_usia: zSatuanUsia.optional().default('tahun'),
     daftar_obat: z
       .array(
         z.object({
@@ -445,11 +448,7 @@ PERTANYAAN (${u.peran}): ${pertanyaan}`;
   });
 
   const skemaTolakResep = skemaVerifikasiResep.extend({
-    alasan_penolakan: z
-      .string()
-      .trim()
-      .min(10, 'Alasan penolakan minimal 10 karakter.')
-      .max(500),
+    alasan_penolakan: zAlasan,
   });
 
   const skemaIdResepParam = z.object({ id: z.coerce.number().int().positive() });
@@ -465,6 +464,16 @@ PERTANYAAN (${u.peran}): ${pertanyaan}`;
     { preHandler: [autentikasi, izinkanPeran(['apa', 'pemilik'])] },
     async (request, reply) => {
       const body = validasiZod(skemaVerifikasiResep, request.body);
+      if (
+        body.usia_pasien !== null &&
+        body.usia_pasien !== undefined &&
+        body.satuan_usia === 'bulan' &&
+        body.usia_pasien > 11
+      ) {
+        throw new GalatAplikasi('VALIDASI_GAGAL', {
+          usia_pasien: ['Usia dalam satuan bulan harus antara 0–11 bulan.'],
+        });
+      }
       const u = request.pengguna!;
       const hariIni = Jam.hariIniWib();
       const waktuIso = Jam.sekarang().toISO()!;
@@ -487,14 +496,16 @@ PERTANYAAN (${u.peran}): ${pertanyaan}`;
           diverifikasi_pada: Date;
         }>(
           `INSERT INTO resep_terverifikasi
-            (apotek_id, nomor_resep, nama_dokter, nama_pasien, daftar_obat, peringatan_ai, catatan_klinis, status, diverifikasi_oleh, diverifikasi_pada)
-           VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, 'siap_ditebus', $8, $9)
-           RETURNING id, nomor_resep, nama_dokter, nama_pasien, daftar_obat, peringatan_ai, catatan_klinis, status, diverifikasi_pada`,
+            (apotek_id, nomor_resep, nama_dokter, nama_pasien, usia_pasien, satuan_usia, daftar_obat, peringatan_ai, catatan_klinis, status, diverifikasi_oleh, diverifikasi_pada)
+           VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9, 'siap_ditebus', $10, $11)
+           RETURNING id, nomor_resep, nama_dokter, nama_pasien, usia_pasien, satuan_usia, daftar_obat, peringatan_ai, catatan_klinis, status, diverifikasi_pada`,
           [
             u.apotekId,
             nomorResep,
             body.nama_dokter,
             body.nama_pasien,
+            body.usia_pasien ?? null,
+            body.satuan_usia ?? 'tahun',
             JSON.stringify(body.daftar_obat),
             JSON.stringify(body.peringatan_ai),
             body.catatan_klinis ?? null,
