@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../app/komponen.dart';
 import '../../../app/komponen_v2.dart';
 import '../../../app/token.dart';
+import '../../../inti/aturan_isian.dart';
 import '../../../inti/format.dart';
 import '../../../inti/galat.dart';
 import '../../../inti/klien_api.dart';
@@ -46,10 +47,13 @@ class _LayarMasterBarangState extends ConsumerState<LayarMasterBarang> {
   }
 
   Future<void> _tambahBarang() async {
+    final formKey = GlobalKey<FormState>();
     final kodeCtrl = TextEditingController();
     final namaCtrl = TextEditingController();
-    final satuanCtrl = TextEditingController(text: 'strip');
+    final barcodeCtrl = TextEditingController();
     final hargaCtrl = TextEditingController();
+    final minCtrl = TextEditingController(text: '10');
+    String satuan = 'strip';
     String kategori = 'generik';
     String golongan = 'bebas';
     String? errMsg;
@@ -61,47 +65,94 @@ class _LayarMasterBarangState extends ConsumerState<LayarMasterBarang> {
         builder: (ctx, setD) => SizedBox(
           width: 320,
           child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (errMsg != null)
-                  PesanPos(jenis: JenisPesan.bahaya, teks: errMsg!),
-                IsianTeksPos(controller: kodeCtrl, label: 'Kode'),
-                const SizedBox(height: TokenJarak.j2),
-                IsianTeksPos(controller: namaCtrl, label: 'Nama Barang'),
-                const SizedBox(height: TokenJarak.j2),
-                IsianTeksPos(controller: satuanCtrl, label: 'Satuan'),
-                const SizedBox(height: TokenJarak.j2),
-                IsianRupiahPos(controller: hargaCtrl, label: 'Harga Jual'),
-                const SizedBox(height: TokenJarak.j2),
-                DropdownButtonFormField<String>(
-                  initialValue: kategori,
-                  decoration: const InputDecoration(labelText: 'Kategori'),
-                  items: const [
-                    DropdownMenuItem(value: 'generik', child: Text('Generik')),
-                    DropdownMenuItem(value: 'paten', child: Text('Paten')),
-                  ],
-                  onChanged: (v) => kategori = v ?? 'generik',
-                ),
-                const SizedBox(height: TokenJarak.j2),
-                DropdownButtonFormField<String>(
-                  initialValue: golongan,
-                  decoration: const InputDecoration(labelText: 'Golongan'),
-                  items: const [
-                    DropdownMenuItem(value: 'bebas', child: Text('Bebas')),
-                    DropdownMenuItem(
-                        value: 'bebas_terbatas', child: Text('Bebas Terbatas')),
-                    DropdownMenuItem(value: 'keras', child: Text('Keras')),
-                    DropdownMenuItem(
-                        value: 'narkotika', child: Text('Narkotika')),
-                    DropdownMenuItem(
-                        value: 'psikotropika', child: Text('Psikotropika')),
-                    DropdownMenuItem(
-                        value: 'prekursor', child: Text('Prekursor')),
-                  ],
-                  onChanged: (v) => golongan = v ?? 'bebas',
-                ),
-              ],
+            child: Form(
+              key: formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (errMsg != null)
+                    PesanPos(jenis: JenisPesan.bahaya, teks: errMsg!),
+                  IsianKode(
+                    controller: kodeCtrl,
+                    label: 'Kode Barang',
+                    placeholder: 'Contoh: PCT500',
+                  ),
+                  const SizedBox(height: TokenJarak.j2),
+                  IsianTeksPos(
+                    controller: namaCtrl,
+                    label: 'Nama Barang',
+                    placeholder: 'Contoh: Paracetamol 500 mg',
+                    maxLength: 120,
+                    inputFormatters: [FormatIsian.namaBarang],
+                    validator: ValidasiIsian.namaBarang,
+                  ),
+                  const SizedBox(height: TokenJarak.j2),
+                  IsianTeksPos(
+                    controller: barcodeCtrl,
+                    label: 'Barcode (Opsional, 8–14 digit)',
+                    maxLength: 14,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FormatIsian.hanyaAngka],
+                    validator: ValidasiIsian.barcode,
+                  ),
+                  const SizedBox(height: TokenJarak.j2),
+                  DropdownButtonFormField<String>(
+                    initialValue: satuan,
+                    decoration: const InputDecoration(labelText: 'Satuan'),
+                    items: daftarSatuanObat
+                        .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+                        .toList(),
+                    onChanged: (v) => setD(() => satuan = v ?? 'strip'),
+                  ),
+                  const SizedBox(height: TokenJarak.j2),
+                  IsianTeksPos(
+                    controller: minCtrl,
+                    label: 'Stok Minimum (0–9.999)',
+                    maxLength: 4,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [
+                      FormatIsian.hanyaAngka,
+                      FormatIsian.batasAngkaMaks(9999),
+                    ],
+                    validator: (v) => ValidasiIsian.rentangAngka(
+                      v,
+                      0,
+                      9999,
+                      namaKolom: 'Stok minimum',
+                    ),
+                  ),
+                  const SizedBox(height: TokenJarak.j2),
+                  IsianRupiahPos(controller: hargaCtrl, label: 'Harga Jual'),
+                  const SizedBox(height: TokenJarak.j2),
+                  DropdownButtonFormField<String>(
+                    initialValue: kategori,
+                    decoration: const InputDecoration(labelText: 'Kategori'),
+                    items: const [
+                      DropdownMenuItem(value: 'generik', child: Text('Generik')),
+                      DropdownMenuItem(value: 'paten', child: Text('Paten')),
+                    ],
+                    onChanged: (v) => kategori = v ?? 'generik',
+                  ),
+                  const SizedBox(height: TokenJarak.j2),
+                  DropdownButtonFormField<String>(
+                    initialValue: golongan,
+                    decoration: const InputDecoration(labelText: 'Golongan'),
+                    items: const [
+                      DropdownMenuItem(value: 'bebas', child: Text('Bebas')),
+                      DropdownMenuItem(
+                          value: 'bebas_terbatas', child: Text('Bebas Terbatas')),
+                      DropdownMenuItem(value: 'keras', child: Text('Keras')),
+                      DropdownMenuItem(
+                          value: 'narkotika', child: Text('Narkotika')),
+                      DropdownMenuItem(
+                          value: 'psikotropika', child: Text('Psikotropika')),
+                      DropdownMenuItem(
+                          value: 'prekursor', child: Text('Prekursor')),
+                    ],
+                    onChanged: (v) => golongan = v ?? 'bebas',
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -117,16 +168,25 @@ class _LayarMasterBarangState extends ConsumerState<LayarMasterBarang> {
           label: 'Simpan',
           penuh: false,
           onPressed: () async {
+            if (!(formKey.currentState?.validate() ?? false)) return;
+            final harga = parseRupiahInput(hargaCtrl.text);
+            if (harga <= 0 || harga > 999999999) {
+              errMsg = 'Harga jual harus Rp1–Rp999.999.999.';
+              return;
+            }
             try {
               final k = ref.read(klienApiProvider);
               await k.kirim(
                 () => k.dio.post('/barang', data: {
-                  'kode': kodeCtrl.text.trim(),
-                  'nama': namaCtrl.text.trim(),
+                  'kode': kodeCtrl.text.trim().toUpperCase(),
+                  'nama': rapikanTeks(namaCtrl.text),
+                  if (barcodeCtrl.text.trim().isNotEmpty)
+                    'barcode': barcodeCtrl.text.trim(),
                   'kategori': kategori,
                   'golongan': golongan,
-                  'satuan': satuanCtrl.text.trim(),
-                  'harga_jual': parseRupiahInput(hargaCtrl.text),
+                  'satuan': satuan,
+                  'harga_jual': harga,
+                  'stok_minimum': int.tryParse(minCtrl.text.trim()) ?? 10,
                 }),
               );
               if (mounted) Navigator.pop(context);
@@ -308,21 +368,53 @@ class _LayarMasterPemasokState extends ConsumerState<LayarMasterPemasok> {
   }
 
   Future<void> _tambahPemasok() async {
+    final formKey = GlobalKey<FormState>();
     final kodeCtrl = TextEditingController();
     final namaCtrl = TextEditingController();
     final telpCtrl = TextEditingController();
+    final alamatCtrl = TextEditingController();
     await tampilkanDialogPos<void>(
       context: context,
       judul: 'Tambah Pemasok',
-      isi: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          IsianTeksPos(controller: kodeCtrl, label: 'Kode'),
-          const SizedBox(height: TokenJarak.j2),
-          IsianTeksPos(controller: namaCtrl, label: 'Nama PBF'),
-          const SizedBox(height: TokenJarak.j2),
-          IsianTeksPos(controller: telpCtrl, label: 'Telepon (Opsional)'),
-        ],
+      isi: Form(
+        key: formKey,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IsianKode(
+                controller: kodeCtrl,
+                label: 'Kode Pemasok',
+                placeholder: 'Contoh: PBF03',
+              ),
+              const SizedBox(height: TokenJarak.j2),
+              IsianTeksPos(
+                controller: namaCtrl,
+                label: 'Nama PBF',
+                maxLength: 120,
+                textCapitalization: TextCapitalization.words,
+                validator: (v) => ValidasiIsian.panjang(
+                  v,
+                  3,
+                  120,
+                  namaKolom: 'Nama PBF',
+                ),
+              ),
+              const SizedBox(height: TokenJarak.j2),
+              IsianTelepon(
+                controller: telpCtrl,
+                label: 'Telepon (Opsional)',
+              ),
+              const SizedBox(height: TokenJarak.j2),
+              IsianCatatan(
+                controller: alamatCtrl,
+                label: 'Alamat (Opsional)',
+                maxLength: 250,
+                maksBaris: 2,
+              ),
+            ],
+          ),
+        ),
       ),
       tombol: [
         TombolPos(
@@ -335,12 +427,15 @@ class _LayarMasterPemasokState extends ConsumerState<LayarMasterPemasok> {
           label: 'Simpan',
           penuh: false,
           onPressed: () async {
+            if (!(formKey.currentState?.validate() ?? false)) return;
             final k = ref.read(klienApiProvider);
             await k.kirim(() => k.dio.post('/pemasok', data: {
-                  'kode': kodeCtrl.text.trim(),
-                  'nama': namaCtrl.text.trim(),
+                  'kode': kodeCtrl.text.trim().toUpperCase(),
+                  'nama': rapikanTeks(namaCtrl.text),
                   if (telpCtrl.text.trim().isNotEmpty)
-                    'telepon': telpCtrl.text.trim(),
+                    'telepon': normalisasiTelepon(telpCtrl.text),
+                  if (alamatCtrl.text.trim().isNotEmpty)
+                    'alamat': rapikanTeks(alamatCtrl.text),
                 }));
             if (mounted) Navigator.pop(context);
             await _muat();

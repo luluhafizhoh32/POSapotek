@@ -9,6 +9,7 @@ import '../../../app/komponen.dart';
 import '../../../app/komponen_v2.dart';
 import '../../../app/token.dart';
 import '../../../inti/antrean.dart';
+import '../../../inti/aturan_isian.dart';
 import '../../../inti/format.dart';
 import '../../../inti/galat.dart';
 import '../../../inti/klien_api.dart';
@@ -169,6 +170,7 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
 
   Future<Map<String, dynamic>?> _dialogTambahPemasokBaru(
       BuildContext ctx) async {
+    final formKey = GlobalKey<FormState>();
     final kodeCtrl = TextEditingController();
     final namaCtrl = TextEditingController();
     final telpCtrl = TextEditingController();
@@ -182,36 +184,48 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
         builder: (dCtx, setD) => AlertDialog(
           title: const Text('Tambah Pemasok (PBF) Baru'),
           content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (err != null) ...[
-                  PesanPos(jenis: JenisPesan.bahaya, teks: err!),
+            child: Form(
+              key: formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (err != null) ...[
+                    PesanPos(jenis: JenisPesan.bahaya, teks: err!),
+                    const SizedBox(height: 8),
+                  ],
+                  IsianKode(
+                    controller: kodeCtrl,
+                    label: 'Kode Pemasok',
+                    placeholder: 'Contoh: PBF03',
+                  ),
                   const SizedBox(height: 8),
+                  IsianTeksPos(
+                    controller: namaCtrl,
+                    label: 'Nama Pemasok (PBF)',
+                    placeholder: 'Contoh: PT Kimia Farma Trading',
+                    maxLength: 120,
+                    textCapitalization: TextCapitalization.words,
+                    validator: (v) => ValidasiIsian.panjang(
+                      v,
+                      3,
+                      120,
+                      namaKolom: 'Nama pemasok',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  IsianTelepon(
+                    controller: telpCtrl,
+                    label: 'Telepon (Opsional)',
+                  ),
+                  const SizedBox(height: 8),
+                  IsianCatatan(
+                    controller: alamatCtrl,
+                    label: 'Alamat (Opsional)',
+                    maxLength: 250,
+                    maksBaris: 2,
+                  ),
                 ],
-                IsianTeksPos(
-                  controller: kodeCtrl,
-                  label: 'Kode Pemasok',
-                  placeholder: 'Contoh: PBF03',
-                ),
-                const SizedBox(height: 8),
-                IsianTeksPos(
-                  controller: namaCtrl,
-                  label: 'Nama Pemasok (PBF)',
-                  placeholder: 'Contoh: PT Kimia Farma Trading',
-                ),
-                const SizedBox(height: 8),
-                IsianTeksPos(
-                  controller: telpCtrl,
-                  label: 'Telepon (Opsional)',
-                  placeholder: '0812...',
-                ),
-                const SizedBox(height: 8),
-                IsianTeksPos(
-                  controller: alamatCtrl,
-                  label: 'Alamat (Opsional)',
-                ),
-              ],
+              ),
             ),
           ),
           actions: [
@@ -221,21 +235,17 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
             ),
             FilledButton(
               onPressed: () async {
-                if (kodeCtrl.text.trim().isEmpty ||
-                    namaCtrl.text.trim().isEmpty) {
-                  setD(() => err = 'Kode dan nama pemasok wajib diisi.');
-                  return;
-                }
+                if (!(formKey.currentState?.validate() ?? false)) return;
                 try {
                   final k = ref.read(klienApiProvider);
                   final res = await k.kirim(
                     () => k.dio.post('/pemasok', data: {
-                      'kode': kodeCtrl.text.trim(),
-                      'nama': namaCtrl.text.trim(),
+                      'kode': kodeCtrl.text.trim().toUpperCase(),
+                      'nama': rapikanTeks(namaCtrl.text),
                       if (telpCtrl.text.trim().isNotEmpty)
-                        'telepon': telpCtrl.text.trim(),
+                        'telepon': normalisasiTelepon(telpCtrl.text),
                       if (alamatCtrl.text.trim().isNotEmpty)
-                        'alamat': alamatCtrl.text.trim(),
+                        'alamat': rapikanTeks(alamatCtrl.text),
                     }),
                   );
                   created = res.data['data'] as Map<String, dynamic>;
@@ -265,10 +275,12 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
 
   Future<Map<String, dynamic>?> _dialogTambahBarangBaru(
       BuildContext ctx) async {
+    final formKey = GlobalKey<FormState>();
     final kodeCtrl = TextEditingController();
     final namaCtrl = TextEditingController();
-    final satuanCtrl = TextEditingController(text: 'strip');
+    final barcodeCtrl = TextEditingController();
     final hargaCtrl = TextEditingController();
+    String satuan = 'strip';
     String kategori = 'generik';
     String golongan = 'bebas';
     String? err;
@@ -280,53 +292,77 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
         builder: (dCtx, setD) => AlertDialog(
           title: const Text('Tambah Barang Baru ke Katalog'),
           content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (err != null) ...[
-                  PesanPos(jenis: JenisPesan.bahaya, teks: err!),
+            child: Form(
+              key: formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (err != null) ...[
+                    PesanPos(jenis: JenisPesan.bahaya, teks: err!),
+                    const SizedBox(height: 8),
+                  ],
+                  IsianKode(
+                    controller: kodeCtrl,
+                    label: 'Kode Barang',
+                    placeholder: 'Contoh: OBAT01',
+                  ),
                   const SizedBox(height: 8),
+                  IsianTeksPos(
+                    controller: namaCtrl,
+                    label: 'Nama Barang',
+                    placeholder: 'Contoh: Paracetamol 500 mg',
+                    maxLength: 120,
+                    inputFormatters: [FormatIsian.namaBarang],
+                    validator: ValidasiIsian.namaBarang,
+                  ),
+                  const SizedBox(height: 8),
+                  IsianTeksPos(
+                    controller: barcodeCtrl,
+                    label: 'Barcode (Opsional, 8–14 digit)',
+                    placeholder: 'Contoh: 899000100001',
+                    maxLength: 14,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FormatIsian.hanyaAngka],
+                    validator: ValidasiIsian.barcode,
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    initialValue: satuan,
+                    decoration: const InputDecoration(labelText: 'Satuan'),
+                    items: daftarSatuanObat
+                        .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+                        .toList(),
+                    onChanged: (v) => setD(() => satuan = v ?? 'strip'),
+                  ),
+                  const SizedBox(height: 8),
+                  IsianRupiahPos(controller: hargaCtrl, label: 'Harga Jual'),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    initialValue: kategori,
+                    decoration: const InputDecoration(labelText: 'Kategori'),
+                    items: const [
+                      DropdownMenuItem(value: 'generik', child: Text('Generik')),
+                      DropdownMenuItem(value: 'paten', child: Text('Paten')),
+                    ],
+                    onChanged: (v) => kategori = v ?? 'generik',
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    initialValue: golongan,
+                    decoration: const InputDecoration(labelText: 'Golongan'),
+                    items: const [
+                      DropdownMenuItem(value: 'bebas', child: Text('Obat Bebas')),
+                      DropdownMenuItem(
+                          value: 'bebas_terbatas',
+                          child: Text('Bebas Terbatas')),
+                      DropdownMenuItem(value: 'keras', child: Text('Obat Keras')),
+                      DropdownMenuItem(
+                          value: 'prekursor', child: Text('Prekursor')),
+                    ],
+                    onChanged: (v) => golongan = v ?? 'bebas',
+                  ),
                 ],
-                IsianTeksPos(
-                  controller: kodeCtrl,
-                  label: 'Kode Barang',
-                  placeholder: 'Contoh: OBAT01',
-                ),
-                const SizedBox(height: 8),
-                IsianTeksPos(
-                  controller: namaCtrl,
-                  label: 'Nama Barang',
-                  placeholder: 'Contoh: Paracetamol 500 mg',
-                ),
-                const SizedBox(height: 8),
-                IsianTeksPos(controller: satuanCtrl, label: 'Satuan'),
-                const SizedBox(height: 8),
-                IsianRupiahPos(controller: hargaCtrl, label: 'Harga Jual'),
-                const SizedBox(height: 8),
-                DropdownButtonFormField<String>(
-                  initialValue: kategori,
-                  decoration: const InputDecoration(labelText: 'Kategori'),
-                  items: const [
-                    DropdownMenuItem(value: 'generik', child: Text('Generik')),
-                    DropdownMenuItem(value: 'paten', child: Text('Paten')),
-                  ],
-                  onChanged: (v) => kategori = v ?? 'generik',
-                ),
-                const SizedBox(height: 8),
-                DropdownButtonFormField<String>(
-                  initialValue: golongan,
-                  decoration: const InputDecoration(labelText: 'Golongan'),
-                  items: const [
-                    DropdownMenuItem(value: 'bebas', child: Text('Obat Bebas')),
-                    DropdownMenuItem(
-                        value: 'bebas_terbatas', child: Text('Bebas Terbatas')),
-                    DropdownMenuItem(value: 'keras', child: Text('Obat Keras')),
-                    DropdownMenuItem(
-                        value: 'prekursor', child: Text('Prekursor')),
-                  ],
-                  onChanged: (v) => golongan = v ?? 'bebas',
-                ),
-              ],
+              ),
             ),
           ),
           actions: [
@@ -336,24 +372,23 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
             ),
             FilledButton(
               onPressed: () async {
+                if (!(formKey.currentState?.validate() ?? false)) return;
                 final harga = parseRupiahInput(hargaCtrl.text);
-                if (kodeCtrl.text.trim().isEmpty ||
-                    namaCtrl.text.trim().isEmpty ||
-                    harga <= 0) {
-                  setD(() => err = 'Kode, nama, dan harga jual wajib diisi.');
+                if (harga <= 0 || harga > 999999999) {
+                  setD(() => err = 'Harga jual harus antara Rp1–Rp999.999.999.');
                   return;
                 }
                 try {
                   final k = ref.read(klienApiProvider);
                   final res = await k.kirim(
                     () => k.dio.post('/barang', data: {
-                      'kode': kodeCtrl.text.trim(),
-                      'nama': namaCtrl.text.trim(),
+                      'kode': kodeCtrl.text.trim().toUpperCase(),
+                      'nama': rapikanTeks(namaCtrl.text),
+                      if (barcodeCtrl.text.trim().isNotEmpty)
+                        'barcode': barcodeCtrl.text.trim(),
                       'kategori': kategori,
                       'golongan': golongan,
-                      'satuan': satuanCtrl.text.trim().isEmpty
-                          ? 'strip'
-                          : satuanCtrl.text.trim(),
+                      'satuan': satuan,
                       'harga_jual': harga,
                       'stok_minimum': 10,
                     }),
@@ -372,7 +407,7 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
     );
     kodeCtrl.dispose();
     namaCtrl.dispose();
-    satuanCtrl.dispose();
+    barcodeCtrl.dispose();
     hargaCtrl.dispose();
 
     if (created != null && mounted) {
@@ -477,11 +512,13 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         Expanded(
-                          child: IsianTeksPos(
+                          child: IsianKode(
                             controller: batchCtrl,
                             label: 'Nomor Batch',
                             placeholder: 'Otomatis atau ketik sesuai kemasan',
+                            maxLength: 30,
                             pesanSalah: errBatch,
+                            validator: ValidasiIsian.nomorBatch,
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -528,6 +565,7 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
                         IsianJumlah(
                           nilai: jumlah,
                           min: 1,
+                          maks: 99999,
                           satuan: barangTerpilih?['satuan'] as String?,
                           onUbah: (v) => setS(() => jumlah = v),
                         ),
@@ -549,6 +587,14 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
                         'Info: Harga jual di kasir saat ini ${formatRupiah(hargaJualInfo)}/${barangTerpilih?['satuan'] ?? 'unit'}',
                         style: TokenTipografi.keterangan,
                       ),
+                      if (hargaBeli > 0 && hargaJualInfo <= hargaBeli) ...[
+                        const SizedBox(height: 6),
+                        const PesanPos(
+                          jenis: JenisPesan.peringatan,
+                          teks:
+                              'Harga jual lebih rendah dari atau sama dengan harga beli.',
+                        ),
+                      ],
                     ],
                     const SizedBox(height: TokenJarak.j3),
                     Container(
@@ -1214,8 +1260,10 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
           ),
           const SizedBox(height: TokenJarak.j3),
           TextField(
+            maxLength: 50,
             onChanged: (v) => setState(() => _cariStok = v),
             decoration: InputDecoration(
+              counterText: '',
               hintText: 'Cari nama atau kode obat...',
               prefixIcon: const Icon(LucideIcons.search, size: 18),
               filled: true,
@@ -1311,8 +1359,10 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
           ),
           const SizedBox(height: TokenJarak.j3),
           TextField(
+            maxLength: 50,
             onChanged: (v) => setState(() => _cariFefo = v),
             decoration: InputDecoration(
+              counterText: '',
               hintText: 'Cari nama obat atau nomor batch...',
               prefixIcon: const Icon(LucideIcons.search, size: 18),
               filled: true,
@@ -1525,7 +1575,14 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
                     controller: _fakturCtrl,
                     label: 'Nomor Faktur PBF',
                     placeholder: 'Contoh: FKT-2026-001',
-                    onChanged: (_) => _cekFaktur(),
+                    maxLength: 40,
+                    textCapitalization: TextCapitalization.characters,
+                    inputFormatters: FormatIsian.nomorDokumen,
+                    validator: ValidasiIsian.nomorFaktur,
+                    onChanged: (_) {
+                      setState(() {});
+                      _cekFaktur();
+                    },
                   ),
                   if (_peringatanFaktur != null) ...[
                     const SizedBox(height: 6),
@@ -1691,7 +1748,14 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
                   TombolPos(
                     label: 'Simpan Penerimaan',
                     memuat: _menyimpan,
-                    onPressed: _simpan,
+                    onPressed: (_pemasokTerpilih != null &&
+                            ValidasiIsian.nomorFaktur(_fakturCtrl.text) ==
+                                null &&
+                            _baris.isNotEmpty &&
+                            (_fotoPath != null || _fotoBytes != null) &&
+                            _kondisiSesuai)
+                        ? _simpan
+                        : null,
                   ),
                 ],
               ),

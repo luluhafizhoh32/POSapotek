@@ -7,6 +7,7 @@ import '../../../app/komponen.dart';
 import '../../../app/komponen_v2.dart';
 import '../../../app/token.dart';
 import '../../../inti/antrean.dart';
+import '../../../inti/aturan_isian.dart';
 import '../../../inti/format.dart';
 import '../../../inti/galat.dart';
 import '../../../inti/klien_api.dart';
@@ -499,8 +500,10 @@ class _LayarOpnameState extends ConsumerState<LayarOpname> {
                 ),
                 const SizedBox(height: TokenJarak.j3),
                 TextField(
+                  maxLength: 50,
                   onChanged: (v) => setState(() => _cari = v),
                   decoration: InputDecoration(
+                    counterText: '',
                     hintText: 'Cari nama obat atau nomor batch...',
                     prefixIcon: const Icon(LucideIcons.search, size: 18),
                     filled: true,
@@ -606,6 +609,7 @@ class _LayarOpnameState extends ConsumerState<LayarOpname> {
                                   IsianJumlah(
                                     nilai: fisik ?? sis,
                                     min: 0,
+                                    maks: 99999,
                                     padat: true,
                                     onUbah: (v) =>
                                         setState(() => b.stokFisik = v),
@@ -742,10 +746,12 @@ class _LayarOpnameState extends ConsumerState<LayarOpname> {
                           }).toList(),
                         ),
                         const SizedBox(height: 6),
-                        IsianTeksPos(
+                        IsianCatatan(
                           controller: t.keteranganCtrl,
                           label: 'Keterangan Selisih (Opsional)',
                           placeholder: 'Tuliskan penyebab selisih...',
+                          maxLength: 250,
+                          maksBaris: 2,
                         ),
                       ],
                     ),
