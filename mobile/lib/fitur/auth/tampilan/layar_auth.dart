@@ -16,15 +16,45 @@ class LayarMasuk extends ConsumerStatefulWidget {
   ConsumerState<LayarMasuk> createState() => _LayarMasukState();
 }
 
-class _LayarMasukState extends ConsumerState<LayarMasuk> {
+class _LayarMasukState extends ConsumerState<LayarMasuk>
+    with SingleTickerProviderStateMixin {
+  final _formKey = GlobalKey<FormState>();
   final _usernameCtrl = TextEditingController();
   final _sandiCtrl = TextEditingController();
-  bool _tampilkanSandi = false;
   bool _memuat = false;
   String? _pesanGalat;
+  late final AnimationController _animCtrl;
+  late final Animation<Offset> _geserKartu;
+  late final Animation<double> _opasitasKartu;
+
+  @override
+  void initState() {
+    super.initState();
+    _animCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 600),
+    );
+    _geserKartu = Tween<Offset>(
+      begin: const Offset(0, 0.22),
+      end: Offset.zero,
+    ).animate(CurvedAnimation(parent: _animCtrl, curve: Curves.easeOutCubic));
+    _opasitasKartu = CurvedAnimation(
+      parent: _animCtrl,
+      curve: const Interval(0.1, 1.0, curve: Curves.easeOut),
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (MediaQuery.of(context).disableAnimations) {
+        _animCtrl.value = 1.0;
+      } else {
+        _animCtrl.forward();
+      }
+    });
+  }
 
   @override
   void dispose() {
+    _animCtrl.dispose();
     _usernameCtrl.dispose();
     _sandiCtrl.dispose();
     super.dispose();
@@ -89,7 +119,12 @@ class _LayarMasukState extends ConsumerState<LayarMasuk> {
     }
   }
 
+  bool get _bisaMasuk =>
+      ValidasiIsian.username(_usernameCtrl.text) == null &&
+      _sandiCtrl.text.isNotEmpty;
+
   Future<void> _masuk() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
     setState(() {
       _memuat = true;
       _pesanGalat = null;
@@ -97,7 +132,7 @@ class _LayarMasukState extends ConsumerState<LayarMasuk> {
     try {
       await ref
           .read(authRepositoriProvider)
-          .masuk(_usernameCtrl.text, _sandiCtrl.text);
+          .masuk(_usernameCtrl.text.trim().toLowerCase(), _sandiCtrl.text);
     } on GalatApi catch (g) {
       String pesan = g.pesan;
       if (g.kode == 'AKUN_TERKUNCI' && g.detail['terkunci_sampai'] != null) {
@@ -118,23 +153,220 @@ class _LayarMasukState extends ConsumerState<LayarMasuk> {
 
   @override
   Widget build(BuildContext context) {
+    final lebar = MediaQuery.of(context).size.width;
+    final desktop = lebar >= 680;
+
+    final kartuForm = FadeTransition(
+      opacity: _opasitasKartu,
+      child: SlideTransition(
+        position: _geserKartu,
+        child: Container(
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(28),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x1C064E3B),
+                blurRadius: 28,
+                offset: Offset(0, 10),
+              ),
+            ],
+          ),
+          child: Form(
+            key: _formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('Masuk', style: TokenTipografi.judul),
+                const SizedBox(height: 4),
+                Text(
+                  'Gunakan akun yang terdaftar di apotek Anda',
+                  style: TokenTipografi.keterangan,
+                ),
+                const SizedBox(height: TokenJarak.j5),
+                if (_pesanGalat != null) ...[
+                  PesanPos(jenis: JenisPesan.bahaya, teks: _pesanGalat!),
+                  const SizedBox(height: TokenJarak.j3),
+                ],
+                IsianTeksPos(
+                  controller: _usernameCtrl,
+                  label: 'Username / ID Pegawai',
+                  placeholder: 'Masukkan username Anda',
+                  maxLength: 30,
+                  keyboardType: TextInputType.text,
+                  inputFormatters: FormatIsian.username,
+                  validator: ValidasiIsian.username,
+                  onChanged: (_) => setState(() {}),
+                ),
+                const SizedBox(height: TokenJarak.j3),
+                IsianKataSandi(
+                  controller: _sandiCtrl,
+                  label: 'Kata Sandi',
+                  placeholder: 'Masukkan kata sandi',
+                  cekKekuatan: false,
+                  onChanged: (_) => setState(() {}),
+                  onFieldSubmitted: (_) {
+                    if (_bisaMasuk && !_memuat) _masuk();
+                  },
+                ),
+                const SizedBox(height: TokenJarak.j5),
+                // Tombol Masuk gradien hijau penuh lebar
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: (_bisaMasuk && !_memuat)
+                        ? const LinearGradient(
+                            colors: [Color(0xFF10B981), AppColors.primary],
+                          )
+                        : null,
+                    color: (_bisaMasuk && !_memuat)
+                        ? null
+                        : AppColors.borderStrong,
+                    borderRadius: BorderRadius.circular(TokenRadius.sedang),
+                  ),
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(TokenRadius.sedang),
+                      onTap: (_bisaMasuk && !_memuat) ? _masuk : null,
+                      child: SizedBox(
+                        height: 50,
+                        child: Center(
+                          child: _memuat
+                              ? const SizedBox(
+                                  width: 22,
+                                  height: 22,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.5,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : Text(
+                                  'Masuk',
+                                  style: TokenTipografi.subjudul
+                                      .copyWith(color: Colors.white),
+                                ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: TokenJarak.j4),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(LucideIcons.lock,
+                        size: 14, color: AppColors.primary),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        'Data tersimpan aman & tersinkron di cloud',
+                        style: TokenTipografi.keterangan,
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'PharmaPOS v1.0.0 · Apotek binaan KADIN Bengkalis',
+                  textAlign: TextAlign.center,
+                  style: TokenTipografi.keterangan.copyWith(
+                    fontSize: 11,
+                    color: AppColors.textMuted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (desktop) {
+      return Scaffold(
+        body: Container(
+          width: double.infinity,
+          height: double.infinity,
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Color(0xFF10B981),
+                AppColors.primary,
+                Color(0xFF064E3B),
+              ],
+            ),
+          ),
+          child: Stack(
+            children: [
+              Positioned(
+                top: 16,
+                right: 16,
+                child: SafeArea(
+                  child: IconButton(
+                    onPressed: _aturServerDialog,
+                    icon: const Icon(LucideIcons.settings,
+                        color: Colors.white, size: 22),
+                    tooltip: 'Pengaturan Alamat Server',
+                  ),
+                ),
+              ),
+              Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(24),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 420),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Hero(
+                          tag: 'pharmapos_logo',
+                          child: LogoPharmaPos(ukuran: 64, terbalik: true),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'PharmaPOS',
+                          style: TokenTipografi.judul
+                              .copyWith(color: Colors.white, fontSize: 28),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Apotek binaan KADIN Bengkalis',
+                          style: TokenTipografi.tabel.copyWith(
+                              color: Colors.white.withValues(alpha: 0.88)),
+                        ),
+                        const SizedBox(height: 24),
+                        kartuForm,
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     return Scaffold(
       backgroundColor: const Color(0xFFF3F7F5),
       body: SingleChildScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Hero Gradient Emerald seperti video PharmaPOS
             Container(
-              padding: const EdgeInsets.fromLTRB(24, 56, 24, 48),
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 44),
               decoration: const BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                   colors: [
-                    Color(0xFF065F46),
-                    Color(0xFF059669),
                     Color(0xFF10B981),
+                    AppColors.primary,
+                    Color(0xFF064E3B),
                   ],
                 ),
                 borderRadius: BorderRadius.only(
@@ -142,179 +374,47 @@ class _LayarMasukState extends ConsumerState<LayarMasuk> {
                   bottomRight: Radius.circular(32),
                 ),
               ),
-              child: Column(
-                children: [
-                  const LogoPharmaPos(ukuran: 68, terbalik: true),
-                  const SizedBox(height: 14),
-                  Text(
-                    'PharmaPOS',
-                    style: TokenTipografi.judul.copyWith(
-                      color: Colors.white,
-                      fontSize: 28,
+              child: SafeArea(
+                bottom: false,
+                child: Column(
+                  children: [
+                    Align(
+                      alignment: Alignment.topRight,
+                      child: IconButton(
+                        onPressed: _aturServerDialog,
+                        icon: const Icon(LucideIcons.settings,
+                            color: Colors.white, size: 20),
+                        tooltip: 'Pengaturan Alamat Server',
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Apotek Binaan KADIN Bengkalis · Riau',
-                    style: TokenTipografi.tabel.copyWith(
-                      color: Colors.white.withValues(alpha: 0.9),
+                    const Hero(
+                      tag: 'pharmapos_logo',
+                      child: LogoPharmaPos(ukuran: 60, terbalik: true),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 12),
+                    Text(
+                      'PharmaPOS',
+                      style: TokenTipografi.judul.copyWith(
+                        color: Colors.white,
+                        fontSize: 26,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Apotek binaan KADIN Bengkalis',
+                      style: TokenTipografi.tabel.copyWith(
+                        color: Colors.white.withValues(alpha: 0.9),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-            // Floating White Card
             Transform.translate(
               offset: const Offset(0, -28),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(24),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0x14064E3B),
-                        blurRadius: 24,
-                        offset: Offset(0, 8),
-                      ),
-                    ],
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const Text('Masuk', style: TokenTipografi.seksi),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Gunakan akun yang terdaftar di apotek Anda',
-                        style: TokenTipografi.keterangan,
-                      ),
-                      const SizedBox(height: TokenJarak.j4),
-                      if (_pesanGalat != null) ...[
-                        PesanPos(jenis: JenisPesan.bahaya, teks: _pesanGalat!),
-                        const SizedBox(height: TokenJarak.j3),
-                      ],
-                      IsianTeksPos(
-                        controller: _usernameCtrl,
-                        label: 'Username / ID Pegawai',
-                        placeholder: 'contoh: kasir1',
-                        keyboardType: TextInputType.text,
-                      ),
-                      const SizedBox(height: TokenJarak.j3),
-                      IsianTeksPos(
-                        controller: _sandiCtrl,
-                        label: 'Kata sandi',
-                        sembunyikan: !_tampilkanSandi,
-                        akhiran: TextButton(
-                          onPressed: () => setState(
-                              () => _tampilkanSandi = !_tampilkanSandi),
-                          child: Text(
-                            _tampilkanSandi ? 'Sembunyikan' : 'Tampilkan',
-                            style: TokenTipografi.keterangan.copyWith(
-                              color: TokenAksi.utama,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: TokenJarak.j4),
-                      Text(
-                        'Masuk cepat sebagai:',
-                        style: TokenTipografi.keterangan
-                            .copyWith(fontWeight: FontWeight.w600),
-                      ),
-                      const SizedBox(height: TokenJarak.j2),
-                      Row(
-                        children: [
-                          ('Kasir', 'kasir1'),
-                          ('Apoteker', 'apoteker1'),
-                          ('Gudang', 'gudang1'),
-                          ('Owner', 'pemilik1'),
-                        ].map((r) {
-                          final dipilih = _usernameCtrl.text.trim() == r.$2;
-                          return Expanded(
-                            child: Padding(
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 2),
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(8),
-                                onTap: () {
-                                  setState(() {
-                                    _usernameCtrl.text = r.$2;
-                                    if (_sandiCtrl.text.isEmpty) {
-                                      _sandiCtrl.text = 'Demo12345';
-                                    }
-                                  });
-                                },
-                                child: Container(
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 8),
-                                  decoration: BoxDecoration(
-                                    color: dipilih
-                                        ? TokenAksi.utama
-                                        : TokenLatar.halaman,
-                                    borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(
-                                      color: dipilih
-                                          ? TokenAksi.utama
-                                          : TokenGaris.pemisah,
-                                    ),
-                                  ),
-                                  child: Text(
-                                    r.$1,
-                                    textAlign: TextAlign.center,
-                                    style: TokenTipografi.keterangan.copyWith(
-                                      fontWeight: FontWeight.w600,
-                                      color: dipilih
-                                          ? Colors.white
-                                          : TokenTeks.sekunder,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                      const SizedBox(height: TokenJarak.j5),
-                      TombolPos(
-                        label: 'Masuk',
-                        memuat: _memuat,
-                        onPressed: _masuk,
-                      ),
-                      const SizedBox(height: TokenJarak.j3),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Icon(LucideIcons.shieldCheck,
-                              size: 14, color: TokenAksi.utama),
-                          const SizedBox(width: 6),
-                          Text(
-                            'Data tersimpan aman & tersinkron ke server',
-                            style: TokenTipografi.keterangan,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: TokenJarak.j2),
-                      Center(
-                        child: TextButton.icon(
-                          onPressed: _aturServerDialog,
-                          icon: const Icon(LucideIcons.server, size: 14),
-                          label: Text(
-                            'Server: ${ref.watch(klienApiProvider).dio.options.baseUrl}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TokenTipografi.keterangan.copyWith(
-                              color: TokenAksi.utama,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                child: kartuForm,
               ),
             ),
           ],
