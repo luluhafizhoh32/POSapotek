@@ -10,6 +10,7 @@ import '../../../app/token.dart';
 import '../../../inti/aturan_isian.dart';
 import '../../../inti/galat.dart';
 import '../../../inti/klien_api.dart';
+import 'kartu_mode_lokal.dart';
 
 class LayarPengaturan extends ConsumerStatefulWidget {
   const LayarPengaturan({super.key});
@@ -400,6 +401,7 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
                         ],
                       ),
                     ),
+                    const KartuModeLokalPengaturan(),
                   ],
                 ),
               ),

@@ -1,0 +1,502 @@
+import 'dart:convert';
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:share_plus/share_plus.dart';
+import '../../../app/komponen.dart';
+import '../../../app/token.dart';
+import '../../../data/lokal/mesin_lokal_db.dart';
+import '../../../inti/aturan_isian.dart';
+import '../../../inti/klien_api.dart';
+import '../../../inti/mode_aplikasi.dart';
+import '../../../inti/sesi.dart';
+
+/// Kartu khusus Mode Lokal di layar Pengaturan (khusus Owner):
+/// 1. Cadangkan & Pulihkan data (.pharmapos)
+/// 2. Hubungkan ke Server (migrasi satu arah ke backend PostgreSQL)
+class KartuModeLokalPengaturan extends ConsumerStatefulWidget {
+  const KartuModeLokalPengaturan({super.key});
+
+  @override
+  ConsumerState<KartuModeLokalPengaturan> createState() =>
+      _KartuModeLokalPengaturanState();
+}
+
+class _KartuModeLokalPengaturanState
+    extends ConsumerState<KartuModeLokalPengaturan> {
+  bool _sedangCadangkan = false;
+
+  Future<void> _cadangkan() async {
+    setState(() => _sedangCadangkan = true);
+    try {
+      final db = ref.read(mesinLokalDbProvider);
+      final rawJson = await db.eksporPaketCadangan();
+      final tgl = DateTime.now().toIso8601String().sliceSafe(10);
+      final namaBerkas = 'cadangan-apotek-$tgl.pharmapos';
+
+      if (kIsWeb) {
+        await Clipboard.setData(ClipboardData(text: rawJson));
+      } else {
+        final bytes = Uint8List.fromList(utf8.encode(rawJson));
+        final file = XFile.fromData(
+          bytes,
+          name: namaBerkas,
+          mimeType: 'application/json',
+        );
+        await Share.shareXFiles(
+          [file],
+          subject: 'Cadangan Data PharmaPOS ($tgl)',
+          text: 'Simpan berkas $namaBerkas di Google Drive, WhatsApp, atau komputer Anda.',
+        );
+      }
+
+      await ref.read(modeAplikasiProvider.notifier).catatCadanganSekarang();
+      if (!mounted) return;
+      await tampilkanDialogPos<void>(
+        context: context,
+        judul: 'Cadangan Berhasil Dibuat',
+        isi: Text(
+          kIsWeb
+              ? 'Isi berkas cadangan telah disalin ke papan klip (clipboard). Simpan ke berkas teks dengan akhiran .pharmapos di tempat yang aman.'
+              : 'Berkas $namaBerkas siap dibagikan/disimpan. Pastikan Anda menyimpannya di tempat aman (mis. Google Drive).',
+          style: TokenTipografi.dasar,
+        ),
+        tombol: [
+          TombolPos(
+            label: 'Selesai',
+            penuh: false,
+            onPressed: () => Navigator.pop(context),
+          ),
+        ],
+      );
+    } catch (e) {
+      if (!mounted) return;
+      await tampilkanDialogPos<void>(
+        context: context,
+        judul: 'Gagal Mencadangkan',
+        isi: Text('$e', style: TokenTipografi.dasar),
+        tombol: [
+          TombolPos(
+            label: 'Tutup',
+            jenis: JenisTombol.sekunder,
+            penuh: false,
+            onPressed: () => Navigator.pop(context),
+          ),
+        ],
+      );
+    } finally {
+      if (mounted) setState(() => _sedangCadangkan = false);
+    }
+  }
+
+  Future<void> _pulihkan() async {
+    final jsonCtrl = TextEditingController();
+    bool memulihkan = false;
+    String? galat;
+
+    final berhasil = await showDialog<Map<String, int>>(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setLocal) {
+            return AlertDialog(
+              title: const Text('Pulihkan Data (.pharmapos)'),
+              content: SizedBox(
+                width: 420,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(TokenJarak.j3),
+                        decoration: BoxDecoration(
+                          color: AppColors.warningBg,
+                          borderRadius:
+                              BorderRadius.circular(TokenRadius.kecil),
+                          border: Border.all(color: const Color(0xFFFDE68A)),
+                        ),
+                        child: Text(
+                          'Data di HP lama tidak akan ikut berubah. Gunakan satu HP saja agar data tidak terpisah. Seluruh data saat ini di perangkat ini akan diganti dengan isi berkas cadangan.',
+                          style: TokenTipografi.keterangan.copyWith(
+                            color: AppColors.textPrimary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: TokenJarak.j3),
+                      TextField(
+                        controller: jsonCtrl,
+                        maxLines: 6,
+                        decoration: const InputDecoration(
+                          hintText: 'Tempel isi berkas .pharmapos di sini...',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                      if (galat != null) ...[
+                        const SizedBox(height: TokenJarak.j2),
+                        Text(
+                          galat!,
+                          style: TokenTipografi.keterangan
+                              .copyWith(color: AppColors.danger),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TombolPos(
+                  label: 'Batal',
+                  jenis: JenisTombol.sekunder,
+                  penuh: false,
+                  onPressed: memulihkan ? null : () => Navigator.pop(ctx),
+                ),
+                TombolPos(
+                  label: memulihkan ? 'Memulihkan...' : 'Pulihkan',
+                  penuh: false,
+                  onPressed: memulihkan
+                      ? null
+                      : () async {
+                          final raw = jsonCtrl.text.trim();
+                          if (raw.isEmpty) {
+                            setLocal(() =>
+                                galat = 'Isi cadangan tidak boleh kosong.');
+                            return;
+                          }
+                          setLocal(() {
+                            memulihkan = true;
+                            galat = null;
+                          });
+                          try {
+                            final db = ref.read(mesinLokalDbProvider);
+                            final ringkasan =
+                                await db.pulihkanPaketCadangan(raw);
+                            if (ctx.mounted) Navigator.pop(ctx, ringkasan);
+                          } on FormatException catch (e) {
+                            setLocal(() {
+                              memulihkan = false;
+                              galat = e.message;
+                            });
+                          } catch (e) {
+                            setLocal(() {
+                              memulihkan = false;
+                              galat = 'Berkas cadangan tidak valid: $e';
+                            });
+                          }
+                        },
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    if (berhasil != null && mounted) {
+      await tampilkanDialogPos<void>(
+        context: context,
+        judul: 'Pemulihan Berhasil',
+        isi: Text(
+          'Data apotek berhasil dipulihkan (${berhasil['barang'] ?? 0} barang, ${berhasil['batch_barang'] ?? 0} batch, ${berhasil['penjualan'] ?? 0} transaksi).',
+          style: TokenTipografi.dasar,
+        ),
+        tombol: [
+          TombolPos(
+            label: 'Selesai',
+            penuh: false,
+            onPressed: () => Navigator.pop(context),
+          ),
+        ],
+      );
+    }
+  }
+
+  Future<void> _hubungkanKeServer() async {
+    final formKey = GlobalKey<FormState>();
+    final urlCtrl = TextEditingController(text: defaultApiBaseUrl);
+    final usernameCtrl = TextEditingController(text: 'owner');
+    final sandiCtrl = TextEditingController();
+    bool memproses = false;
+    String? galat;
+
+    final hasil = await showDialog<Map<String, dynamic>>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setLocal) {
+            return AlertDialog(
+              title: const Text('Hubungkan ke Server'),
+              content: SizedBox(
+                width: 420,
+                child: SingleChildScrollView(
+                  child: Form(
+                    key: formKey,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'Seluruh data di perangkat ini akan dikirim sekali jalan ke apotek kosong di server. Data lokal tetap disimpan sebagai arsip cadangan.',
+                          style: TokenTipografi.keterangan,
+                        ),
+                        const SizedBox(height: TokenJarak.j3),
+                        IsianTeksPos(
+                          controller: urlCtrl,
+                          label: 'Alamat Server *',
+                          placeholder: 'https://apotek.contoh.id/api/v1',
+                          maxLength: 200,
+                          keyboardType: TextInputType.url,
+                          validator: ValidasiIsian.urlServer,
+                        ),
+                        const SizedBox(height: TokenJarak.j3),
+                        IsianTeksPos(
+                          controller: usernameCtrl,
+                          label: 'Username Owner di Server *',
+                          placeholder: 'owner',
+                          maxLength: 32,
+                          validator: ValidasiIsian.username,
+                        ),
+                        const SizedBox(height: TokenJarak.j3),
+                        IsianKataSandi(
+                          controller: sandiCtrl,
+                          label: 'Kata Sandi Owner di Server *',
+                          placeholder: 'Masukkan kata sandi',
+                          cekKekuatan: false,
+                        ),
+                        if (galat != null) ...[
+                          const SizedBox(height: TokenJarak.j2),
+                          Text(
+                            galat!,
+                            style: TokenTipografi.keterangan
+                                .copyWith(color: AppColors.danger),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              actions: [
+                TombolPos(
+                  label: 'Batal',
+                  jenis: JenisTombol.sekunder,
+                  penuh: false,
+                  onPressed: memproses ? null : () => Navigator.pop(ctx),
+                ),
+                TombolPos(
+                  label: memproses ? 'Mengirim Data...' : 'Kirim & Hubungkan',
+                  penuh: false,
+                  onPressed: memproses
+                      ? null
+                      : () async {
+                          if (!(formKey.currentState?.validate() ?? false)) {
+                            return;
+                          }
+                          setLocal(() {
+                            memproses = true;
+                            galat = null;
+                          });
+                          try {
+                            final rawUrl = urlCtrl.text
+                                .trim()
+                                .replaceAll(RegExp(r'/+$'), '');
+                            final baseUrl = rawUrl.endsWith('/api/v1')
+                                ? rawUrl
+                                : '$rawUrl/api/v1';
+
+                            final dioServer = Dio(
+                              BaseOptions(
+                                baseUrl: baseUrl,
+                                connectTimeout: const Duration(seconds: 10),
+                                receiveTimeout: const Duration(seconds: 30),
+                                headers: {'Content-Type': 'application/json'},
+                              ),
+                            );
+
+                            // 1. Uji koneksi server
+                            await dioServer.get('/kesehatan');
+
+                            // 2. Login Owner di server
+                            final loginRes = await dioServer.post(
+                              '/auth/masuk',
+                              data: {
+                                'username': usernameCtrl.text.trim(),
+                                'kata_sandi': sandiCtrl.text,
+                              },
+                            );
+                            final loginData =
+                                loginRes.data['data'] as Map<String, dynamic>;
+                            final tokenAkses =
+                                loginData['token_akses'] as String;
+                            final tokenSegar =
+                                loginData['token_segar'] as String;
+                            final penggunaServer = PenggunaSesi.dariJson(
+                              loginData['pengguna'] as Map<String, dynamic>,
+                            );
+
+                            // 3. Kemas data lokal (.pharmapos) & kirim ke server
+                            final db = ref.read(mesinLokalDbProvider);
+                            final rawJson = await db.eksporPaketCadangan();
+                            final payload =
+                                jsonDecode(rawJson) as Map<String, dynamic>;
+
+                            final imporRes = await dioServer.post(
+                              '/impor/data-lokal',
+                              data: payload,
+                              options: Options(
+                                headers: {
+                                  'Authorization': 'Bearer $tokenAkses',
+                                },
+                              ),
+                            );
+                            final ringkasan = (imporRes.data['data']
+                                ['ringkasan'] as Map<String, dynamic>);
+
+                            // 4. Beralih ke Mode Server (basis data lokal tetap utuh sebagai arsip!)
+                            await ref
+                                .read(modeAplikasiProvider.notifier)
+                                .aturModeServer(baseUrl);
+                            await ref.read(sesiProvider.notifier).simpanMasuk(
+                                  tokenAkses: tokenAkses,
+                                  tokenSegar: tokenSegar,
+                                  pengguna: penggunaServer,
+                                );
+
+                            if (ctx.mounted) Navigator.pop(ctx, ringkasan);
+                          } on DioException catch (e) {
+                            final msg = (e.response?.data is Map &&
+                                    e.response?.data['galat'] is Map)
+                                ? e.response!.data['galat']['pesan']?.toString()
+                                : null;
+                            setLocal(() {
+                              memproses = false;
+                              galat = msg ??
+                                  'Tidak dapat terhubung ke server. Periksa alamat URL dan koneksi internet.';
+                            });
+                          } catch (e) {
+                            setLocal(() {
+                              memproses = false;
+                              galat = 'Gagal memigrasi data: $e';
+                            });
+                          }
+                        },
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    if (hasil != null && mounted) {
+      await tampilkanDialogPos<void>(
+        context: context,
+        judul: 'Terhubung ke Server!',
+        isi: Text(
+          'Migrasi selesai (${hasil['pemasok'] ?? 0} pemasok, ${hasil['barang'] ?? 0} barang, ${hasil['batch_barang'] ?? 0} batch, ${hasil['penjualan'] ?? 0} transaksi, ${hasil['jurnal'] ?? 0} jurnal). Aplikasi sekarang berjalan dalam Mode Server.',
+          style: TokenTipografi.dasar,
+        ),
+        tombol: [
+          TombolPos(
+            label: 'Selesai',
+            penuh: false,
+            onPressed: () => Navigator.pop(context),
+          ),
+        ],
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final modeState = ref.watch(modeAplikasiProvider);
+    if (!modeState.adalahLokal) return const SizedBox.shrink();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: TokenJarak.j4),
+        Container(
+          padding: const EdgeInsets.all(TokenJarak.j4),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(TokenRadius.sedang),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Cadangkan & Pulihkan Data (Mode Lokal)',
+                  style: TokenTipografi.subjudul),
+              const SizedBox(height: TokenJarak.j2),
+              Text(
+                'Data apotek disimpan di perangkat ini. Buat cadangan berkala (.pharmapos) agar data aman jika HP rusak atau berganti.',
+                style: TokenTipografi.keterangan,
+              ),
+              if (modeState.terakhirCadanganPada != null) ...[
+                const SizedBox(height: TokenJarak.j2),
+                Text(
+                  'Cadangan terakhir: ${modeState.terakhirCadanganPada!.sliceSafe(10)}',
+                  style: TokenTipografi.keterangan.copyWith(
+                    color: AppColors.primary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+              const SizedBox(height: TokenJarak.j3),
+              TombolPos(
+                label: 'Cadangkan Data (.pharmapos)',
+                ikon: LucideIcons.download,
+                memuat: _sedangCadangkan,
+                onPressed: _cadangkan,
+              ),
+              const SizedBox(height: TokenJarak.j2),
+              TombolPos(
+                label: 'Pulihkan dari File Cadangan',
+                ikon: LucideIcons.upload,
+                jenis: JenisTombol.sekunder,
+                onPressed: _pulihkan,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: TokenJarak.j4),
+        Container(
+          padding: const EdgeInsets.all(TokenJarak.j4),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(TokenRadius.sedang),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Hubungkan ke Server', style: TokenTipografi.subjudul),
+              const SizedBox(height: TokenJarak.j2),
+              Text(
+                'Jika apotek sudah memiliki server dan ingin memakai beberapa HP/kasir sekaligus, kirim seluruh data lokal ke server di sini.',
+                style: TokenTipografi.keterangan,
+              ),
+              const SizedBox(height: TokenJarak.j3),
+              TombolPos(
+                label: 'Pindahkan Data & Hubungkan ke Server',
+                ikon: LucideIcons.server,
+                jenis: JenisTombol.sekunder,
+                onPressed: _hubungkanKeServer,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+extension on String {
+  String sliceSafe(int maxLen) => length <= maxLen ? this : substring(0, maxLen);
+}

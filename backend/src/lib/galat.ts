@@ -10,6 +10,7 @@ export type KodeGalat =
   | 'PENGESAH_SAMA_DENGAN_PENGAJU'
   | 'TIDAK_DITEMUKAN'
   | 'DUPLIKAT'
+  | 'APOTEK_SUDAH_BERISI'
   | 'KUNCI_IDEMPOTEN_BENTROK'
   | 'FAKTUR_SUDAH_ADA'
   | 'BATCH_SUDAH_ADA'
@@ -52,6 +53,10 @@ export const PETA_GALAT: Record<KodeGalat, { status: number; pesan: string }> = 
   PENGESAH_SAMA_DENGAN_PENGAJU: { status: 403, pesan: 'Pengesah tidak boleh sama dengan pengaju.' },
   TIDAK_DITEMUKAN: { status: 404, pesan: 'Data tidak ditemukan.' },
   DUPLIKAT: { status: 409, pesan: 'Data sudah ada.' },
+  APOTEK_SUDAH_BERISI: {
+    status: 409,
+    pesan: 'Apotek di server sudah berisi data. Impor hanya dapat dilakukan ke apotek kosong.',
+  },
   KUNCI_IDEMPOTEN_BENTROK: { status: 409, pesan: 'Permintaan ini bertabrakan dengan permintaan sebelumnya.' },
   FAKTUR_SUDAH_ADA: { status: 409, pesan: 'Nomor faktur ini sudah pernah dicatat.' },
   BATCH_SUDAH_ADA: { status: 409, pesan: 'Nomor batch ini sudah ada untuk barang tersebut.' },

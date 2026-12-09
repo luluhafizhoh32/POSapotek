@@ -31,12 +31,13 @@ import { ruteAudit } from './modul/audit/rute.js';
 import { ruteAi } from './modul/ai/rute.js';
 import { ruteOperasionalV2 } from './modul/operasionalV2/rute.js';
 import { ruteKeuanganLanjutan } from './modul/keuanganLanjutan/rute.js';
+import { ruteImpor } from './modul/impor/rute.js';
 
 export async function bangunServer(): Promise<FastifyInstance> {
   const env = getEnv();
 
   const app = Fastify({
-    bodyLimit: 1024 * 1024, // 1 MB
+    bodyLimit: 10 * 1024 * 1024, // 10 MB untuk impor data lokal .pharmapos
     logger: {
       level: env.NODE_ENV === 'test' ? 'silent' : 'info',
       redact: {
@@ -160,6 +161,7 @@ export async function bangunServer(): Promise<FastifyInstance> {
       await api.register(ruteAi);
       await api.register(ruteOperasionalV2);
       await api.register(ruteKeuanganLanjutan);
+      await api.register(ruteImpor);
     },
     { prefix: '/api/v1' },
   );
