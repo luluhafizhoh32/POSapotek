@@ -8,6 +8,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../fitur/ai/tampilan/layar_ai_insight.dart';
 import '../fitur/ai/tampilan/layar_cek_interaksi_ai.dart';
 import '../fitur/auth/tampilan/layar_auth.dart';
+import '../fitur/auth/tampilan/layar_splash.dart';
 import '../fitur/dev/layar_katalog_komponen.dart';
 import '../fitur/keuangan/tampilan/layar_keuangan.dart';
 import '../fitur/laporan/tampilan/layar_laporan.dart';
@@ -29,15 +30,29 @@ import '../inti/sesi.dart';
 import 'komponen_v2.dart';
 import 'token.dart';
 
+class _SesiRefreshListenable extends ChangeNotifier {
+  void segarkan() => notifyListeners();
+}
+
 final routerProvider = Provider<GoRouter>((ref) {
-  final sesi = ref.watch(sesiProvider);
+  final refresh = _SesiRefreshListenable();
+  ref.listen<SesiState>(sesiProvider, (_, __) => refresh.segarkan());
+  ref.onDispose(refresh.dispose);
 
   return GoRouter(
-    initialLocation: '/beranda',
+    initialLocation: '/splash',
+    refreshListenable: refresh,
     redirect: (ctx, state) {
-      if (!sesi.sudahMuat) return null;
+      final sesi = ref.read(sesiProvider);
+      final diSplash = state.matchedLocation == '/splash';
       final diMasuk = state.matchedLocation == '/masuk';
       final diWajibSandi = state.matchedLocation == '/wajib-ganti-sandi';
+
+      if (!sesi.sudahMuat) {
+        return diSplash ? null : '/splash';
+      }
+      // Biarkan layar splash menyelesaikan animasi & verifikasi /auth/saya sendiri
+      if (diSplash) return null;
 
       if (!sesi.terautentikasi) {
         return diMasuk ? null : '/masuk';
@@ -51,12 +66,41 @@ final routerProvider = Provider<GoRouter>((ref) {
       return null;
     },
     routes: [
-      GoRoute(path: '/masuk', builder: (_, __) => const LayarMasuk()),
+      GoRoute(
+        path: '/splash',
+        builder: (_, __) => const LayarSplash(),
+      ),
+      GoRoute(
+        path: '/masuk',
+        pageBuilder: (ctx, state) => CustomTransitionPage(
+          key: state.pageKey,
+          transitionDuration: const Duration(milliseconds: 350),
+          child: const LayarMasuk(),
+          transitionsBuilder: (_, anim, __, child) =>
+              FadeTransition(opacity: anim, child: child),
+        ),
+      ),
       GoRoute(
         path: '/wajib-ganti-sandi',
         builder: (_, __) => const LayarGantiSandi(wajib: true),
       ),
-      GoRoute(path: '/beranda', builder: (_, __) => const CangkangUtama()),
+      GoRoute(
+        path: '/beranda',
+        pageBuilder: (ctx, state) => CustomTransitionPage(
+          key: state.pageKey,
+          transitionDuration: const Duration(milliseconds: 350),
+          child: const CangkangUtama(),
+          transitionsBuilder: (_, anim, __, child) => FadeTransition(
+            opacity: anim,
+            child: ScaleTransition(
+              scale: Tween<double>(begin: 0.97, end: 1.0).animate(
+                CurvedAnimation(parent: anim, curve: Curves.easeOutCubic),
+              ),
+              child: child,
+            ),
+          ),
+        ),
+      ),
       if (kDebugMode)
         GoRoute(
           path: '/dev/components',
@@ -155,10 +199,12 @@ class _CangkangUtamaState extends ConsumerState<CangkangUtama>
         .length;
     final ditahanCount = ref.watch(ditahanProvider).length;
 
-    final tabs = _bangunTabUntukPeran(pengguna.peran, antreanCount, ditahanCount);
+    final tabs =
+        _bangunTabUntukPeran(pengguna.peran, antreanCount, ditahanCount);
     final idxAman = _indeks.clamp(0, tabs.length - 1);
+    final modeOffline = ref.watch(modeOfflineSesiProvider);
 
-    return ResponsiveScaffold(
+    final scaffold = ResponsiveScaffold(
       indeksAktif: idxAman,
       onPilihTab: (i) => setState(() => _indeks = i),
       namaApotek: pengguna.apotekNama,
@@ -188,6 +234,43 @@ class _CangkangUtamaState extends ConsumerState<CangkangUtama>
           grup: grup,
         );
       }).toList(),
+    );
+
+    if (!modeOffline) return scaffold;
+
+    return Column(
+      children: [
+        Material(
+          color: AppColors.warningBg,
+          child: SafeArea(
+            bottom: false,
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              decoration: const BoxDecoration(
+                border: Border(bottom: BorderSide(color: Color(0xFFFDE68A))),
+              ),
+              child: Row(
+                children: [
+                  const Icon(LucideIcons.wifiOff,
+                      size: 15, color: AppColors.warning),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Mode offline — data sementara memakai sesi tersimpan.',
+                      style: TokenTipografi.keterangan.copyWith(
+                        color: AppColors.textPrimary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        Expanded(child: scaffold),
+      ],
     );
   }
 

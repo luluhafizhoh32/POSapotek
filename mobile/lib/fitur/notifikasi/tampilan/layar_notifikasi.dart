@@ -260,36 +260,38 @@ class LayarAkun extends ConsumerWidget {
             label: 'Keluar',
             jenis: JenisTombol.bahaya,
             onPressed: () async {
-              if (antrean.isNotEmpty) {
-                final keluar = await tampilkanDialogPos<bool>(
-                  context: context,
-                  judul: 'Keluar',
-                  isi: Text(
-                    'Ada ${antrean.length} transaksi belum terkirim.',
-                    style: TokenTipografi.dasar,
+              final adaAntrean = antrean.isNotEmpty;
+              final keluar = await tampilkanDialogPos<bool>(
+                context: context,
+                judul: 'Keluar dari akun?',
+                isi: Text(
+                  adaAntrean
+                      ? 'Ada ${antrean.length} transaksi offline belum terkirim. Jika keluar sekarang, antrean tersebut akan dihapus.'
+                      : 'Anda perlu masuk kembali menggunakan username dan kata sandi untuk mengakses aplikasi.',
+                  style: TokenTipografi.dasar,
+                ),
+                tombol: [
+                  TombolPos(
+                    label: 'Batal',
+                    jenis: JenisTombol.sekunder,
+                    penuh: false,
+                    onPressed: () => Navigator.pop(context, false),
                   ),
-                  tombol: [
-                    TombolPos(
-                      label: 'Batal',
-                      jenis: JenisTombol.sekunder,
-                      penuh: false,
-                      onPressed: () => Navigator.pop(context, false),
-                    ),
-                    TombolPos(
-                      label: 'Keluar dan Hapus Antrean',
-                      jenis: JenisTombol.bahaya,
-                      penuh: false,
-                      onPressed: () => Navigator.pop(context, true),
-                    ),
-                  ],
-                );
-                if (keluar != true) return;
-                if (pengguna != null) {
-                  await ref
-                      .read(basisDataLokalProvider)
-                      .hapusSemuaAntreanPengguna(pengguna.id);
-                }
+                  TombolPos(
+                    label: adaAntrean ? 'Keluar dan Hapus Antrean' : 'Keluar',
+                    jenis: JenisTombol.bahaya,
+                    penuh: false,
+                    onPressed: () => Navigator.pop(context, true),
+                  ),
+                ],
+              );
+              if (keluar != true) return;
+              if (adaAntrean && pengguna != null) {
+                await ref
+                    .read(basisDataLokalProvider)
+                    .hapusSemuaAntreanPengguna(pengguna.id);
               }
+              ref.read(modeOfflineSesiProvider.notifier).state = false;
               await ref.read(authRepositoriProvider).keluar();
             },
           ),

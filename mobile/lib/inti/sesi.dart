@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'penyimpan_stub.dart' if (dart.library.js_interop) 'penyimpan_web.dart'
+    as penyimpan_impl;
 
 class PenggunaSesi {
   final int id;
@@ -76,19 +77,8 @@ abstract interface class PenyimpanAman {
   Future<void> delete({required String key});
 }
 
-class PenyimpanFlutterSecure implements PenyimpanAman {
-  final FlutterSecureStorage _storage = const FlutterSecureStorage();
-
-  @override
-  Future<String?> read({required String key}) => _storage.read(key: key);
-
-  @override
-  Future<void> write({required String key, required String value}) =>
-      _storage.write(key: key, value: value);
-
-  @override
-  Future<void> delete({required String key}) => _storage.delete(key: key);
-}
+/// Penanda bahwa aplikasi masuk memakai sesi lokal karena server tidak terjangkau (offline).
+final modeOfflineSesiProvider = StateProvider<bool>((ref) => false);
 
 class SesiState {
   final bool sudahMuat;
@@ -196,6 +186,11 @@ class SesiNotifier extends StateNotifier<SesiState> {
     state = state.copyWith(printerMac: mac, printerNama: nama);
   }
 
+  Future<void> perbaruiPengguna(PenggunaSesi pengguna) async {
+    await _penyimpan.write(key: _kPengguna, value: jsonEncode(pengguna.keJson()));
+    state = state.copyWith(pengguna: pengguna, sudahMuat: true);
+  }
+
   Future<void> hapusSesi() async {
     await _penyimpan.delete(key: _kAkses);
     await _penyimpan.delete(key: _kSegar);
@@ -205,5 +200,5 @@ class SesiNotifier extends StateNotifier<SesiState> {
 }
 
 final sesiProvider = StateNotifierProvider<SesiNotifier, SesiState>((ref) {
-  return SesiNotifier(PenyimpanFlutterSecure());
+  return SesiNotifier(penyimpan_impl.buatPenyimpanAmanBawaan());
 });
