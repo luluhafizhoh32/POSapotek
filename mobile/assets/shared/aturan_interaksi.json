@@ -1,0 +1,58 @@
+[
+  {
+    "obatA": ["simvastatin", "atorvastatin", "lovastatin"],
+    "obatB": ["klaritromisin", "clarithromycin", "eritromisin", "erythromycin"],
+    "judul": "Simvastatin + Klaritromisin",
+    "tingkat": "tinggi",
+    "mekanisme": "Klaritromisin menghambat enzim CYP3A4 sehingga kadar statin meningkat tajam dan memicu risiko miopati serta rabdomiolisis.",
+    "saran": "Konfirmasi ke dokter penulis resep sebelum diserahkan (bahan diskusi dengan dokter: pertimbangkan penundaan statin sementara atau penyesuaian regimen terapi)."
+  },
+  {
+    "obatA": ["simvastatin"],
+    "obatB": ["amlodipin", "amlodipine"],
+    "judul": "Simvastatin + Amlodipin",
+    "tingkat": "sedang",
+    "mekanisme": "Amlodipin meningkatkan paparan sistemik simvastatin sehingga meningkatkan risiko nyeri otot (miopati).",
+    "saran": "Konfirmasi ke dokter penulis resep terkait pemakaian bersamaan, serta edukasi pasien untuk melapor bila muncul nyeri otot atau kram."
+  },
+  {
+    "obatA": ["warfarin", "acenocoumarol"],
+    "obatB": ["ibuprofen", "asam mefenamat", "natrium diklofenak", "ketoprofen", "meloxicam", "aspirin"],
+    "judul": "Warfarin + NSAID",
+    "tingkat": "tinggi",
+    "mekanisme": "Kombinasi antikoagulan dan antiinflamasi meningkatkan risiko perdarahan saluran cerna secara signifikan.",
+    "saran": "Konfirmasi ke dokter penulis resep sebelum diserahkan (bahan diskusi dengan dokter: evaluasi analgesik alternatif dan pemantauan INR pasien)."
+  },
+  {
+    "obatA": ["omeprazole", "omeprazol", "esomeprazole"],
+    "obatB": ["clopidogrel", "klopidogrel"],
+    "judul": "Omeprazole + Clopidogrel",
+    "tingkat": "tinggi",
+    "mekanisme": "Omeprazole menghambat CYP2C19 yang dibutuhkan untuk mengaktifkan clopidogrel, menurunkan efek antiplatelet.",
+    "saran": "Konfirmasi ke dokter penulis resep sebelum diserahkan (bahan diskusi dengan dokter: opsi PPI lain atau penyesuaian regimen pelindung lambung)."
+  },
+  {
+    "obatA": ["ciprofloxacin", "siprofloksasin", "levofloxacin"],
+    "obatB": ["antasida", "aluminium hidroksida", "magnesium hidroksida", "kalsium", "zinc"],
+    "judul": "Ciprofloxacin + Antasida / Mineral",
+    "tingkat": "sedang",
+    "mekanisme": "Ion kation divalen/trivalen pada antasida membentuk khelat dengan kuinolon sehingga absorpsi antibiotik turun drastis.",
+    "saran": "Edukasi pasien tentang jeda minum obat minimal 2 jam sebelum atau 6 jam sesudah mengonsumsi antasida/suplemen mineral."
+  },
+  {
+    "obatA": ["captopril", "kaptopril", "lisinopril", "ramipril", "candersartan", "valsartan"],
+    "obatB": ["spironolakton", "spironolactone", "kalium", "ksr"],
+    "judul": "ACE Inhibitor / ARB + Spironolakton",
+    "tingkat": "sedang",
+    "mekanisme": "Kedua obat menahan ekskresi kalium di ginjal sehingga meningkatkan risiko hiperkalemia.",
+    "saran": "Konfirmasi ke dokter penulis resep mengenai pemantauan kadar kalium/fungsi ginjal, dan edukasi pasien terkait gejala kelemahan otot atau kesemutan."
+  },
+  {
+    "obatA": ["amoxicillin", "amoksisilin", "ampicillin"],
+    "obatB": ["allopurinol", "alopurinol"],
+    "judul": "Amoxicillin + Allopurinol",
+    "tingkat": "rendah",
+    "mekanisme": "Penggunaan bersamaan dapat meningkatkan insiden ruam kulit hipersensitivitas.",
+    "saran": "Edukasi pasien agar segera menghubungi dokter atau apoteker bila muncul ruam kemerahan pada kulit."
+  }
+]

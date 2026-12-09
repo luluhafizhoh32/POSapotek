@@ -39,3 +39,6 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/shared/aturan_interaksi.json
+    - assets/shared/konstanta.json

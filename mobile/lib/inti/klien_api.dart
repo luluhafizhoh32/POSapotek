@@ -7,6 +7,8 @@ import 'sesi.dart';
 
 const String _envApiBaseUrl = String.fromEnvironment('API_BASE_URL', defaultValue: '');
 
+bool get adaEnvApiBaseUrl => _envApiBaseUrl.isNotEmpty;
+
 String get defaultApiBaseUrl {
   if (_envApiBaseUrl.isNotEmpty) return _envApiBaseUrl;
   return kIsWeb ? 'http://localhost:3000/api/v1' : 'http://10.0.2.2:3000/api/v1';

@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { withApotek } from '../../db/withApotek.js';
@@ -18,78 +21,14 @@ interface AturanInteraksi {
   saran: string;
 }
 
-const BASIS_INTERAKSI: AturanInteraksi[] = [
-  {
-    obatA: ['simvastatin', 'atorvastatin', 'lovastatin'],
-    obatB: ['klaritromisin', 'clarithromycin', 'eritromisin', 'erythromycin'],
-    judul: 'Simvastatin + Klaritromisin',
-    tingkat: 'tinggi',
-    mekanisme:
-      'Klaritromisin menghambat enzim CYP3A4 sehingga kadar statin dalam darah meningkat tajam — risiko miopati & rabdomiolisis.',
-    saran:
-      'Konfirmasi ke dokter penulis resep sebelum obat diserahkan (bahan diskusi dengan dokter: penundaan sementara statin atau opsi antibiotik lain).',
-  },
-  {
-    obatA: ['simvastatin'],
-    obatB: ['amlodipin', 'amlodipine'],
-    judul: 'Simvastatin + Amlodipin',
-    tingkat: 'sedang',
-    mekanisme:
-      'Amlodipin meningkatkan paparan sistemik simvastatin sehingga meningkatkan risiko nyeri otot (miopati).',
-    saran:
-      'Konfirmasi ke dokter penulis resep terkait pemakaian bersamaan, serta edukasi pasien untuk melapor bila muncul nyeri otot atau kram.',
-  },
-  {
-    obatA: ['warfarin'],
-    obatB: ['aspirin', 'ibuprofen', 'asam mefenamat', 'natrium diklofenak', 'meloxicam'],
-    judul: 'Warfarin + NSAID / Aspirin',
-    tingkat: 'tinggi',
-    mekanisme:
-      'Kombinasi antikoagulan dan antiinflamasi meningkatkan risiko perdarahan saluran cerna secara signifikan.',
-    saran:
-      'Konfirmasi ke dokter penulis resep sebelum diserahkan (bahan diskusi dengan dokter: evaluasi analgesik alternatif dan pemantauan INR pasien).',
-  },
-  {
-    obatA: ['omeprazole', 'omeprazol', 'esomeprazole'],
-    obatB: ['clopidogrel', 'klopidogrel'],
-    judul: 'Omeprazole + Clopidogrel',
-    tingkat: 'tinggi',
-    mekanisme:
-      'Omeprazole menghambat CYP2C19 yang dibutuhkan untuk mengaktifkan clopidogrel, menurunkan efek antiplatelet.',
-    saran:
-      'Konfirmasi ke dokter penulis resep sebelum diserahkan (bahan diskusi dengan dokter: opsi PPI lain atau penyesuaian regimen pelindung lambung).',
-  },
-  {
-    obatA: ['ciprofloxacin', 'siprofloksasin', 'levofloxacin'],
-    obatB: ['antasida', 'aluminium hidroksida', 'magnesium hidroksida', 'kalsium', 'zinc'],
-    judul: 'Ciprofloxacin + Antasida / Mineral',
-    tingkat: 'sedang',
-    mekanisme:
-      'Ion kation divalen/trivalen pada antasida membentuk khelat dengan kuinolon sehingga absorpsi antibiotik turun drastis.',
-    saran:
-      'Edukasi pasien tentang jeda minum obat minimal 2 jam sebelum atau 6 jam sesudah mengonsumsi antasida/suplemen mineral.',
-  },
-  {
-    obatA: ['captopril', 'kaptopril', 'lisinopril', 'ramipril', 'candersartan', 'valsartan'],
-    obatB: ['spironolakton', 'spironolactone', 'kalium', 'ksr'],
-    judul: 'ACE Inhibitor / ARB + Spironolakton',
-    tingkat: 'sedang',
-    mekanisme:
-      'Kedua obat menahan ekskresi kalium di ginjal sehingga meningkatkan risiko hiperkalemia.',
-    saran:
-      'Konfirmasi ke dokter penulis resep mengenai pemantauan kadar kalium/fungsi ginjal, dan edukasi pasien terkait gejala kelemahan otot atau kesemutan.',
-  },
-  {
-    obatA: ['amoxicillin', 'amoksisilin', 'ampicillin'],
-    obatB: ['allopurinol', 'alopurinol'],
-    judul: 'Amoxicillin + Allopurinol',
-    tingkat: 'rendah',
-    mekanisme:
-      'Penggunaan bersamaan dapat meningkatkan insiden ruam kulit hipersensitivitas.',
-    saran:
-      'Edukasi pasien agar segera menghubungi dokter atau apoteker bila muncul ruam kemerahan pada kulit.',
-  },
-];
+const __dirnameAi = path.dirname(fileURLToPath(import.meta.url));
+const pathAturanInteraksi = path.resolve(
+  __dirnameAi,
+  '../../../../shared/aturan_interaksi.json',
+);
+const BASIS_INTERAKSI: AturanInteraksi[] = JSON.parse(
+  fs.readFileSync(pathAturanInteraksi, 'utf8'),
+) as AturanInteraksi[];
 
 const skemaCekInteraksi = z.object({
   daftar_obat: z.array(z.string().trim().min(1)).min(1).max(30),

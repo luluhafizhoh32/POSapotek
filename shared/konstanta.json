@@ -1,0 +1,25 @@
+{
+  "bagan_akun": [
+    { "kode": "1110", "nama": "Kas", "tipe": "aset", "saldo_normal": "debit" },
+    { "kode": "1120", "nama": "Bank & QRIS", "tipe": "aset", "saldo_normal": "debit" },
+    { "kode": "1140", "nama": "Persediaan Obat", "tipe": "aset", "saldo_normal": "debit" },
+    { "kode": "1141", "nama": "Cadangan Penurunan Persediaan", "tipe": "aset", "saldo_normal": "kredit" },
+    { "kode": "1210", "nama": "Peralatan Apotek", "tipe": "aset", "saldo_normal": "debit" },
+    { "kode": "1211", "nama": "Akumulasi Penyusutan Peralatan", "tipe": "aset", "saldo_normal": "kredit" },
+    { "kode": "2110", "nama": "Utang Usaha (PBF)", "tipe": "liabilitas", "saldo_normal": "kredit" },
+    { "kode": "2120", "nama": "Utang Beban", "tipe": "liabilitas", "saldo_normal": "kredit" },
+    { "kode": "3110", "nama": "Modal Pemilik", "tipe": "ekuitas", "saldo_normal": "kredit" },
+    { "kode": "3120", "nama": "Prive Pemilik", "tipe": "ekuitas", "saldo_normal": "debit" },
+    { "kode": "3200", "nama": "Laba Ditahan", "tipe": "ekuitas", "saldo_normal": "kredit" },
+    { "kode": "4110", "nama": "Penjualan Obat", "tipe": "pendapatan", "saldo_normal": "kredit" },
+    { "kode": "5110", "nama": "Harga Pokok Penjualan (HPP)", "tipe": "beban", "saldo_normal": "debit" },
+    { "kode": "5120", "nama": "Kerugian Pengurangan Stok", "tipe": "beban", "saldo_normal": "debit" },
+    { "kode": "5130", "nama": "Beban Penyusutan", "tipe": "beban", "saldo_normal": "debit" },
+    { "kode": "5210", "nama": "Beban Gaji & Operasional", "tipe": "beban", "saldo_normal": "debit" },
+    { "kode": "5220", "nama": "Beban Listrik, Air & Sewa", "tipe": "beban", "saldo_normal": "debit" },
+    { "kode": "5240", "nama": "Beban Lain-lain", "tipe": "beban", "saldo_normal": "debit" }
+  ],
+  "batas_near_expired_default_hari": 90,
+  "peran": ["pemilik", "apa", "staf_gudang", "kasir"],
+  "satuan_obat": ["strip", "tablet", "kapsul", "botol", "tube", "sachet", "box", "ampul", "vial", "pcs"]
+}
