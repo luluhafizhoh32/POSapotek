@@ -8,6 +8,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../fitur/ai/tampilan/layar_ai_insight.dart';
 import '../fitur/ai/tampilan/layar_cek_interaksi_ai.dart';
 import '../fitur/auth/tampilan/layar_auth.dart';
+import '../fitur/auth/tampilan/layar_mulai_mode.dart';
 import '../fitur/auth/tampilan/layar_splash.dart';
 import '../fitur/dev/layar_katalog_komponen.dart';
 import '../fitur/keuangan/tampilan/layar_keuangan.dart';
@@ -26,6 +27,7 @@ import '../fitur/penjualan/tampilan/layar_ditahan.dart';
 import '../fitur/penjualan/tampilan/layar_penjualan.dart';
 import '../inti/antrean.dart';
 import '../inti/klien_api.dart';
+import '../inti/mode_aplikasi.dart';
 import '../inti/sesi.dart';
 import 'komponen_v2.dart';
 import 'token.dart';
@@ -37,6 +39,8 @@ class _SesiRefreshListenable extends ChangeNotifier {
 final routerProvider = Provider<GoRouter>((ref) {
   final refresh = _SesiRefreshListenable();
   ref.listen<SesiState>(sesiProvider, (_, __) => refresh.segarkan());
+  ref.listen<ModeAplikasiState>(
+      modeAplikasiProvider, (_, __) => refresh.segarkan());
   ref.onDispose(refresh.dispose);
 
   return GoRouter(
@@ -44,15 +48,22 @@ final routerProvider = Provider<GoRouter>((ref) {
     refreshListenable: refresh,
     redirect: (ctx, state) {
       final sesi = ref.read(sesiProvider);
+      final modeState = ref.read(modeAplikasiProvider);
       final diSplash = state.matchedLocation == '/splash';
+      final diMulai = state.matchedLocation == '/mulai';
       final diMasuk = state.matchedLocation == '/masuk';
       final diWajibSandi = state.matchedLocation == '/wajib-ganti-sandi';
 
-      if (!sesi.sudahMuat) {
+      if (!sesi.sudahMuat || !modeState.sudahMuat) {
         return diSplash ? null : '/splash';
       }
       // Biarkan layar splash menyelesaikan animasi & verifikasi /auth/saya sendiri
       if (diSplash) return null;
+
+      if (modeState.mode == ModeAplikasi.belumDipilih) {
+        return diMulai ? null : '/mulai';
+      }
+      if (diMulai) return null;
 
       if (!sesi.terautentikasi) {
         return diMasuk ? null : '/masuk';
@@ -69,6 +80,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/splash',
         builder: (_, __) => const LayarSplash(),
+      ),
+      GoRoute(
+        path: '/mulai',
+        builder: (_, __) => const LayarMulaiMode(),
       ),
       GoRoute(
         path: '/masuk',

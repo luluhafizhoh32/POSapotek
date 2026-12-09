@@ -1,3 +1,4 @@
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -7,6 +8,7 @@ import '../../../inti/aturan_isian.dart';
 import '../../../inti/format.dart';
 import '../../../inti/galat.dart';
 import '../../../inti/klien_api.dart';
+import '../../../inti/mode_aplikasi.dart';
 import '../data/auth_repositori.dart';
 
 class LayarMasuk extends ConsumerStatefulWidget {
@@ -91,6 +93,15 @@ class _LayarMasukState extends ConsumerState<LayarMasuk>
       ),
       tombol: [
         TombolPos(
+          label: 'Pilih Mode',
+          jenis: JenisTombol.sekunder,
+          penuh: false,
+          onPressed: () {
+            Navigator.pop(context);
+            context.go('/mulai');
+          },
+        ),
+        TombolPos(
           label: 'Batal',
           jenis: JenisTombol.sekunder,
           penuh: false,
@@ -108,14 +119,12 @@ class _LayarMasukState extends ConsumerState<LayarMasuk>
       ],
     );
     if (baru != null && baru.isNotEmpty && mounted) {
-      var url = baru;
-      if (!url.endsWith('/api/v1')) {
-        url = '${url.replaceAll(RegExp(r'/+$'), '')}/api/v1';
+      await ref.read(modeAplikasiProvider.notifier).aturModeServer(baru);
+      if (mounted) {
+        setState(() {
+          _pesanGalat = null;
+        });
       }
-      setState(() {
-        k.dio.options.baseUrl = url;
-        _pesanGalat = null;
-      });
     }
   }
 
@@ -256,12 +265,19 @@ class _LayarMasukState extends ConsumerState<LayarMasuk>
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    const Icon(LucideIcons.lock,
-                        size: 14, color: AppColors.primary),
+                    Icon(
+                      ref.watch(modeAplikasiProvider).adalahLokal
+                          ? LucideIcons.smartphone
+                          : LucideIcons.lock,
+                      size: 14,
+                      color: AppColors.primary,
+                    ),
                     const SizedBox(width: 6),
                     Flexible(
                       child: Text(
-                        'Data tersimpan aman & tersinkron di cloud',
+                        ref.watch(modeAplikasiProvider).adalahLokal
+                            ? 'Mode Lokal · data tersimpan di perangkat ini'
+                            : 'Terhubung ke server · data tersinkron',
                         style: TokenTipografi.keterangan,
                         textAlign: TextAlign.center,
                       ),

@@ -12,6 +12,7 @@ import 'package:pharmapos_mobile/app/router.dart';
 import 'package:pharmapos_mobile/app/tema.dart';
 import 'package:pharmapos_mobile/inti/drift_db.dart';
 import 'package:pharmapos_mobile/inti/klien_api.dart';
+import 'package:pharmapos_mobile/inti/mode_aplikasi.dart';
 import 'package:pharmapos_mobile/inti/sesi.dart';
 
 class _PenyimpanMemoriMap implements PenyimpanAman {
@@ -124,9 +125,13 @@ Widget _bungkusApp({
   required SesiNotifier sesi,
   required Dio dio,
 }) {
+  final modeNotifier = ModeAplikasiNotifier(
+    _PenyimpanMemoriMap({'mode_aplikasi': 'server'}),
+  );
   return ProviderScope(
     overrides: [
       basisDataLokalProvider.overrideWithValue(db),
+      modeAplikasiProvider.overrideWith((_) => modeNotifier),
       sesiProvider.overrideWith((_) => sesi),
       klienApiProvider.overrideWithValue(KlienApi(sesi: sesi, dioOverride: dio)),
     ],

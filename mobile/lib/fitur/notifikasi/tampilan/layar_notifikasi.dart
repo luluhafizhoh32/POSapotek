@@ -10,6 +10,7 @@ import '../../../inti/antrean.dart';
 import '../../../inti/drift_db.dart';
 import '../../../inti/format.dart';
 import '../../../inti/klien_api.dart';
+import '../../../inti/mode_aplikasi.dart';
 import '../../../inti/sesi.dart';
 import '../../auth/data/auth_repositori.dart';
 import '../../auth/tampilan/layar_auth.dart';
@@ -215,6 +216,7 @@ class LayarAkun extends ConsumerWidget {
     final sesi = ref.watch(sesiProvider);
     final pengguna = sesi.pengguna;
     final antrean = ref.watch(antreanProvider);
+    final modeState = ref.watch(modeAplikasiProvider);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Akun')),
@@ -228,7 +230,75 @@ class LayarAkun extends ConsumerWidget {
               '${pengguna.labelPeran} · ${pengguna.apotekNama} (${pengguna.apotekKode})',
               style: TokenTipografi.dasar.copyWith(color: TokenTeks.sekunder),
             ),
-            const SizedBox(height: TokenJarak.j6),
+            const SizedBox(height: TokenJarak.j3),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: TokenJarak.j3,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: modeState.adalahLokal
+                      ? AppColors.primaryTint
+                      : const Color(0xFFE0F2FE),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      modeState.adalahLokal
+                          ? LucideIcons.smartphone
+                          : LucideIcons.server,
+                      size: 14,
+                      color: modeState.adalahLokal
+                          ? AppColors.primary
+                          : const Color(0xFF0369A1),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      modeState.adalahLokal
+                          ? 'Mode Lokal · data di perangkat ini'
+                          : 'Terhubung ke server',
+                      style: TokenTipografi.keterangan.copyWith(
+                        color: modeState.adalahLokal
+                            ? AppColors.primary
+                            : const Color(0xFF0369A1),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (modeState.perluPengingatCadangan) ...[
+              const SizedBox(height: TokenJarak.j3),
+              Container(
+                padding: const EdgeInsets.all(TokenJarak.j3),
+                decoration: BoxDecoration(
+                  color: AppColors.warningBg,
+                  borderRadius: BorderRadius.circular(TokenRadius.sedang),
+                  border: Border.all(color: const Color(0xFFFDE68A)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(LucideIcons.shieldAlert,
+                        size: 18, color: AppColors.warning),
+                    const SizedBox(width: TokenJarak.j2),
+                    Expanded(
+                      child: Text(
+                        'Belum ada cadangan dalam 7 hari terakhir. Owner dapat mencadangkan data di menu Pengaturan.',
+                        style: TokenTipografi.keterangan.copyWith(
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: TokenJarak.j5),
           ],
           ListTile(
             contentPadding: EdgeInsets.zero,

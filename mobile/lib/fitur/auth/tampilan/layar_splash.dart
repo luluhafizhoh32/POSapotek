@@ -6,6 +6,7 @@ import '../../../app/komponen.dart';
 import '../../../app/token.dart';
 import '../../../inti/galat.dart';
 import '../../../inti/klien_api.dart';
+import '../../../inti/mode_aplikasi.dart';
 import '../../../inti/sesi.dart';
 
 /// Layar pembuka (Splash Screen) dengan animasi gradien hijau PharmaPOS
@@ -108,20 +109,32 @@ class _LayarSplashState extends ConsumerState<LayarSplash>
 
   Future<String> _periksaSesi() async {
     final sesiNotifier = ref.read(sesiProvider.notifier);
-    final klienApi = ref.read(klienApiProvider);
+    final modeNotifier = ref.read(modeAplikasiProvider.notifier);
     final offlineNotifier = ref.read(modeOfflineSesiProvider.notifier);
 
+    if (!ref.read(modeAplikasiProvider).sudahMuat) {
+      await modeNotifier.muatAwal();
+    }
     if (!sesiNotifier.saatIni.sudahMuat) {
       await sesiNotifier.muatAwal();
     }
     if (!mounted) return '/masuk';
+
+    final modeState = ref.read(modeAplikasiProvider);
+    if (modeState.mode == ModeAplikasi.belumDipilih) {
+      offlineNotifier.state = false;
+      return '/mulai';
+    }
+
     final sesi = sesiNotifier.saatIni;
     if (!sesi.terautentikasi || sesi.pengguna == null) {
       offlineNotifier.state = false;
       return '/masuk';
     }
 
-    // Verifikasi profil ke server (GET /auth/saya) — otomatis refresh jika access token kedaluwarsa
+    final klienApi = ref.read(klienApiProvider);
+
+    // Verifikasi profil ke server / mesin lokal (GET /auth/saya)
     try {
       final res = await klienApi.kirim(() => klienApi.dio.get('/auth/saya'));
       if (!mounted) return '/beranda';
@@ -135,21 +148,27 @@ class _LayarSplashState extends ConsumerState<LayarSplash>
       offlineNotifier.state = false;
       return sesi.pengguna!.wajibGantiSandi ? '/wajib-ganti-sandi' : '/beranda';
     } on GalatApi catch (g) {
-      if (g.adalahGalatJaringan) {
-        // Offline: JANGAN logout — masuk dengan data pengguna tersimpan + banner mode offline
+      if (g.adalahGalatJaringan && !modeState.adalahLokal) {
+        // Offline di Mode Server: JANGAN logout — masuk dengan data pengguna tersimpan + banner mode offline
         offlineNotifier.state = true;
         return sesi.pengguna!.wajibGantiSandi
             ? '/wajib-ganti-sandi'
             : '/beranda';
       }
-      // Ditolak server (401/403/akun nonaktif/sesi dicabut): hapus sesi dan arahkan ke Masuk
+      // Ditolak server/lokal (401/403/akun nonaktif/sesi dicabut): hapus sesi dan arahkan ke Masuk
       await sesiNotifier.hapusSesi();
       offlineNotifier.state = false;
       return '/masuk';
     } catch (_) {
-      // Galat tidak terduga (mis. socket error) -> anggap offline, jangan logout
-      offlineNotifier.state = true;
-      return sesi.pengguna!.wajibGantiSandi ? '/wajib-ganti-sandi' : '/beranda';
+      if (!modeState.adalahLokal) {
+        offlineNotifier.state = true;
+        return sesi.pengguna!.wajibGantiSandi
+            ? '/wajib-ganti-sandi'
+            : '/beranda';
+      }
+      await sesiNotifier.hapusSesi();
+      offlineNotifier.state = false;
+      return '/masuk';
     }
   }
 

@@ -4,7 +4,7 @@ build/
 coverage/
 .env
 backend/.env
-data/
+/data/
 *.log
 .dart_tool/
 mobile/build/

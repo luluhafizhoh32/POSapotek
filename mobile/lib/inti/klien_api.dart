@@ -2,7 +2,10 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../data/lokal/adapter_lokal_pos.dart';
+import '../data/lokal/mesin_lokal_db.dart';
 import 'galat.dart';
+import 'mode_aplikasi.dart';
 import 'sesi.dart';
 
 const String _envApiBaseUrl = String.fromEnvironment('API_BASE_URL', defaultValue: '');
@@ -126,5 +129,21 @@ class KlienApi {
 
 final klienApiProvider = Provider<KlienApi>((ref) {
   final sesi = ref.read(sesiProvider.notifier);
-  return KlienApi(sesi: sesi);
+  final modeState = ref.watch(modeAplikasiProvider);
+  if (modeState.adalahLokal) {
+    final db = ref.watch(mesinLokalDbProvider);
+    final dioLokal = Dio(
+      BaseOptions(
+        baseUrl: 'http://lokal.pharmapos/api/v1',
+        connectTimeout: const Duration(seconds: 10),
+        receiveTimeout: const Duration(seconds: 15),
+        headers: {'Content-Type': 'application/json'},
+      ),
+    )..httpClientAdapter = AdapterLokalPos(db);
+    return KlienApi(sesi: sesi, dioOverride: dioLokal);
+  }
+  return KlienApi(
+    sesi: sesi,
+    baseUrl: modeState.serverUrl ?? defaultApiBaseUrl,
+  );
 });
