@@ -5,8 +5,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import '../../../app/token.dart';
 
-/// Layar pindai barcode dengan bingkai gelap transparan, garis animasi,
-/// tombol senter, balik kamera, dan input kode manual.
+const _kanalPengaturan = MethodChannel('pharmapos/pengaturan_aplikasi');
+
+/// Layar pindai barcode dengan dukungan Android & Web (HTTPS/localhost),
+/// penanganan izin kamera + buka pengaturan, tombol senter, balik kamera,
+/// dan input kode manual.
 class LayarPindaiBarcode extends StatefulWidget {
   /// Callback opsional untuk langsung memvalidasi & menambahkan barang.
   /// Kembalikan nama barang jika ditemukan, atau null jika tidak ditemukan.
@@ -19,22 +22,41 @@ class LayarPindaiBarcode extends StatefulWidget {
 }
 
 class _LayarPindaiBarcodeState extends State<LayarPindaiBarcode>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   MobileScannerController? _controller;
   late final AnimationController _animCtrl;
   bool _senterAktif = false;
   bool _sedangProses = false;
+  bool _sedangBukaPengaturan = false;
   String? _pesanStatus;
   bool _statusBerhasil = true;
+
+  bool get _webTidakAman {
+    if (!kIsWeb) return false;
+    final uri = Uri.base;
+    final host = uri.host.toLowerCase();
+    final aman = uri.scheme == 'https' ||
+        host == 'localhost' ||
+        host == '127.0.0.1' ||
+        host == '[::1]';
+    return !aman;
+  }
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _animCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1800),
-    )..repeat(reverse: true);
-    if (!kIsWeb) {
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (!MediaQuery.of(context).disableAnimations) {
+        _animCtrl.repeat(reverse: true);
+      }
+    });
+    if (!_webTidakAman) {
       _controller = MobileScannerController(
         detectionSpeed: DetectionSpeed.normal,
         facing: CameraFacing.back,
@@ -43,10 +65,46 @@ class _LayarPindaiBarcodeState extends State<LayarPindaiBarcode>
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        _sedangBukaPengaturan &&
+        _controller != null) {
+      _sedangBukaPengaturan = false;
+      _cobaNyalakanKamera();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _animCtrl.dispose();
     _controller?.dispose();
     super.dispose();
+  }
+
+  Future<void> _cobaNyalakanKamera() async {
+    if (_controller == null) return;
+    try {
+      await _controller!.start();
+      if (mounted) setState(() {});
+    } catch (_) {}
+  }
+
+  Future<void> _bukaPengaturanAplikasi() async {
+    _sedangBukaPengaturan = true;
+    try {
+      await _kanalPengaturan.invokeMethod<void>('bukaPengaturan');
+    } catch (_) {
+      _sedangBukaPengaturan = false;
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Buka Pengaturan HP → Aplikasi → PharmaPOS → Izin → aktifkan Kamera.',
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> _prosesKode(String kode) async {
@@ -85,7 +143,8 @@ class _LayarPindaiBarcodeState extends State<LayarPindaiBarcode>
         HapticFeedback.vibrate();
         setState(() {
           _statusBerhasil = false;
-          _pesanStatus = 'Barang tidak ditemukan ($bersih). Pindai ulang atau ketik manual.';
+          _pesanStatus =
+              'Barang tidak ditemukan ($bersih). Pindai ulang atau ketik manual.';
           _sedangProses = false;
         });
       }
@@ -166,18 +225,19 @@ class _LayarPindaiBarcodeState extends State<LayarPindaiBarcode>
         foregroundColor: Colors.white,
         title: const Text('Pindai Barcode'),
         actions: [
-          if (!kIsWeb && _controller != null) ...[
-            IconButton(
-              onPressed: () {
-                _controller?.toggleTorch();
-                setState(() => _senterAktif = !_senterAktif);
-              },
-              icon: Icon(
-                _senterAktif ? LucideIcons.zap : LucideIcons.zapOff,
-                color: _senterAktif ? Colors.amber : Colors.white,
+          if (_controller != null) ...[
+            if (!kIsWeb)
+              IconButton(
+                onPressed: () {
+                  _controller?.toggleTorch();
+                  setState(() => _senterAktif = !_senterAktif);
+                },
+                icon: Icon(
+                  _senterAktif ? LucideIcons.zap : LucideIcons.zapOff,
+                  color: _senterAktif ? Colors.amber : Colors.white,
+                ),
+                tooltip: 'Senter',
               ),
-              tooltip: 'Senter',
-            ),
             IconButton(
               onPressed: () => _controller?.switchCamera(),
               icon: const Icon(LucideIcons.switchCamera, color: Colors.white),
@@ -186,18 +246,32 @@ class _LayarPindaiBarcodeState extends State<LayarPindaiBarcode>
           ],
         ],
       ),
-      body: kIsWeb
+      body: _webTidakAman
           ? _tampilanFallbackKamera(
-              'Pemindai kamera tidak tersedia di versi Web. Gunakan tombol di bawah untuk mengetik kode barcode atau nama barang secara manual.',
+              judul: 'Kamera Butuh HTTPS atau Localhost',
+              pesan:
+                  'Kamera hanya bisa dipakai lewat alamat https atau localhost. Saat ini halaman dibuka lewat http biasa, silakan ketik kode barcode secara manual.',
+              tampilTombolIzin: false,
             )
           : Stack(
               fit: StackFit.expand,
               children: [
                 MobileScanner(
                   controller: _controller,
-                  errorBuilder: (_, error, __) => _tampilanFallbackKamera(
-                    'Izin kamera tidak aktif atau kamera tidak tersedia. Aktifkan izin kamera atau ketik kode barcode secara manual.',
-                  ),
+                  errorBuilder: (_, error, __) {
+                    final ditolak = error.errorCode ==
+                        MobileScannerErrorCode.permissionDenied;
+                    return _tampilanFallbackKamera(
+                      judul: ditolak
+                          ? 'Izin Kamera Diperlukan'
+                          : 'Kamera Tidak Tersedia',
+                      pesan: ditolak
+                          ? 'PharmaPOS butuh kamera untuk memindai barcode obat dan memfoto faktur. Ketuk "Izinkan Kamera" atau buka pengaturan aplikasi.'
+                          : 'Kamera gagal dinyalakan (${error.errorDetails?.message ?? error.errorCode.name}). Coba lagi atau ketik kode barcode secara manual.',
+                      tampilTombolIzin: true,
+                      tampilPengaturan: !kIsWeb && ditolak,
+                    );
+                  },
                   onDetect: (capture) {
                     if (_sedangProses) return;
                     final raw = capture.barcodes.firstOrNull?.rawValue;
@@ -210,79 +284,82 @@ class _LayarPindaiBarcodeState extends State<LayarPindaiBarcode>
                 LayoutBuilder(
                   builder: (_, constraints) {
                     final lebarBingkai =
-                        (constraints.maxWidth * 0.76).clamp(220.0, 320.0);
+                        (constraints.maxWidth * 0.76).clamp(200.0, 320.0);
                     final tinggiBingkai =
-                        (lebarBingkai * 0.62).clamp(150.0, 220.0);
-                    return Stack(
-                      children: [
-                        ColorFiltered(
-                          colorFilter: const ColorFilter.mode(
-                            Color(0xA6000000),
-                            BlendMode.srcOut,
-                          ),
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              Container(
-                                decoration: const BoxDecoration(
-                                  color: Colors.black,
-                                  backgroundBlendMode: BlendMode.dstOut,
-                                ),
-                              ),
-                              Center(
-                                child: Container(
-                                  width: lebarBingkai,
-                                  height: tinggiBingkai,
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius: BorderRadius.circular(16),
+                        (lebarBingkai * 0.62).clamp(140.0, 220.0);
+                    return IgnorePointer(
+                      child: Stack(
+                        children: [
+                          ColorFiltered(
+                            colorFilter: const ColorFilter.mode(
+                              Color(0xA6000000),
+                              BlendMode.srcOut,
+                            ),
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                Container(
+                                  decoration: const BoxDecoration(
+                                    color: Colors.black,
+                                    backgroundBlendMode: BlendMode.dstOut,
                                   ),
                                 ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Center(
-                          child: SizedBox(
-                            width: lebarBingkai,
-                            height: tinggiBingkai,
-                            child: Stack(
-                              children: [
-                                CustomPaint(
-                                  size: Size(lebarBingkai, tinggiBingkai),
-                                  painter: _PelukisSudutBingkai(),
-                                ),
-                                AnimatedBuilder(
-                                  animation: _animCtrl,
-                                  builder: (_, __) {
-                                    final y = 14 +
-                                        _animCtrl.value * (tinggiBingkai - 28);
-                                    return Positioned(
-                                      left: 14,
-                                      right: 14,
-                                      top: y,
-                                      child: Container(
-                                        height: 2.5,
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFF2DD4BF),
-                                          borderRadius:
-                                              BorderRadius.circular(4),
-                                          boxShadow: const [
-                                            BoxShadow(
-                                              color: Color(0x992DD4BF),
-                                              blurRadius: 8,
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    );
-                                  },
+                                Center(
+                                  child: Container(
+                                    width: lebarBingkai,
+                                    height: tinggiBingkai,
+                                    decoration: BoxDecoration(
+                                      color: Colors.white,
+                                      borderRadius: BorderRadius.circular(16),
+                                    ),
+                                  ),
                                 ),
                               ],
                             ),
                           ),
-                        ),
-                      ],
+                          Center(
+                            child: SizedBox(
+                              width: lebarBingkai,
+                              height: tinggiBingkai,
+                              child: Stack(
+                                children: [
+                                  CustomPaint(
+                                    size: Size(lebarBingkai, tinggiBingkai),
+                                    painter: _PelukisSudutBingkai(),
+                                  ),
+                                  AnimatedBuilder(
+                                    animation: _animCtrl,
+                                    builder: (_, __) {
+                                      final y = 14 +
+                                          _animCtrl.value *
+                                              (tinggiBingkai - 28);
+                                      return Positioned(
+                                        left: 14,
+                                        right: 14,
+                                        top: y,
+                                        child: Container(
+                                          height: 2.5,
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFF2DD4BF),
+                                            borderRadius:
+                                                BorderRadius.circular(4),
+                                            boxShadow: const [
+                                              BoxShadow(
+                                                color: Color(0x992DD4BF),
+                                                blurRadius: 8,
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     );
                   },
                 ),
@@ -290,68 +367,71 @@ class _LayarPindaiBarcodeState extends State<LayarPindaiBarcode>
                 Positioned(
                   left: 20,
                   right: 20,
-                  bottom: 28,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (_pesanStatus != null) ...[
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 14, vertical: 10),
-                          decoration: BoxDecoration(
-                            color: _statusBerhasil
-                                ? AppColors.success
-                                : AppColors.danger,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                _statusBerhasil
-                                    ? LucideIcons.checkCircle2
-                                    : LucideIcons.alertCircle,
-                                color: Colors.white,
-                                size: 18,
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  _pesanStatus!,
-                                  style: TokenTipografi.tabel.copyWith(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w600,
+                  bottom: 24,
+                  child: SafeArea(
+                    top: false,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (_pesanStatus != null) ...[
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: _statusBerhasil
+                                  ? AppColors.success
+                                  : AppColors.danger,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  _statusBerhasil
+                                      ? LucideIcons.checkCircle2
+                                      : LucideIcons.alertCircle,
+                                  color: Colors.white,
+                                  size: 18,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    _pesanStatus!,
+                                    style: TokenTipografi.tabel.copyWith(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                                   ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                        const Text(
+                          'Arahkan barcode ke dalam bingkai',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 14),
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton.icon(
+                            onPressed: _bukaInputManual,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: AppColors.surface,
+                              foregroundColor: AppColors.textPrimary,
+                            ),
+                            icon: const Icon(LucideIcons.keyboard, size: 18),
+                            label: const Text('Ketik kode manual'),
+                          ),
+                        ),
                       ],
-                      const Text(
-                        'Arahkan barcode ke dalam bingkai',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      SizedBox(
-                        width: double.infinity,
-                        child: FilledButton.icon(
-                          onPressed: _bukaInputManual,
-                          style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.surface,
-                            foregroundColor: AppColors.textPrimary,
-                          ),
-                          icon: const Icon(LucideIcons.keyboard, size: 18),
-                          label: const Text('Ketik kode manual'),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ],
@@ -359,9 +439,14 @@ class _LayarPindaiBarcodeState extends State<LayarPindaiBarcode>
     );
   }
 
-  Widget _tampilanFallbackKamera(String pesan) {
+  Widget _tampilanFallbackKamera({
+    required String judul,
+    required String pesan,
+    bool tampilTombolIzin = false,
+    bool tampilPengaturan = false,
+  }) {
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Container(
           constraints: const BoxConstraints(maxWidth: 420),
@@ -384,7 +469,7 @@ class _LayarPindaiBarcodeState extends State<LayarPindaiBarcode>
                     size: 28, color: AppColors.primary),
               ),
               const SizedBox(height: 16),
-              Text('Kamera Tidak Tersedia',
+              Text(judul,
                   style: TokenTipografi.subjudul, textAlign: TextAlign.center),
               const SizedBox(height: 8),
               Text(
@@ -394,9 +479,31 @@ class _LayarPindaiBarcodeState extends State<LayarPindaiBarcode>
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 20),
+              if (tampilTombolIzin) ...[
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: _cobaNyalakanKamera,
+                    icon: const Icon(LucideIcons.camera, size: 18),
+                    label: const Text('Izinkan Kamera'),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+              if (tampilPengaturan) ...[
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: _bukaPengaturanAplikasi,
+                    icon: const Icon(LucideIcons.settings, size: 18),
+                    label: const Text('Buka Pengaturan'),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
               SizedBox(
                 width: double.infinity,
-                child: FilledButton.icon(
+                child: OutlinedButton.icon(
                   onPressed: _bukaInputManual,
                   icon: const Icon(LucideIcons.keyboard, size: 18),
                   label: const Text('Ketik kode manual'),
@@ -424,7 +531,6 @@ class _PelukisSudutBingkai extends CustomPainter {
     final w = size.width;
     final h = size.height;
 
-    // Kiri atas
     canvas.drawPath(
       Path()
         ..moveTo(0, len)
@@ -433,7 +539,6 @@ class _PelukisSudutBingkai extends CustomPainter {
         ..lineTo(len, 0),
       paint,
     );
-    // Kanan atas
     canvas.drawPath(
       Path()
         ..moveTo(w - len, 0)
@@ -442,7 +547,6 @@ class _PelukisSudutBingkai extends CustomPainter {
         ..lineTo(w, len),
       paint,
     );
-    // Kiri bawah
     canvas.drawPath(
       Path()
         ..moveTo(0, h - len)
@@ -451,7 +555,6 @@ class _PelukisSudutBingkai extends CustomPainter {
         ..lineTo(len, h),
       paint,
     );
-    // Kanan bawah
     canvas.drawPath(
       Path()
         ..moveTo(w - len, h)

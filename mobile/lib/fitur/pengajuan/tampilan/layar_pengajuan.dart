@@ -13,6 +13,7 @@ import '../../../inti/aturan_isian.dart';
 import '../../../inti/format.dart';
 import '../../../inti/galat.dart';
 import '../../../inti/klien_api.dart';
+import '../../../inti/pemilih_foto.dart';
 import '../../../inti/sesi.dart';
 
 class LayarDaftarPengajuan extends ConsumerStatefulWidget {
@@ -706,23 +707,42 @@ class _LayarBuatPengajuanState extends ConsumerState<LayarBuatPengajuan> {
                     maksBaris: 2,
                   ),
                   const SizedBox(height: TokenJarak.j3),
-                  OutlinedButton.icon(
-                    onPressed: () async {
-                      final f = await ImagePicker().pickImage(
-                        source: ImageSource.gallery,
-                        imageQuality: 80,
-                      );
-                      if (f != null) setState(() => _fotoPath = f.path);
-                    },
-                    icon: Icon(
-                      _fotoPath != null
-                          ? LucideIcons.checkCircle2
-                          : LucideIcons.camera,
-                      size: 18,
-                    ),
-                    label: Text(_fotoPath != null
-                        ? 'Foto Bukti Terlampir (Ganti)'
-                        : 'Lampirkan Foto Bukti (Opsional)'),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: () async {
+                          final hasil = await pilihFotoTerpadu(
+                            context,
+                            judul: 'Foto Bukti Pengurangan',
+                            namaBawaan: 'bukti.jpg',
+                          );
+                          if (hasil != null && mounted) {
+                            setState(() => _fotoPath = hasil.path);
+                          }
+                        },
+                        icon: Icon(
+                          _fotoPath != null
+                              ? LucideIcons.checkCircle2
+                              : LucideIcons.camera,
+                          size: 18,
+                        ),
+                        label: Text(_fotoPath != null
+                            ? 'Ganti Foto Bukti'
+                            : 'Lampirkan Foto Bukti (Opsional)'),
+                      ),
+                      if (_fotoPath != null)
+                        TextButton.icon(
+                          onPressed: () => setState(() => _fotoPath = null),
+                          icon: const Icon(LucideIcons.trash2,
+                              size: 16, color: AppColors.danger),
+                          label: const Text(
+                            'Hapus',
+                            style: TextStyle(color: AppColors.danger),
+                          ),
+                        ),
+                    ],
                   ),
                 ],
               ),

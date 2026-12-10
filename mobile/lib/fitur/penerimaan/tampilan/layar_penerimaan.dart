@@ -13,6 +13,7 @@ import '../../../inti/aturan_isian.dart';
 import '../../../inti/format.dart';
 import '../../../inti/galat.dart';
 import '../../../inti/klien_api.dart';
+import '../../../inti/pemilih_foto.dart';
 import '../../antrean/tampilan/layar_antrean.dart';
 import '../../master/tampilan/layar_master.dart';
 import '../../opname/tampilan/layar_opname.dart';
@@ -671,15 +672,16 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
   }
 
   Future<void> _pilihFoto() async {
-    final picker = ImagePicker();
-    final file =
-        await picker.pickImage(source: ImageSource.gallery, imageQuality: 80);
-    if (file != null && mounted) {
-      final bytes = await file.readAsBytes();
+    final hasil = await pilihFotoTerpadu(
+      context,
+      judul: 'Foto Faktur Penerimaan',
+      namaBawaan: 'faktur.jpg',
+    );
+    if (hasil != null && mounted) {
       setState(() {
-        _fotoPath = file.path;
-        _fotoBytes = bytes;
-        _fotoNama = file.name.isNotEmpty ? file.name : 'faktur.jpg';
+        _fotoPath = hasil.path;
+        _fotoBytes = hasil.bytes;
+        _fotoNama = hasil.nama;
       });
     }
   }
