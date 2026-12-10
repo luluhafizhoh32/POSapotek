@@ -408,7 +408,14 @@ class IsianTeksPos extends StatelessWidget {
               horizontal: TokenJarak.j3,
               vertical: 12,
             ),
-            prefixIcon: awalan,
+            prefixIcon: awalan == null
+                ? null
+                : Padding(
+                    padding: const EdgeInsets.only(left: 12, right: 6),
+                    child: Center(widthFactor: 1.0, child: awalan),
+                  ),
+            prefixIconConstraints:
+                const BoxConstraints(minWidth: 0, minHeight: 0),
             suffixIcon: akhiran,
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(TokenRadius.kecil),
@@ -491,7 +498,7 @@ class IsianRupiahPos extends StatelessWidget {
               }
             },
             decoration: InputDecoration(
-              prefixText: 'Rp',
+              prefixText: 'Rp ',
               prefixStyle: TokenTipografi.dasar.copyWith(
                 color: TokenTeks.sekunder,
                 fontWeight: FontWeight.w600,

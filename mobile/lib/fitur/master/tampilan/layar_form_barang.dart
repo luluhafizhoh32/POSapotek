@@ -426,13 +426,9 @@ class _LayarFormBarangState extends ConsumerState<LayarFormBarang> {
                       label: 'Harga Jual *',
                     ),
                     const SizedBox(height: TokenJarak.j3),
-                    IsianTeksPos(
+                    IsianRupiahPos(
                       controller: _hargaBeliRefCtrl,
                       label: 'Harga Beli Referensi (Opsional)',
-                      placeholder: 'Contoh: 10.000',
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [FormatIsian.hanyaAngka],
-                      awalan: const Text('Rp '),
                     ),
                     if (adaMargin) ...[
                       const SizedBox(height: 8),
@@ -573,13 +569,16 @@ class _LayarFormBarangState extends ConsumerState<LayarFormBarang> {
         border: Border.all(color: AppColors.border),
         boxShadow: AppShadows.card,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(judul, style: TokenTipografi.subjudul),
-          const SizedBox(height: TokenJarak.j3),
-          ...isi,
-        ],
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(judul, style: TokenTipografi.subjudul),
+            const SizedBox(height: TokenJarak.j3),
+            ...isi,
+          ],
+        ),
       ),
     );
   }
