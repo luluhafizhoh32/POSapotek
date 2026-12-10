@@ -263,9 +263,10 @@ export async function hitungDefektaDiClient(client: import('pg').PoolClient) {
        GROUP BY barang_id
      ) s ON s.barang_id = b.id
      WHERE b.aktif = true
-       AND b.stok_minimum > 0
        AND COALESCE(s.stok_total, 0) <= b.stok_minimum
-     ORDER BY (b.stok_minimum - COALESCE(s.stok_total, 0)) DESC, b.nama ASC`,
+     ORDER BY (CASE WHEN COALESCE(s.stok_total, 0) = 0 THEN 0 ELSE 1 END) ASC,
+              (b.stok_minimum - COALESCE(s.stok_total, 0)) DESC,
+              b.nama ASC`,
     [hariIni],
   );
 
@@ -278,7 +279,8 @@ export async function hitungDefektaDiClient(client: import('pg').PoolClient) {
       satuan: r.satuan,
       stok_total: stokTotal,
       stok_minimum: r.stok_minimum,
-      jumlah_kurang: r.stok_minimum - stokTotal,
+      jumlah_kurang: Math.max(0, r.stok_minimum - stokTotal),
+      status: stokTotal === 0 ? 'habis' : 'menipis',
       pemasok_utama: r.pemasok_id ? { id: Number(r.pemasok_id), nama: r.pemasok_nama! } : null,
     };
   });

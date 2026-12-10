@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../app/komponen.dart';
 import '../../../app/komponen_v2.dart';
 import '../../../app/token.dart';
@@ -204,50 +205,164 @@ class LayarDefekta extends ConsumerStatefulWidget {
 class _LayarDefektaState extends ConsumerState<LayarDefekta> {
   List<Map<String, dynamic>> _daftar = [];
   bool _memuat = true;
+  String? _galat;
 
   @override
   void initState() {
     super.initState();
-    Future.microtask(() async {
-      try {
-        final k = ref.read(klienApiProvider);
-        final res = await k.kirim(() => k.dio.get('/laporan/defekta'));
-        if (mounted) {
-          setState(() => _daftar =
-              (res.data['data'] as List).cast<Map<String, dynamic>>());
-        }
-      } catch (_) {
-      } finally {
-        if (mounted) setState(() => _memuat = false);
-      }
+    Future.microtask(_muat);
+  }
+
+  Future<void> _muat() async {
+    setState(() {
+      _memuat = true;
+      _galat = null;
     });
+    try {
+      final k = ref.read(klienApiProvider);
+      final res = await k.kirim(() => k.dio.get('/laporan/defekta'));
+      if (mounted) {
+        setState(() => _daftar =
+            (res.data['data'] as List).cast<Map<String, dynamic>>());
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _galat = 'Gagal memuat daftar defekta.');
+      }
+    } finally {
+      if (mounted) setState(() => _memuat = false);
+    }
+  }
+
+  void _bukaDetailBarang(Map<String, dynamic> d) {
+    final stok = ((d['stok_total'] ?? 0) as num).toInt();
+    final minStok = ((d['stok_minimum'] ?? 0) as num).toInt();
+    final kurang = ((d['jumlah_kurang'] ?? 0) as num).toInt();
+    final satuan = '${d['satuan'] ?? 'unit'}';
+    final pemasok = d['pemasok_utama'] is Map
+        ? '${(d['pemasok_utama'] as Map)['nama'] ?? '-'}'
+        : '-';
+    tampilkanDialogPos<void>(
+      context: context,
+      judul: '${d['nama']}',
+      isi: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Kode: ${d['kode'] ?? '-'}', style: TokenTipografi.keterangan),
+          const SizedBox(height: TokenJarak.j2),
+          Text('Stok saat ini: $stok $satuan', style: TokenTipografi.tabel),
+          Text('Stok minimum: $minStok $satuan', style: TokenTipografi.tabel),
+          Text(
+            kurang > 0
+                ? 'Saran pemesanan: ± $kurang $satuan'
+                : 'Stok habis — segera pesan ulang ke pemasok',
+            style: TokenTipografi.tabel.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: TokenJarak.j2),
+          Text('Pemasok utama: $pemasok', style: TokenTipografi.keterangan),
+        ],
+      ),
+      tombol: [
+        TombolPos(
+          label: 'Tutup',
+          jenis: JenisTombol.sekunder,
+          penuh: false,
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+      ],
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Defekta')),
-      body: _memuat
-          ? const Center(child: CircularProgressIndicator())
-          : _daftar.isEmpty
-              ? const Center(child: Text('Tidak ada barang defekta.'))
-              : Padding(
-                  padding: const EdgeInsets.all(TokenJarak.j4),
-                  child: SingleChildScrollView(
-                    child: TabelBarisPos(
-                      kepala: const ['Barang', 'Stok', 'Min', 'Kurang'],
-                      rataKanan: const [false, true, true, true],
-                      baris: _daftar
-                          .map((d) => [
-                                d['nama'] as String,
-                                '${d['stok_total']}',
-                                '${d['stok_minimum']}',
-                                '${d['jumlah_kurang']}',
-                              ])
-                          .toList(),
-                    ),
-                  ),
-                ),
+      appBar: AppBar(title: const Text('Defekta (Stok Menipis & Habis)')),
+      body: RefreshIndicator(
+        onRefresh: _muat,
+        child: _memuat
+            ? const Center(child: CircularProgressIndicator())
+            : _galat != null
+                ? ErrorState(pesan: _galat!, onCobaLagi: _muat)
+                : _daftar.isEmpty
+                    ? ListView(
+                        children: const [
+                          SizedBox(height: 64),
+                          KeadaanKosong(
+                            ikon: LucideIcons.packageCheck,
+                            judul: 'Semua stok aman',
+                            deskripsi:
+                                'Tidak ada barang yang habis atau berada di bawah stok minimum saat ini.',
+                          ),
+                        ],
+                      )
+                    : ListView(
+                        padding: const EdgeInsets.all(TokenJarak.j4),
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(TokenJarak.j3),
+                            margin: const EdgeInsets.only(bottom: TokenJarak.j3),
+                            decoration: BoxDecoration(
+                              color: AppColors.warningBg,
+                              borderRadius:
+                                  BorderRadius.circular(TokenRadius.sedang),
+                              border: Border.all(
+                                color: AppColors.warning.withValues(alpha: 0.3),
+                              ),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Icon(LucideIcons.alertTriangle,
+                                    size: 16, color: AppColors.warning),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Menampilkan ${_daftar.length} barang yang stoknya habis atau kurang dari stok minimum. Ketuk barang untuk melihat saran pemesanan.',
+                                    style: TokenTipografi.keterangan.copyWith(
+                                      color: AppColors.textPrimary,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          ..._daftar.map((d) {
+                            final stok = ((d['stok_total'] ?? 0) as num).toInt();
+                            final minStok =
+                                ((d['stok_minimum'] ?? 0) as num).toInt();
+                            final kurang =
+                                ((d['jumlah_kurang'] ?? 0) as num).toInt();
+                            final satuan = '${d['satuan'] ?? 'unit'}';
+                            final habis = stok == 0;
+                            return Padding(
+                              padding:
+                                  const EdgeInsets.only(bottom: TokenJarak.j2),
+                              child: KartuDaftar(
+                                ikon: LucideIcons.packageMinus,
+                                warnaIkon: habis
+                                    ? AppColors.danger
+                                    : AppColors.warning,
+                                latarIkon: habis
+                                    ? AppColors.dangerBg
+                                    : AppColors.warningBg,
+                                judul: '${d['nama']}',
+                                subjudul:
+                                    'Stok: $stok $satuan · Min: $minStok $satuan'
+                                    '${kurang > 0 ? ' · perlu ± $kurang $satuan' : ''}',
+                                onTap: () => _bukaDetailBarang(d),
+                                status: StatusBadge(
+                                  label: habis ? 'Habis' : 'Menipis',
+                                  varian: habis
+                                      ? VarianStatus.danger
+                                      : VarianStatus.warning,
+                                ),
+                              ),
+                            );
+                          }),
+                        ],
+                      ),
+      ),
     );
   }
 }
