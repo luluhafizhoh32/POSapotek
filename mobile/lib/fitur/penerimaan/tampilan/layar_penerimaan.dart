@@ -15,6 +15,7 @@ import '../../../inti/galat.dart';
 import '../../../inti/klien_api.dart';
 import '../../../inti/pemilih_foto.dart';
 import '../../antrean/tampilan/layar_antrean.dart';
+import '../../master/tampilan/layar_form_barang.dart';
 import '../../master/tampilan/layar_master.dart';
 import '../../opname/tampilan/layar_opname.dart';
 import '../../pengajuan/tampilan/layar_pengajuan.dart';
@@ -276,143 +277,16 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
 
   Future<Map<String, dynamic>?> _dialogTambahBarangBaru(
       BuildContext ctx) async {
-    final formKey = GlobalKey<FormState>();
-    final kodeCtrl = TextEditingController();
-    final namaCtrl = TextEditingController();
-    final barcodeCtrl = TextEditingController();
-    final hargaCtrl = TextEditingController();
-    String satuan = 'strip';
-    String kategori = 'generik';
-    String golongan = 'bebas';
-    String? err;
-    Map<String, dynamic>? created;
-
-    await showDialog<void>(
-      context: ctx,
-      builder: (dCtx) => StatefulBuilder(
-        builder: (dCtx, setD) => AlertDialog(
-          title: const Text('Tambah Barang Baru ke Katalog'),
-          content: SingleChildScrollView(
-            child: Form(
-              key: formKey,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (err != null) ...[
-                    PesanPos(jenis: JenisPesan.bahaya, teks: err!),
-                    const SizedBox(height: 8),
-                  ],
-                  IsianKode(
-                    controller: kodeCtrl,
-                    label: 'Kode Barang',
-                    placeholder: 'Contoh: OBAT01',
-                  ),
-                  const SizedBox(height: 8),
-                  IsianTeksPos(
-                    controller: namaCtrl,
-                    label: 'Nama Barang',
-                    placeholder: 'Contoh: Paracetamol 500 mg',
-                    maxLength: 120,
-                    inputFormatters: [FormatIsian.namaBarang],
-                    validator: ValidasiIsian.namaBarang,
-                  ),
-                  const SizedBox(height: 8),
-                  IsianTeksPos(
-                    controller: barcodeCtrl,
-                    label: 'Barcode (Opsional, 8–14 digit)',
-                    placeholder: 'Contoh: 899000100001',
-                    maxLength: 14,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FormatIsian.hanyaAngka],
-                    validator: ValidasiIsian.barcode,
-                  ),
-                  const SizedBox(height: 8),
-                  DropdownButtonFormField<String>(
-                    initialValue: satuan,
-                    decoration: const InputDecoration(labelText: 'Satuan'),
-                    items: daftarSatuanObat
-                        .map((s) => DropdownMenuItem(value: s, child: Text(s)))
-                        .toList(),
-                    onChanged: (v) => setD(() => satuan = v ?? 'strip'),
-                  ),
-                  const SizedBox(height: 8),
-                  IsianRupiahPos(controller: hargaCtrl, label: 'Harga Jual'),
-                  const SizedBox(height: 8),
-                  DropdownButtonFormField<String>(
-                    initialValue: kategori,
-                    decoration: const InputDecoration(labelText: 'Kategori'),
-                    items: const [
-                      DropdownMenuItem(value: 'generik', child: Text('Generik')),
-                      DropdownMenuItem(value: 'paten', child: Text('Paten')),
-                    ],
-                    onChanged: (v) => kategori = v ?? 'generik',
-                  ),
-                  const SizedBox(height: 8),
-                  DropdownButtonFormField<String>(
-                    initialValue: golongan,
-                    decoration: const InputDecoration(labelText: 'Golongan'),
-                    items: const [
-                      DropdownMenuItem(value: 'bebas', child: Text('Obat Bebas')),
-                      DropdownMenuItem(
-                          value: 'bebas_terbatas',
-                          child: Text('Bebas Terbatas')),
-                      DropdownMenuItem(value: 'keras', child: Text('Obat Keras')),
-                      DropdownMenuItem(
-                          value: 'prekursor', child: Text('Prekursor')),
-                    ],
-                    onChanged: (v) => golongan = v ?? 'bebas',
-                  ),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dCtx),
-              child: const Text('Batal'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                if (!(formKey.currentState?.validate() ?? false)) return;
-                final harga = parseRupiahInput(hargaCtrl.text);
-                if (harga <= 0 || harga > 999999999) {
-                  setD(() => err = 'Harga jual harus antara Rp1–Rp999.999.999.');
-                  return;
-                }
-                try {
-                  final k = ref.read(klienApiProvider);
-                  final res = await k.kirim(
-                    () => k.dio.post('/barang', data: {
-                      'kode': kodeCtrl.text.trim().toUpperCase(),
-                      'nama': rapikanTeks(namaCtrl.text),
-                      if (barcodeCtrl.text.trim().isNotEmpty)
-                        'barcode': barcodeCtrl.text.trim(),
-                      'kategori': kategori,
-                      'golongan': golongan,
-                      'satuan': satuan,
-                      'harga_jual': harga,
-                      'stok_minimum': 10,
-                    }),
-                  );
-                  created = res.data['data'] as Map<String, dynamic>;
-                  if (dCtx.mounted) Navigator.pop(dCtx);
-                } on GalatApi catch (g) {
-                  setD(() => err = g.pesan);
-                }
-              },
-              child: const Text('Simpan Barang'),
-            ),
-          ],
+    final created = await Navigator.of(ctx).push<Map<String, dynamic>>(
+      MaterialPageRoute(
+        builder: (_) => LayarFormBarang(
+          dariPenerimaan: true,
+          daftarBarangAda: _barang,
         ),
       ),
     );
-    kodeCtrl.dispose();
-    namaCtrl.dispose();
-    barcodeCtrl.dispose();
-    hargaCtrl.dispose();
-
     if (created != null && mounted) {
-      setState(() => _barang = [..._barang, created!]);
+      setState(() => _barang = [..._barang, created]);
     }
     return created;
   }
@@ -858,12 +732,57 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
                         Navigator.pop(ctx);
                         Navigator.of(context)
                             .push(MaterialPageRoute(
-                                builder: (_) => const LayarMasterBarang()))
+                              builder: (_) => LayarFormBarang(
+                                barangEdit: b,
+                                daftarBarangAda: _barang,
+                              ),
+                            ))
                             .then((_) => _muatSemua());
                       },
                       icon: const Icon(LucideIcons.pencil, size: 16),
-                      label: const Text('Kelola / Ubah Barang'),
+                      label: const Text('Ubah Barang'),
                     ),
+                  ),
+                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final stok = (b['stok_total'] as num?)?.toInt() ?? 0;
+                      final ok = await tampilkanDialogPos<bool>(
+                        context: ctx,
+                        judul: 'Nonaktifkan Barang?',
+                        isi: Text(
+                          stok > 0
+                              ? 'Peringatan: ${b['nama']} masih memiliki stok $stok ${b['satuan']}. Menonaktifkan barang akan menyembunyikannya dari kasir tanpa menghapus riwayat. Lanjutkan?'
+                              : 'Barang ${b['nama']} akan disembunyikan dari kasir tanpa menghapus riwayat transaksi.',
+                        ),
+                        tombol: [
+                          TombolPos(
+                            label: 'Batal',
+                            jenis: JenisTombol.sekunder,
+                            penuh: false,
+                            onPressed: () => Navigator.pop(ctx, false),
+                          ),
+                          TombolPos(
+                            label: 'Nonaktifkan',
+                            jenis: JenisTombol.bahaya,
+                            penuh: false,
+                            onPressed: () => Navigator.pop(ctx, true),
+                          ),
+                        ],
+                      );
+                      if (ok != true) return;
+                      try {
+                        final k = ref.read(klienApiProvider);
+                        await k.kirim(() => k.dio.put('/barang/${b['id']}',
+                            data: {'aktif': false}));
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        _muatSemua();
+                      } catch (_) {}
+                    },
+                    icon: const Icon(LucideIcons.archive,
+                        size: 16, color: AppColors.danger),
+                    label: const Text('Nonaktifkan',
+                        style: TextStyle(color: AppColors.danger)),
                   ),
                 ],
               ),
@@ -1084,6 +1003,32 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
         peranLabel: 'GUDANG',
         subjudul: 'Gudang & Penerimaan',
       ),
+      floatingActionButton: _tabGudang == 0
+          ? FloatingActionButton.extended(
+              onPressed: () async {
+                final baru = await Navigator.of(context).push<Map<String, dynamic>>(
+                  MaterialPageRoute(
+                    builder: (_) => LayarFormBarang(
+                      daftarBarangAda: _barang,
+                      onLanjutPenerimaan: () {
+                        if (mounted) {
+                          setState(() {
+                            _tabGudang = 2;
+                            _subTabPenerimaan = 0;
+                          });
+                        }
+                      },
+                    ),
+                  ),
+                );
+                if (baru != null) _muatSemua();
+              },
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+              icon: const Icon(LucideIcons.plus),
+              label: const Text('Tambah Barang'),
+            )
+          : null,
       body: Column(
         children: [
           BannerAntreanOffline(

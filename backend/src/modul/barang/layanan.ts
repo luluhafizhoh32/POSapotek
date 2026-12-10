@@ -5,6 +5,7 @@ import type { KonteksPengguna } from '../../lib/authMiddleware.js';
 import { GalatAplikasi } from '../../lib/galat.js';
 import { Jam } from '../../lib/jam.js';
 import { keUangBulat } from '../../lib/uang.js';
+import { buatJurnalDiClient } from '../akuntansi/layanan.js';
 import {
   skemaKode,
   skemaPaginasi,
@@ -48,10 +49,23 @@ export const skemaBuatBarang = z
     harga_jual: skemaUangPositif,
     stok_minimum: z.number().int().min(0).max(1_000_000).default(0),
     pemasok_utama_id: z.number().int().positive().nullable().optional(),
+    lokasi_rak: teksOpsional(60).optional(),
+    wajib_resep: z.boolean().optional(),
+    stok_awal: z
+      .object({
+        nomor_batch: teksWajib(1, 60),
+        tanggal_kedaluwarsa: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        jumlah: z.number().int().positive().max(1_000_000),
+        harga_beli: skemaUangPositif,
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 
-export const skemaUbahBarang = skemaBuatBarang.omit({ kode: true });
+export const skemaUbahBarang = skemaBuatBarang.omit({ kode: true, stok_awal: true }).extend({
+  aktif: z.boolean().optional(),
+});
 
 export const skemaDaftarBatch = z.object({
   semua: z
@@ -226,8 +240,8 @@ export async function buatBarangLayanan(
     const res = await client.query<{ id: string }>(
       `INSERT INTO barang
         (apotek_id, kode, barcode, nama, kategori, golongan, satuan,
-         harga_jual, stok_minimum, pemasok_utama_id, dibuat_pada, diubah_pada)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)
+         harga_jual, stok_minimum, pemasok_utama_id, lokasi_rak, wajib_resep, dibuat_pada, diubah_pada)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $13)
        RETURNING id`,
       [
         pengguna.apotekId,
@@ -240,9 +254,60 @@ export async function buatBarangLayanan(
         input.harga_jual,
         input.stok_minimum,
         input.pemasok_utama_id ?? null,
+        input.lokasi_rak ?? null,
+        input.wajib_resep ?? false,
         sekarang.toISO(),
       ],
     );
+
+    const barangBaruId = Number(res.rows[0]!.id);
+    if (input.stok_awal) {
+      const sa = input.stok_awal;
+      const btRes = await client.query<{ id: string }>(
+        `INSERT INTO batch_barang
+          (apotek_id, barang_id, nomor_batch, tanggal_kedaluwarsa, harga_beli, stok)
+         VALUES ($1, $2, $3, $4::date, $5, $6)
+         RETURNING id`,
+        [
+          pengguna.apotekId,
+          barangBaruId,
+          sa.nomor_batch,
+          sa.tanggal_kedaluwarsa,
+          sa.harga_beli,
+          sa.jumlah,
+        ],
+      );
+      const batchId = Number(btRes.rows[0]!.id);
+      const nilaiAwal = sa.jumlah * sa.harga_beli;
+
+      const akunRes = await client.query<{ id: string; kode: string }>(
+        `SELECT id, kode FROM akun WHERE kode IN ('1140', '3110')`,
+      );
+      const akunPersediaan = akunRes.rows.find((a) => a.kode === '1140');
+      const akunModal = akunRes.rows.find((a) => a.kode === '3110');
+      let jurnalId: number | null = null;
+      if (akunPersediaan && akunModal && nilaiAwal > 0) {
+        const jr = await buatJurnalDiClient(client, {
+          apotekId: pengguna.apotekId,
+          tanggal: hariIni,
+          jenis: 'saldo_awal',
+          keterangan: `Stok awal barang ${input.nama} (${sa.nomor_batch})`,
+          dibuatOleh: pengguna.id,
+          baris: [
+            { akunId: Number(akunPersediaan.id), debit: nilaiAwal, kredit: 0 },
+            { akunId: Number(akunModal.id), debit: 0, kredit: nilaiAwal },
+          ],
+        });
+        jurnalId = jr.jurnalId;
+      }
+
+      await client.query(
+        `INSERT INTO mutasi_stok
+          (apotek_id, batch_id, barang_id, jenis, jumlah, waktu, sumber_tipe, sumber_id)
+         VALUES ($1, $2, $3, 'saldo_awal', $4, $5, 'jurnal', $6)`,
+        [pengguna.apotekId, batchId, barangBaruId, sa.jumlah, sekarang.toISO(), jurnalId],
+      );
+    }
     const barangId = Number(res.rows[0]!.id);
 
     await catatAudit(client, {

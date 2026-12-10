@@ -132,6 +132,14 @@ class AdapterLokalPos implements HttpClientAdapter {
         }
         return await _handleBuatBarang(apotekId, userId, _bodyMap(options.data));
       }
+      final mBrgEdit = RegExp(r'^/barang/(\d+)$').firstMatch(path);
+      if (method == 'PUT' && mBrgEdit != null) {
+        if (peran != 'staf_gudang' && peran != 'pemilik') {
+          return _galat(403, 'TIDAK_DIIZINKAN', 'Tidak memiliki izin mengubah barang.');
+        }
+        return await _handleUbahBarang(
+            apotekId, userId, int.parse(mBrgEdit.group(1)!), _bodyMap(options.data));
+      }
       final mBatch = RegExp(r'^/barang/(\d+)/batch$').firstMatch(path);
       if (method == 'GET' && mBatch != null) {
         return await _handleDaftarBatch(apotekId, int.parse(mBatch.group(1)!));
@@ -470,31 +478,135 @@ class AdapterLokalPos implements HttpClientAdapter {
   }
 
   Future<ResponseBody> _handleBuatBarang(int apotekId, int userId, Map<String, dynamic> body) async {
-    final id = await db.customInsert(
-      '''INSERT INTO barang (uuid, apotek_id, kode, barcode, nama, kategori, golongan, satuan, harga_jual, stok_minimum)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
-      variables: [
-        Variable.withString(_uuid.v4()),
-        Variable.withInt(apotekId),
-        Variable.withString('${body['kode']}'.trim().toUpperCase()),
-        body['barcode'] == null
-            ? const Variable<String>(null)
-            : Variable.withString('${body['barcode']}'),
-        Variable.withString('${body['nama']}'.trim()),
-        Variable.withString('${body['kategori'] ?? 'generik'}'),
-        Variable.withString('${body['golongan'] ?? 'bebas'}'),
-        Variable.withString('${body['satuan'] ?? 'strip'}'),
-        Variable.withInt((body['harga_jual'] as num).toInt()),
-        Variable.withInt((body['stok_minimum'] as num?)?.toInt() ?? 10),
-      ],
-    );
+    final kode = '${body['kode']}'.trim().toUpperCase();
+    final barcode = body['barcode']?.toString().trim();
+    final cekKode = await db.customSelect(
+      'SELECT id FROM barang WHERE apotek_id = ? AND UPPER(kode) = ?',
+      variables: [Variable.withInt(apotekId), Variable.withString(kode)],
+    ).get();
+    if (cekKode.isNotEmpty) {
+      return _galat(409, 'DUPLIKAT', 'Kode barang $kode sudah terdaftar.');
+    }
+    if (barcode != null && barcode.isNotEmpty) {
+      final cekBc = await db.customSelect(
+        'SELECT id FROM barang WHERE apotek_id = ? AND barcode = ?',
+        variables: [Variable.withInt(apotekId), Variable.withString(barcode)],
+      ).get();
+      if (cekBc.isNotEmpty) {
+        return _galat(409, 'DUPLIKAT', 'Barcode $barcode sudah dipakai barang lain.');
+      }
+    }
+
+    final stokAwal = body['stok_awal'] is Map
+        ? Map<String, dynamic>.from(body['stok_awal'] as Map)
+        : null;
+    int stokTotal = 0;
+
+    final id = await db.transaction(() async {
+      final brgId = await db.customInsert(
+        '''INSERT INTO barang (uuid, apotek_id, kode, barcode, nama, kategori, golongan, satuan, harga_jual, stok_minimum)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+        variables: [
+          Variable.withString(_uuid.v4()),
+          Variable.withInt(apotekId),
+          Variable.withString(kode),
+          barcode == null || barcode.isEmpty
+              ? const Variable<String>(null)
+              : Variable.withString(barcode),
+          Variable.withString('${body['nama']}'.trim()),
+          Variable.withString('${body['kategori'] ?? 'generik'}'),
+          Variable.withString('${body['golongan'] ?? 'bebas'}'),
+          Variable.withString('${body['satuan'] ?? 'strip'}'),
+          Variable.withInt((body['harga_jual'] as num).toInt()),
+          Variable.withInt((body['stok_minimum'] as num?)?.toInt() ?? 10),
+        ],
+      );
+
+      if (stokAwal != null) {
+        final jml = (stokAwal['jumlah'] as num).toInt();
+        final beli = (stokAwal['harga_beli'] as num).toInt();
+        final batch = '${stokAwal['nomor_batch']}'.trim().toUpperCase();
+        final ed = '${stokAwal['tanggal_kedaluwarsa']}'.substring(0, 10);
+        await db.customInsert(
+          '''INSERT INTO batch_barang (uuid, apotek_id, barang_id, nomor_batch, tanggal_kedaluwarsa, harga_beli, stok)
+             VALUES (?, ?, ?, ?, ?, ?, ?)''',
+          variables: [
+            Variable.withString(_uuid.v4()),
+            Variable.withInt(apotekId),
+            Variable.withInt(brgId),
+            Variable.withString(batch),
+            Variable.withString(ed),
+            Variable.withInt(beli),
+            Variable.withInt(jml),
+          ],
+        );
+        stokTotal = jml;
+        final nilai = jml * beli;
+        if (nilai > 0) {
+          await _catatJurnalOtomatis(
+            apotekId: apotekId,
+            userId: userId,
+            jenis: 'saldo_awal',
+            keterangan: 'Stok awal barang ${body['nama']} ($batch)',
+            baris: [
+              BarisJurnalMurni(akunKode: '1140', debit: nilai, kredit: 0),
+              BarisJurnalMurni(akunKode: '3110', debit: 0, kredit: nilai),
+            ],
+          );
+        }
+      }
+      return brgId;
+    });
+
     return _json({
       'data': {
         'id': id,
         ...body,
-        'stok_total': 0,
+        'kode': kode,
+        'stok_total': stokTotal,
       }
     }, 201);
+  }
+
+  Future<ResponseBody> _handleUbahBarang(
+      int apotekId, int userId, int id, Map<String, dynamic> body) async {
+    final ada = await db.customSelect(
+      'SELECT * FROM barang WHERE id = ? AND apotek_id = ?',
+      variables: [Variable.withInt(id), Variable.withInt(apotekId)],
+    ).get();
+    if (ada.isEmpty) {
+      return _galat(404, 'TIDAK_DITEMUKAN', 'Barang tidak ditemukan.');
+    }
+    final lama = ada.first;
+    final aktifBaru = body['aktif'] == null
+        ? lama.read<int>('aktif')
+        : (body['aktif'] == true ? 1 : 0);
+    await db.customStatement(
+      '''UPDATE barang
+         SET nama = ?, barcode = ?, kategori = ?, golongan = ?, satuan = ?,
+             harga_jual = ?, stok_minimum = ?, aktif = ?
+         WHERE id = ? AND apotek_id = ?''',
+      [
+        body['nama'] != null ? '${body['nama']}'.trim() : lama.read<String>('nama'),
+        body.containsKey('barcode') ? body['barcode'] : lama.readNullable<String>('barcode'),
+        body['kategori'] ?? lama.read<String>('kategori'),
+        body['golongan'] ?? lama.read<String>('golongan'),
+        body['satuan'] ?? lama.read<String>('satuan'),
+        body['harga_jual'] != null ? (body['harga_jual'] as num).toInt() : lama.read<int>('harga_jual'),
+        body['stok_minimum'] != null ? (body['stok_minimum'] as num).toInt() : lama.read<int>('stok_minimum'),
+        aktifBaru,
+        id,
+        apotekId,
+      ],
+    );
+    await db.catatAuditLokal(
+      apotekId: apotekId,
+      penggunaId: userId,
+      aksi: aktifBaru == 0 ? 'barang.nonaktifkan' : 'barang.ubah',
+      entitas: 'barang',
+      entitasId: '$id',
+    );
+    return _json({'data': {'id': id, ...body, 'aktif': aktifBaru == 1}});
   }
 
   Future<ResponseBody> _handleDaftarBatch(int apotekId, int barangId) async {
