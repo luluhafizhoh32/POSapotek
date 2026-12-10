@@ -310,7 +310,9 @@ class _CangkangUtamaState extends ConsumerState<CangkangUtama>
           (
             label: 'Riwayat',
             ikon: LucideIcons.history,
-            layar: const LayarRiwayatPenjualan(),
+            layar: LayarRiwayatPenjualan(
+              onMulaiJualan: () => setState(() => _indeks = 0),
+            ),
             badge: 0,
           ),
           (

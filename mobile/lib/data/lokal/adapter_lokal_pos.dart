@@ -168,11 +168,15 @@ class AdapterLokalPos implements HttpClientAdapter {
         return await _handleSimpanPenjualan(apotekId, userId, kunci, _bodyMap(options.data));
       }
       if (method == 'GET' && path == '/penjualan') {
-        final rows = await db.customSelect(
-          'SELECT * FROM penjualan WHERE apotek_id = ? ORDER BY waktu DESC LIMIT 50',
-          variables: [Variable.withInt(apotekId)],
-        ).get();
-        return _json({'data': rows.map((r) => r.data).toList()});
+        return await _handleDaftarPenjualan(apotekId, query);
+      }
+      final mPjDet = RegExp(r'^/penjualan/(\d+)$').firstMatch(path);
+      if (method == 'GET' && mPjDet != null) {
+        return await _handleDetailPenjualan(apotekId, int.parse(mPjDet.group(1)!));
+      }
+      final mPjStruk = RegExp(r'^/penjualan/(\d+)/struk$').firstMatch(path);
+      if (method == 'GET' && mPjStruk != null) {
+        return await _handleStrukPenjualan(apotekId, int.parse(mPjStruk.group(1)!));
       }
 
       // 4. PENERIMAAN PO
@@ -592,6 +596,180 @@ class AdapterLokalPos implements HttpClientAdapter {
       ],
     );
     return _json({'data': {'id': id, ...body}}, 201);
+  }
+
+  Future<ResponseBody> _handleDaftarPenjualan(
+      int apotekId, Map<String, dynamic> query) async {
+    final halaman = int.tryParse('${query['halaman'] ?? 1}') ?? 1;
+    final perHalaman = (int.tryParse('${query['per_halaman'] ?? 20}') ?? 20).clamp(1, 100);
+    final offset = (halaman - 1) * perHalaman;
+    final dari = query['dari']?.toString().trim();
+    final sampai = query['sampai']?.toString().trim();
+    final caraBayar = query['cara_bayar']?.toString().trim();
+    final q = query['q']?.toString().trim().toLowerCase();
+
+    final rows = await db.customSelect(
+      '''SELECT p.*, u.nama_lengkap AS kasir_nama
+         FROM penjualan p
+         LEFT JOIN pengguna u ON u.id = p.kasir_id
+         WHERE p.apotek_id = ?
+         ORDER BY p.waktu DESC''',
+      variables: [Variable.withInt(apotekId)],
+    ).get();
+
+    final semua = <Map<String, dynamic>>[];
+    for (final r in rows) {
+      final pjId = r.read<int>('id');
+      final waktu = r.read<String>('waktu');
+      final tgl = waktu.length >= 10 ? waktu.substring(0, 10) : waktu;
+      if (dari != null && dari.isNotEmpty && tgl.compareTo(dari) < 0) continue;
+      if (sampai != null && sampai.isNotEmpty && tgl.compareTo(sampai) > 0) continue;
+      if (caraBayar != null &&
+          caraBayar.isNotEmpty &&
+          caraBayar != 'semua' &&
+          r.read<String>('cara_bayar') != caraBayar) {
+        continue;
+      }
+
+      final barisRows = await db.customSelect(
+        '''SELECT b.nama, bp.jumlah
+           FROM baris_penjualan bp
+           JOIN barang b ON b.id = bp.barang_id
+           WHERE bp.penjualan_id = ?
+           ORDER BY bp.id ASC''',
+        variables: [Variable.withInt(pjId)],
+      ).get();
+      final namaObat = barisRows.map((x) => x.read<String>('nama')).toList();
+      final ringkasanObat = namaObat.isEmpty
+          ? ''
+          : namaObat.length <= 2
+              ? namaObat.join(', ')
+              : '${namaObat.take(2).join(', ')} +${namaObat.length - 2} lainnya';
+
+      final nomor = r.read<String>('nomor');
+      if (q != null && q.isNotEmpty) {
+        final cocokNomor = nomor.toLowerCase().contains(q);
+        final cocokObat = namaObat.any((n) => n.toLowerCase().contains(q));
+        if (!cocokNomor && !cocokObat) continue;
+      }
+
+      semua.add({
+        ...r.data,
+        'kasir': {'id': r.read<int>('kasir_id'), 'nama_lengkap': r.readNullable<String>('kasir_nama') ?? 'Kasir'},
+        'jumlah_item': barisRows.length,
+        'ringkasan_obat': ringkasanObat,
+        'ada_resep': r.readNullable<String>('resep_nomor') != null &&
+            r.readNullable<String>('resep_nomor')!.isNotEmpty,
+      });
+    }
+
+    final total = semua.length;
+    final halamanItems = semua.skip(offset).take(perHalaman).toList();
+    return _json({
+      'data': halamanItems,
+      'meta': {'total': total, 'halaman': halaman, 'per_halaman': perHalaman},
+    });
+  }
+
+  Future<ResponseBody> _handleDetailPenjualan(int apotekId, int id) async {
+    final pRows = await db.customSelect(
+      '''SELECT p.*, u.nama_lengkap AS kasir_nama
+         FROM penjualan p
+         LEFT JOIN pengguna u ON u.id = p.kasir_id
+         WHERE p.id = ? AND p.apotek_id = ?''',
+      variables: [Variable.withInt(id), Variable.withInt(apotekId)],
+    ).get();
+    if (pRows.isEmpty) {
+      return _galat(404, 'TIDAK_DITEMUKAN', 'Transaksi penjualan tidak ditemukan.');
+    }
+    final p = pRows.first;
+    final bRows = await db.customSelect(
+      '''SELECT bp.*, b.kode, b.nama, b.satuan
+         FROM baris_penjualan bp
+         JOIN barang b ON b.id = bp.barang_id
+         WHERE bp.penjualan_id = ?
+         ORDER BY bp.id ASC''',
+      variables: [Variable.withInt(id)],
+    ).get();
+
+    final baris = <Map<String, dynamic>>[];
+    for (final b in bRows) {
+      final bpId = b.read<int>('id');
+      final pgRows = await db.customSelect(
+        '''SELECT pb.batch_id, bb.nomor_batch, bb.tanggal_kedaluwarsa, pb.jumlah
+           FROM pengambilan_batch pb
+           JOIN batch_barang bb ON bb.id = pb.batch_id
+           WHERE pb.baris_penjualan_id = ?
+           ORDER BY pb.id ASC''',
+        variables: [Variable.withInt(bpId)],
+      ).get();
+      baris.add({
+        'barang_id': b.read<int>('barang_id'),
+        'kode': b.read<String>('kode'),
+        'nama': b.read<String>('nama'),
+        'satuan': b.read<String>('satuan'),
+        'jumlah': b.read<int>('jumlah'),
+        'harga_satuan': b.read<int>('harga_satuan'),
+        'subtotal': b.read<int>('subtotal'),
+        'pengambilan': pgRows
+            .map((g) => {
+                  'batch_id': g.read<int>('batch_id'),
+                  'nomor_batch': g.read<String>('nomor_batch'),
+                  'tanggal_kedaluwarsa': g.read<String>('tanggal_kedaluwarsa'),
+                  'jumlah': g.read<int>('jumlah'),
+                })
+            .toList(),
+      });
+    }
+
+    return _json({
+      'data': {
+        'id': p.read<int>('id'),
+        'nomor': p.read<String>('nomor'),
+        'waktu': p.read<String>('waktu'),
+        'kasir': {
+          'id': p.read<int>('kasir_id'),
+          'nama_lengkap': p.readNullable<String>('kasir_nama') ?? 'Kasir',
+        },
+        'cara_bayar': p.read<String>('cara_bayar'),
+        'total': p.read<int>('total'),
+        'uang_diterima': p.readNullable<int>('uang_diterima'),
+        'kembalian': p.readNullable<int>('kembalian'),
+        'referensi_pembayaran': p.readNullable<String>('referensi_pembayaran'),
+        'bank_edc': p.readNullable<String>('bank_edc'),
+        'resep_nomor': p.readNullable<String>('resep_nomor'),
+        'resep_pasien': p.readNullable<String>('resep_pasien'),
+        'baris': baris,
+      }
+    });
+  }
+
+  Future<ResponseBody> _handleStrukPenjualan(int apotekId, int id) async {
+    final detRes = await _handleDetailPenjualan(apotekId, id);
+    if (detRes.statusCode != 200) return detRes;
+    final detBytes = await detRes.stream.fold<List<int>>([], (a, b) => a..addAll(b));
+    final det = (jsonDecode(utf8.decode(detBytes)) as Map<String, dynamic>)['data']
+        as Map<String, dynamic>;
+    final setRows = await db.customSelect(
+      '''SELECT a.nama, a.alamat, a.telepon, p.kepala_struk, p.kaki_struk
+         FROM apotek a
+         LEFT JOIN pengaturan_apotek p ON p.apotek_id = a.id
+         WHERE a.id = ?''',
+      variables: [Variable.withInt(apotekId)],
+    ).get();
+    final s = setRows.isNotEmpty ? setRows.first : null;
+    return _json({
+      'data': {
+        'apotek': {
+          'nama': s?.read<String>('nama') ?? 'Apotek PharmaPOS',
+          'alamat': s?.readNullable<String>('alamat') ?? '',
+          'telepon': s?.readNullable<String>('telepon') ?? '',
+          'kepala_struk': s?.readNullable<String>('kepala_struk') ?? '',
+          'kaki_struk': s?.readNullable<String>('kaki_struk') ?? 'Terima kasih',
+        },
+        ...det,
+      }
+    });
   }
 
   Future<ResponseBody> _handlePratinjauPenjualan(int apotekId, Map<String, dynamic> body) async {

@@ -20,6 +20,8 @@ import '../data/penjualan_repositori.dart';
 import '../state/ditahan_provider.dart';
 import 'layar_pindai_barcode.dart';
 
+export 'layar_riwayat_penjualan.dart';
+
 class ItemKeranjang {
   final ItemBarangPos barang;
   final int jumlah;
@@ -1859,144 +1861,6 @@ class _PanelPembayaranState extends ConsumerState<_PanelPembayaran> {
             ],
           ],
         ),
-      ),
-    );
-  }
-}
-
-class LayarRiwayatPenjualan extends ConsumerStatefulWidget {
-  const LayarRiwayatPenjualan({super.key});
-
-  @override
-  ConsumerState<LayarRiwayatPenjualan> createState() =>
-      _LayarRiwayatPenjualanState();
-}
-
-class _LayarRiwayatPenjualanState extends ConsumerState<LayarRiwayatPenjualan> {
-  List<Map<String, dynamic>> _daftar = [];
-  bool _memuat = true;
-
-  @override
-  void initState() {
-    super.initState();
-    Future.microtask(_muat);
-  }
-
-  Future<void> _muat() async {
-    setState(() => _memuat = true);
-    try {
-      final res = await ref.read(penjualanRepositoriProvider).daftarRiwayat();
-      if (mounted) setState(() => _daftar = res);
-    } catch (_) {
-    } finally {
-      if (mounted) setState(() => _memuat = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final printerMac = ref.watch(sesiProvider).printerMac;
-
-    return Scaffold(
-      appBar: AppBar(title: const Text('Riwayat Penjualan')),
-      body: RefreshIndicator(
-        onRefresh: _muat,
-        child: _memuat
-            ? const SkeletonLoader()
-            : _daftar.isEmpty
-                ? const EmptyState(
-                    ikon: LucideIcons.receipt,
-                    judul: 'Belum ada transaksi',
-                    keterangan:
-                        'Riwayat penjualan hari ini akan muncul secara otomatis setelah kasir menyelesaikan pembayaran.',
-                  )
-                : PageContainer(
-                    maxWidth: 860,
-                    child: ListView.separated(
-                      itemCount: _daftar.length,
-                      separatorBuilder: (_, __) =>
-                          const SizedBox(height: TokenJarak.j2),
-                      itemBuilder: (ctx, i) {
-                        final r = _daftar[i];
-                        final caraKode = (r['cara_bayar'] as String?) ?? 'tunai';
-                        final caraLabel = labelCaraBayar(caraKode);
-                        return Container(
-                          padding: const EdgeInsets.all(TokenJarak.j3),
-                          decoration: BoxDecoration(
-                            color: AppColors.surface,
-                            borderRadius:
-                                BorderRadius.circular(TokenRadius.besar),
-                            border: Border.all(color: AppColors.border),
-                            boxShadow: AppShadows.card,
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      r['nomor'] as String,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TokenTipografi.dasar.copyWith(
-                                          fontWeight: FontWeight.w600),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Wrap(
-                                      spacing: 8,
-                                      runSpacing: 4,
-                                      crossAxisAlignment:
-                                          WrapCrossAlignment.center,
-                                      children: [
-                                        Text(formatJam(r['waktu']),
-                                            style: TokenTipografi.keterangan),
-                                        StatusBadge(
-                                          label: caraLabel,
-                                          varian: caraKode == 'tunai'
-                                              ? VarianStatus.success
-                                              : VarianStatus.info,
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              ConstrainedBox(
-                                constraints:
-                                    const BoxConstraints(maxWidth: 130),
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  alignment: Alignment.centerRight,
-                                  child: Text(
-                                    formatRupiah((r['total'] as num).toInt()),
-                                    maxLines: 1,
-                                    style: TokenTipografi.angkaTabular(
-                                            TokenTipografi.subjudul)
-                                        .copyWith(color: AppColors.primary),
-                                  ),
-                                ),
-                              ),
-                              if (printerMac != null)
-                                IconButton(
-                                  icon: const Icon(LucideIcons.printer,
-                                      color: AppColors.primary),
-                                  onPressed: () async {
-                                    final struk = await ref
-                                        .read(penjualanRepositoriProvider)
-                                        .ambilStruk((r['id'] as num).toInt());
-                                    await ref
-                                        .read(pencetakProvider)
-                                        .cetakStruk(struk, printerMac);
-                                  },
-                                ),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
-                  ),
       ),
     );
   }

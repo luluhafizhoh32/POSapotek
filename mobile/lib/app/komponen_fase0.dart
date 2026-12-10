@@ -203,22 +203,19 @@ class KartuDaftar extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            Expanded(
-                              child: Text(
-                                judul,
-                                style: TokenTipografi.dasar.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.textPrimary,
-                                ),
+                            Text(
+                              judul,
+                              style: TokenTipografi.dasar.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.textPrimary,
                               ),
                             ),
-                            if (status != null) ...[
-                              const SizedBox(width: 8),
-                              status!,
-                            ],
+                            if (status != null) status!,
                           ],
                         ),
                         if (subjudul != null && subjudul!.trim().isNotEmpty) ...[
