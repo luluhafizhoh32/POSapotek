@@ -16,8 +16,15 @@ import '../data/penjualan_repositori.dart';
 /// pengelompokan tanggal, paginasi 20/halaman, dan detail transaksi + cetak/bagikan struk.
 class LayarRiwayatPenjualan extends ConsumerStatefulWidget {
   final VoidCallback? onMulaiJualan;
+  final DateTime? tanggalAwal;
+  final String filterCaraAwal;
 
-  const LayarRiwayatPenjualan({super.key, this.onMulaiJualan});
+  const LayarRiwayatPenjualan({
+    super.key,
+    this.onMulaiJualan,
+    this.tanggalAwal,
+    this.filterCaraAwal = 'semua',
+  });
 
   @override
   ConsumerState<LayarRiwayatPenjualan> createState() =>
@@ -27,8 +34,8 @@ class LayarRiwayatPenjualan extends ConsumerStatefulWidget {
 class _LayarRiwayatPenjualanState extends ConsumerState<LayarRiwayatPenjualan> {
   final List<Map<String, dynamic>> _daftar = [];
   final _cariCtrl = TextEditingController();
-  DateTime _tanggalDipilih = DateTime.now();
-  String _filterCara = 'semua';
+  late DateTime _tanggalDipilih;
+  late String _filterCara;
   int _halaman = 1;
   bool _masihAda = false;
   bool _memuat = true;
@@ -37,6 +44,8 @@ class _LayarRiwayatPenjualanState extends ConsumerState<LayarRiwayatPenjualan> {
   @override
   void initState() {
     super.initState();
+    _tanggalDipilih = widget.tanggalAwal ?? DateTime.now();
+    _filterCara = widget.filterCaraAwal;
     Future.microtask(() => _muat(reset: true));
   }
 
@@ -271,6 +280,10 @@ class _LayarRiwayatPenjualanState extends ConsumerState<LayarRiwayatPenjualan> {
                       nilai: formatRupiah(totalOmzet),
                       catatan: '${tersaring.length} transaksi',
                       hero: true,
+                      onTap: () {
+                        setState(() => _filterCara = 'semua');
+                        _muat(reset: true);
+                      },
                     ),
                   ),
                   const SizedBox(width: TokenJarak.j2),
@@ -279,6 +292,11 @@ class _LayarRiwayatPenjualanState extends ConsumerState<LayarRiwayatPenjualan> {
                       label: 'Tunai / Non-Tunai',
                       nilai: formatRupiah(totalTunai),
                       catatan: 'Non-tunai ${formatRupiah(totalNonTunai)}',
+                      onTap: () {
+                        setState(() => _filterCara =
+                            _filterCara == 'tunai' ? 'semua' : 'tunai');
+                        _muat(reset: true);
+                      },
                     ),
                   ),
                 ],
@@ -338,7 +356,10 @@ class _LayarRiwayatPenjualanState extends ConsumerState<LayarRiwayatPenjualan> {
               const SizedBox(height: TokenJarak.j3),
               // 3. Daftar transaksi atau KeadaanKosong
               if (_memuat)
-                const SkeletonLoader()
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 32),
+                  child: Center(child: CircularProgressIndicator()),
+                )
               else if (tersaring.isEmpty)
                 KeadaanKosong(
                   ikon: LucideIcons.receipt,

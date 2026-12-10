@@ -12,14 +12,15 @@ import 'layar_aset_anggaran.dart';
 import 'layar_utang_buku_besar.dart';
 
 class LayarKeuangan extends ConsumerStatefulWidget {
-  const LayarKeuangan({super.key});
+  final String tabAwal;
+  const LayarKeuangan({super.key, this.tabAwal = 'neraca-saldo'});
 
   @override
   ConsumerState<LayarKeuangan> createState() => _LayarKeuanganState();
 }
 
 class _LayarKeuanganState extends ConsumerState<LayarKeuangan> {
-  String _tab = 'neraca-saldo';
+  late String _tab;
   final _periodeCtrl = TextEditingController(
     text:
         '${DateTime.now().year}-${DateTime.now().month.toString().padLeft(2, '0')}',
@@ -31,6 +32,7 @@ class _LayarKeuanganState extends ConsumerState<LayarKeuangan> {
   @override
   void initState() {
     super.initState();
+    _tab = widget.tabAwal;
     Future.microtask(_muat);
   }
 

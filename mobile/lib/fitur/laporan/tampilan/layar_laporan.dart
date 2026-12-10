@@ -9,8 +9,13 @@ import '../../../app/komponen_v2.dart';
 import '../../../app/token.dart';
 import '../../../inti/format.dart';
 import '../../../inti/klien_api.dart';
+import '../../keuangan/tampilan/layar_keuangan.dart';
 import '../../near_expired/tampilan/layar_near_expired.dart';
 import '../../pengajuan/tampilan/layar_pengajuan.dart';
+import '../../pengaturan/tampilan/layar_pengaturan.dart';
+import '../../pengguna/tampilan/layar_pengguna.dart';
+import '../../penjualan/tampilan/layar_riwayat_penjualan.dart';
+import 'layar_detail_penjualan.dart';
 
 class LayarBerandaPemilik extends ConsumerStatefulWidget {
   final VoidCallback? onBukaNotifikasi;
@@ -175,109 +180,170 @@ class _LayarBerandaPemilikState extends ConsumerState<LayarBerandaPemilik> {
                   Text('Ringkasan performa apotek hari ini secara real-time',
                       style: TokenTipografi.keterangan),
                   const SizedBox(height: TokenJarak.j4),
-                  // 2 Kartu Hero KPI berdampingan seperti video PharmaPOS
+                  // 2 Kartu Hero KPI interaktif (dapat ditekan untuk membuka detail)
                   Row(
                     children: [
                       Expanded(
-                        child: Container(
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [Color(0xFF047857), Color(0xFF10B981)],
-                            ),
+                        child: Material(
+                          color: Colors.transparent,
+                          borderRadius: BorderRadius.circular(16),
+                          child: InkWell(
                             borderRadius: BorderRadius.circular(16),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x26059669),
-                                blurRadius: 14,
-                                offset: Offset(0, 6),
-                              ),
-                            ],
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Omzet Hari Ini',
-                                style: TokenTipografi.keterangan.copyWith(
-                                    color: Colors.white.withValues(alpha: 0.9)),
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                formatRupiah(omzetHariIni),
-                                style: TokenTipografi.angkaTabular(
-                                        TokenTipografi.seksi)
-                                    .copyWith(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w700),
-                              ),
-                              const SizedBox(height: 6),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: 0.2),
-                                  borderRadius: BorderRadius.circular(12),
+                            onTap: () => Navigator.of(context)
+                                .push(MaterialPageRoute(
+                                  builder: (_) => LayarRiwayatPenjualan(
+                                      tanggalAwal: DateTime.now()),
+                                ))
+                                .then((_) => _muat()),
+                            child: Container(
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                gradient: const LinearGradient(
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                  colors: [
+                                    Color(0xFF047857),
+                                    Color(0xFF10B981)
+                                  ],
                                 ),
-                                child: Text(
-                                  '$trxHariIni transaksi hari ini',
-                                  style: TokenTipografi.keterangan.copyWith(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w600),
-                                ),
+                                borderRadius: BorderRadius.circular(16),
+                                boxShadow: const [
+                                  BoxShadow(
+                                    color: Color(0x26059669),
+                                    blurRadius: 14,
+                                    offset: Offset(0, 6),
+                                  ),
+                                ],
                               ),
-                            ],
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          'Omzet Hari Ini',
+                                          style: TokenTipografi.keterangan
+                                              .copyWith(
+                                                  color: Colors.white
+                                                      .withValues(alpha: 0.9)),
+                                        ),
+                                      ),
+                                      const Icon(LucideIcons.chevronRight,
+                                          size: 16, color: Colors.white),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerLeft,
+                                    child: Text(
+                                      formatRupiah(omzetHariIni),
+                                      maxLines: 1,
+                                      style: TokenTipografi.angkaTabular(
+                                              TokenTipografi.seksi)
+                                          .copyWith(
+                                              color: Colors.white,
+                                              fontWeight: FontWeight.w700),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color:
+                                          Colors.white.withValues(alpha: 0.2),
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Text(
+                                      '$trxHariIni transaksi · Lihat detail',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TokenTipografi.keterangan.copyWith(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w600),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
                         ),
                       ),
                       const SizedBox(width: TokenJarak.j3),
                       Expanded(
-                        child: Container(
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
+                        child: Material(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(16),
+                          child: InkWell(
                             borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: TokenGaris.pemisah),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x0D064E3B),
-                                blurRadius: 12,
-                                offset: Offset(0, 4),
+                            onTap: () => Navigator.of(context)
+                                .push(MaterialPageRoute(
+                                  builder: (_) => const LayarKeuangan(
+                                      tabAwal: 'laba-rugi'),
+                                ))
+                                .then((_) => _muat()),
+                            child: Container(
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(color: TokenGaris.pemisah),
+                                boxShadow: const [
+                                  BoxShadow(
+                                    color: Color(0x0D064E3B),
+                                    blurRadius: 12,
+                                    offset: Offset(0, 4),
+                                  ),
+                                ],
                               ),
-                            ],
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('Laba Bulan Ini',
-                                  style: TokenTipografi.keterangan),
-                              const SizedBox(height: 6),
-                              Text(
-                                formatRupiah(labaBulanIni),
-                                style: TokenTipografi.angkaTabular(
-                                        TokenTipografi.seksi)
-                                    .copyWith(
-                                        color: TokenAksi.utama,
-                                        fontWeight: FontWeight.w700),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text('Laba Bulan Ini',
+                                            style: TokenTipografi.keterangan),
+                                      ),
+                                      const Icon(LucideIcons.chevronRight,
+                                          size: 16, color: TokenAksi.utama),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerLeft,
+                                    child: Text(
+                                      formatRupiah(labaBulanIni),
+                                      maxLines: 1,
+                                      style: TokenTipografi.angkaTabular(
+                                              TokenTipografi.seksi)
+                                          .copyWith(
+                                              color: TokenAksi.utama,
+                                              fontWeight: FontWeight.w700),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: TokenStatus.berhasilLatar,
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Text(
+                                      'Lihat Laba Rugi',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TokenTipografi.keterangan.copyWith(
+                                          color: TokenStatus.berhasilTeks,
+                                          fontWeight: FontWeight.w600),
+                                    ),
+                                  ),
+                                ],
                               ),
-                              const SizedBox(height: 6),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: TokenStatus.berhasilLatar,
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Text(
-                                  'Margin real-time',
-                                  style: TokenTipografi.keterangan.copyWith(
-                                      color: TokenStatus.berhasilTeks,
-                                      fontWeight: FontWeight.w600),
-                                ),
-                              ),
-                            ],
+                            ),
                           ),
                         ),
                       ),
@@ -338,19 +404,44 @@ class _LayarBerandaPemilikState extends ConsumerState<LayarBerandaPemilik> {
                             'Grafik omzet harian akan tampil otomatis setelah ada penjualan di kasir.',
                       )
                     else
-                      Container(
-                      padding: const EdgeInsets.all(TokenJarak.j4),
-                      decoration: BoxDecoration(
+                      Material(
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: TokenGaris.pemisah),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Grafik Penjualan 7 Hari Terakhir',
-                              style: TokenTipografi.dasar
-                                  .copyWith(fontWeight: FontWeight.w700)),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(16),
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  LayarDetailPenjualanHarian(trenAwal: tren),
+                            ),
+                          ),
+                          child: Container(
+                            padding: const EdgeInsets.all(TokenJarak.j4),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: TokenGaris.pemisah),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        'Grafik Penjualan 7 Hari Terakhir',
+                                        style: TokenTipografi.dasar.copyWith(
+                                            fontWeight: FontWeight.w700),
+                                      ),
+                                    ),
+                                    Text(
+                                      'Lihat detail',
+                                      style: TokenTipografi.keterangan
+                                          .copyWith(color: AppColors.primary),
+                                    ),
+                                    const Icon(LucideIcons.chevronRight,
+                                        size: 16, color: AppColors.primary),
+                                  ],
+                                ),
                           const SizedBox(height: TokenJarak.j3),
                           SizedBox(
                             height: 116,
@@ -405,6 +496,8 @@ class _LayarBerandaPemilikState extends ConsumerState<LayarBerandaPemilik> {
                         ],
                       ),
                     ),
+                        ),
+                      ),
                   ],
                   if (bayar.isNotEmpty) ...[
                     const SizedBox(height: TokenJarak.j4),
@@ -424,32 +517,64 @@ class _LayarBerandaPemilikState extends ConsumerState<LayarBerandaPemilik> {
                           const SizedBox(height: TokenJarak.j3),
                           ...bayar.map((b) {
                             final persen = (b['persen'] as num).toInt();
-                            return Padding(
-                              padding:
-                                  const EdgeInsets.only(bottom: TokenJarak.j2),
-                              child: Column(
-                                children: [
-                                  Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Text(b['label'] as String,
-                                          style: TokenTipografi.tabel),
-                                      Text('$persen%',
-                                          style: TokenTipografi.tabel.copyWith(
-                                              fontWeight: FontWeight.w700,
-                                              color: TokenAksi.utama)),
-                                    ],
+                            final kodeCara =
+                                (b['cara_bayar'] ?? b['kode'] ?? '${b['label']}')
+                                    .toString()
+                                    .toLowerCase();
+                            return InkWell(
+                              borderRadius: BorderRadius.circular(8),
+                              onTap: () => Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => LayarRiwayatPenjualan(
+                                    filterCaraAwal: const [
+                                      'tunai',
+                                      'qris',
+                                      'debit',
+                                      'transfer'
+                                    ].contains(kodeCara)
+                                        ? kodeCara
+                                        : 'semua',
                                   ),
-                                  const SizedBox(height: 4),
-                                  LinearProgressIndicator(
-                                    value: persen / 100.0,
-                                    minHeight: 7,
-                                    backgroundColor: TokenLatar.selang,
-                                    color: TokenAksi.utama,
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                ],
+                                ),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 6),
+                                child: Column(
+                                  children: [
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Text(b['label'] as String,
+                                            style: TokenTipografi.tabel),
+                                        Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text('$persen%',
+                                                style: TokenTipografi.tabel
+                                                    .copyWith(
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                        color:
+                                                            TokenAksi.utama)),
+                                            const SizedBox(width: 4),
+                                            const Icon(LucideIcons.chevronRight,
+                                                size: 14,
+                                                color: AppColors.textMuted),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 4),
+                                    LinearProgressIndicator(
+                                      value: persen / 100.0,
+                                      minHeight: 7,
+                                      backgroundColor: TokenLatar.selang,
+                                      color: TokenAksi.utama,
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                  ],
+                                ),
                               ),
                             );
                           }),
@@ -457,6 +582,42 @@ class _LayarBerandaPemilikState extends ConsumerState<LayarBerandaPemilik> {
                       ),
                     ),
                   ],
+                  const SizedBox(height: TokenJarak.j4),
+                  const SectionHeader(judul: 'Aksi Cepat Pemilik'),
+                  const SizedBox(height: TokenJarak.j2),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      ActionChip(
+                        avatar: const Icon(LucideIcons.barChart3,
+                            size: 16, color: AppColors.primary),
+                        label: const Text('Lihat Laporan'),
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                              builder: (_) => const LayarLaporanOperasional()),
+                        ),
+                      ),
+                      ActionChip(
+                        avatar: const Icon(LucideIcons.users,
+                            size: 16, color: AppColors.primary),
+                        label: const Text('Kelola Pengguna'),
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                              builder: (_) => const LayarPengguna()),
+                        ),
+                      ),
+                      ActionChip(
+                        avatar: const Icon(LucideIcons.settings,
+                            size: 16, color: AppColors.primary),
+                        label: const Text('Pengaturan Apotek'),
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                              builder: (_) => const LayarPengaturan()),
+                        ),
+                      ),
+                    ],
+                  ),
                 ],
               ),
       ),
