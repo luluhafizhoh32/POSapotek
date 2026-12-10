@@ -159,15 +159,16 @@ class _LayarKeuanganState extends ConsumerState<LayarKeuangan> {
     final seimbang = totalDebit == totalKredit;
 
     if (baris.isEmpty) {
-      return EmptyState(
+      return const KeadaanKosong(
         ikon: LucideIcons.scale,
-        judul: 'Belum ada transaksi di periode ini',
-        keterangan:
-            'Neraca saldo akan tampil otomatis setelah ada jurnal transaksi pada periode ${_periodeCtrl.text.trim()}.',
+        judul: 'Belum ada jurnal',
+        deskripsi:
+            'Neraca saldo akan terisi setelah ada saldo awal atau transaksi.',
       );
     }
 
     final adaSaldoAwal = data['ada_saldo_awal'] == true;
+    final hanyaSaldoAwal = data['hanya_saldo_awal'] == true;
     return ListView(
       padding: const EdgeInsets.fromLTRB(
         TokenJarak.j4,
@@ -176,7 +177,7 @@ class _LayarKeuanganState extends ConsumerState<LayarKeuangan> {
         TokenJarak.j6,
       ),
       children: [
-        if (adaSaldoAwal) ...[
+        if (adaSaldoAwal || hanyaSaldoAwal) ...[
           Container(
             padding: const EdgeInsets.all(TokenJarak.j3),
             margin: const EdgeInsets.only(bottom: TokenJarak.j3),
@@ -195,7 +196,9 @@ class _LayarKeuanganState extends ConsumerState<LayarKeuangan> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Termasuk Saldo Awal',
+                        hanyaSaldoAwal
+                            ? 'Neraca Saldo Awal (Belum Ada Transaksi)'
+                            : 'Termasuk Saldo Awal',
                         style: TokenTipografi.tabel.copyWith(
                           fontWeight: FontWeight.w700,
                           color: AppColors.textPrimary,
@@ -203,7 +206,9 @@ class _LayarKeuanganState extends ConsumerState<LayarKeuangan> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'Nilai stok awal saat apotek mulai memakai PharmaPOS, bukan hasil penjualan.',
+                        hanyaSaldoAwal
+                            ? 'Neraca saldo ini berisi saldo awal (nilai stok dan modal saat apotek mulai memakai PharmaPOS). Belum ada transaksi pada periode ini.'
+                            : 'Nilai stok awal saat apotek mulai memakai PharmaPOS ikut terbawa kumulatif, bukan seluruhnya hasil penjualan.',
                         style: TokenTipografi.keterangan,
                       ),
                     ],
@@ -252,6 +257,11 @@ class _LayarKeuanganState extends ConsumerState<LayarKeuangan> {
         ),
         const SizedBox(height: TokenJarak.j4),
         const SectionHeader(judul: 'Rincian Saldo Akun'),
+        const SizedBox(height: 2),
+        Text(
+          'Ketuk baris akun untuk membuka rincian Buku Besar',
+          style: TokenTipografi.keterangan,
+        ),
         const SizedBox(height: TokenJarak.j2),
         Container(
           decoration: BoxDecoration(
@@ -261,23 +271,163 @@ class _LayarKeuanganState extends ConsumerState<LayarKeuangan> {
             boxShadow: AppShadows.card,
           ),
           clipBehavior: Clip.antiAlias,
-          child: TabelBarisPos(
-            kepala: const ['Akun', 'Debit', 'Kredit'],
-            rataKanan: const [false, true, true],
-            baris: [
+          child: Column(
+            children: [
+              Container(
+                color: AppColors.surfaceAlt,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: TokenJarak.j3,
+                  vertical: 10,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      flex: 5,
+                      child: Text(
+                        'Akun',
+                        style: TokenTipografi.keterangan
+                            .copyWith(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 3,
+                      child: Text(
+                        'Debit',
+                        textAlign: TextAlign.right,
+                        style: TokenTipografi.keterangan
+                            .copyWith(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 3,
+                      child: Text(
+                        'Kredit',
+                        textAlign: TextAlign.right,
+                        style: TokenTipografi.keterangan
+                            .copyWith(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
               ...baris.map((raw) {
                 final b = raw as Map<String, dynamic>;
-                return [
-                  '${b['akun_kode']} · ${b['akun_nama']}',
-                  formatRupiah((b['debit'] as num).toInt()),
-                  formatRupiah((b['kredit'] as num).toInt()),
-                ];
+                final kode = '${b['akun_kode'] ?? b['kode'] ?? ''}';
+                final nama = '${b['akun_nama'] ?? b['nama'] ?? ''}';
+                final adaSa = b['termasuk_saldo_awal'] == true;
+                final d = (b['debit'] as num?)?.toInt() ?? 0;
+                final k = (b['kredit'] as num?)?.toInt() ?? 0;
+                return Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: kode.isEmpty
+                        ? null
+                        : () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => LayarBukuBesar(
+                                  akunKodeAwal: kode,
+                                  periodeAwal: _periodeCtrl.text.trim(),
+                                ),
+                              ),
+                            ),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: TokenJarak.j3,
+                        vertical: 10,
+                      ),
+                      decoration: const BoxDecoration(
+                        border: Border(
+                          top: BorderSide(color: AppColors.border),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            flex: 5,
+                            child: Text(
+                              '$kode · $nama${adaSa ? ' [SA]' : ''}',
+                              style: TokenTipografi.tabel,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          Expanded(
+                            flex: 3,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerRight,
+                              child: Text(
+                                d > 0 ? formatRupiah(d) : '-',
+                                style: TokenTipografi.angkaTabular(
+                                    TokenTipografi.tabel),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            flex: 3,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerRight,
+                              child: Text(
+                                k > 0 ? formatRupiah(k) : '-',
+                                style: TokenTipografi.angkaTabular(
+                                    TokenTipografi.tabel),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
               }),
-              [
-                'TOTAL',
-                formatRupiah(totalDebit),
-                formatRupiah(totalKredit),
-              ],
+              Container(
+                color: AppColors.surfaceAlt,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: TokenJarak.j3,
+                  vertical: 11,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      flex: 5,
+                      child: Text(
+                        'TOTAL',
+                        style: TokenTipografi.tabel
+                            .copyWith(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 3,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          formatRupiah(totalDebit),
+                          style: TokenTipografi.angkaTabular(
+                                  TokenTipografi.tabel)
+                              .copyWith(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      flex: 3,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          formatRupiah(totalKredit),
+                          style: TokenTipografi.angkaTabular(
+                                  TokenTipografi.tabel)
+                              .copyWith(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
         ),
@@ -323,15 +473,6 @@ class _LayarKeuanganState extends ConsumerState<LayarKeuangan> {
     final marginPersen = totalPendapatan > 0
         ? (labaBersih * 100 / totalPendapatan).toStringAsFixed(1)
         : null;
-
-    if (pendapatan.isEmpty && bebanSemua.isEmpty) {
-      return EmptyState(
-        ikon: LucideIcons.trendingUp,
-        judul: 'Belum ada pendapatan atau beban',
-        keterangan:
-            'Laporan laba rugi akan terisi otomatis dari transaksi penjualan dan beban pada periode ${_periodeCtrl.text.trim()}.',
-      );
-    }
 
     Widget barisItem(
       String label,

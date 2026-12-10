@@ -177,14 +177,16 @@ class _LayarUtangPemasokState extends ConsumerState<LayarUtangPemasok> {
 }
 
 class LayarBukuBesar extends ConsumerStatefulWidget {
-  const LayarBukuBesar({super.key});
+  final String? akunKodeAwal;
+  final String? periodeAwal;
+  const LayarBukuBesar({super.key, this.akunKodeAwal, this.periodeAwal});
 
   @override
   ConsumerState<LayarBukuBesar> createState() => _LayarBukuBesarState();
 }
 
 class _LayarBukuBesarState extends ConsumerState<LayarBukuBesar> {
-  String _akunKode = '1110';
+  late String _akunKode;
   Map<String, dynamic>? _data;
   bool _memuat = true;
 
@@ -196,11 +198,16 @@ class _LayarBukuBesarState extends ConsumerState<LayarBukuBesar> {
     ('3110', '3110 · Modal Pemilik'),
     ('4110', '4110 · Penjualan'),
     ('5110', '5110 · Harga Pokok Penjualan'),
+    ('5210', '5210 · Beban Gaji'),
+    ('5220', '5220 · Beban Sewa'),
+    ('5230', '5230 · Beban Listrik & Air'),
+    ('5290', '5290 · Beban Operasional Lainnya'),
   ];
 
   @override
   void initState() {
     super.initState();
+    _akunKode = widget.akunKodeAwal ?? '1110';
     Future.microtask(_muat);
   }
 
@@ -211,7 +218,11 @@ class _LayarBukuBesarState extends ConsumerState<LayarBukuBesar> {
       final res = await k.kirim(
         () => k.dio.get(
           '/laporan-keuangan/buku-besar-akun',
-          queryParameters: {'akun_kode': _akunKode},
+          queryParameters: {
+            'akun_kode': _akunKode,
+            if (widget.periodeAwal != null && widget.periodeAwal!.isNotEmpty)
+              'periode': widget.periodeAwal,
+          },
         ),
       );
       if (mounted) {
@@ -227,9 +238,18 @@ class _LayarBukuBesarState extends ConsumerState<LayarBukuBesar> {
   Widget build(BuildContext context) {
     final baris =
         (_data?['baris'] as List?)?.cast<Map<String, dynamic>>() ?? [];
+    final opsiTampil = [
+      ..._opsiAkun,
+      if (!_opsiAkun.any((a) => a.$1 == _akunKode))
+        (_akunKode, '$_akunKode · ${_data?['akun_nama'] ?? 'Akun'}'),
+    ];
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Buku Besar')),
+      appBar: AppBar(
+        title: Text(widget.periodeAwal != null
+            ? 'Buku Besar (${widget.periodeAwal})'
+            : 'Buku Besar'),
+      ),
       body: Column(
         children: [
           Padding(
@@ -237,7 +257,7 @@ class _LayarBukuBesarState extends ConsumerState<LayarBukuBesar> {
             child: DropdownButtonFormField<String>(
               initialValue: _akunKode,
               decoration: const InputDecoration(labelText: 'Pilih Akun'),
-              items: _opsiAkun
+              items: opsiTampil
                   .map((a) => DropdownMenuItem(value: a.$1, child: Text(a.$2)))
                   .toList(),
               onChanged: (v) {

@@ -119,3 +119,93 @@ RingkasanLabaRugi hitungLabaRugiDariSaldo(
     labaBersih: labaBersih,
   );
 }
+
+
+/// Menghasilkan tanggal akhir bulan 'YYYY-MM-DD' dari periode 'YYYY-MM'.
+String akhirBulanDariPeriode(String periode) {
+  final parts = periode.split('-');
+  if (parts.length != 2) return '$periode-28';
+  final tahun = int.tryParse(parts[0]) ?? DateTime.now().year;
+  final bulan = int.tryParse(parts[1]) ?? DateTime.now().month;
+  final akhir = DateTime(tahun, bulan + 1, 0);
+  return '${akhir.year.toString().padLeft(4, '0')}-'
+      '${akhir.month.toString().padLeft(2, '0')}-'
+      '${akhir.day.toString().padLeft(2, '0')}';
+}
+
+class BarisNeracaSaldo {
+  final String akunKode;
+  final String akunNama;
+  final int debit;
+  final int kredit;
+  final bool termasukSaldoAwal;
+
+  const BarisNeracaSaldo({
+    required this.akunKode,
+    required this.akunNama,
+    required this.debit,
+    required this.kredit,
+    this.termasukSaldoAwal = false,
+  });
+}
+
+class HasilNeracaSaldo {
+  final List<BarisNeracaSaldo> baris;
+  final int totalDebit;
+  final int totalKredit;
+  final bool seimbang;
+
+  const HasilNeracaSaldo({
+    required this.baris,
+    required this.totalDebit,
+    required this.totalKredit,
+    required this.seimbang,
+  });
+}
+
+/// Menghitung Neraca Saldo kumulatif bersaldo bersih (identik dengan backend `neracaSaldoLayanan`):
+/// - Menggunakan semua jurnal hingga akhir periode (`tanggal <= akhirBulan`),
+/// - Mengecualikan jurnal penutup periode berjalan,
+/// - Menghitung saldo bersih (`net = debit - kredit`),
+/// - Tidak menampilkan akun bersaldo 0.
+HasilNeracaSaldo hitungNeracaSaldoKumulatif({
+  required List<({String kode, String nama})> daftarAkun,
+  required Map<String, ({int debit, int kredit, bool adaSaldoAwal})> agregatKumulatif,
+}) {
+  final baris = <BarisNeracaSaldo>[];
+  int totalDebit = 0;
+  int totalKredit = 0;
+
+  for (final a in daftarAkun) {
+    final s = agregatKumulatif[a.kode];
+    if (s == null) continue;
+    final net = s.debit - s.kredit;
+    if (net == 0) continue;
+    if (net > 0) {
+      baris.add(BarisNeracaSaldo(
+        akunKode: a.kode,
+        akunNama: a.nama,
+        debit: net,
+        kredit: 0,
+        termasukSaldoAwal: s.adaSaldoAwal,
+      ));
+      totalDebit += net;
+    } else {
+      baris.add(BarisNeracaSaldo(
+        akunKode: a.kode,
+        akunNama: a.nama,
+        debit: 0,
+        kredit: -net,
+        termasukSaldoAwal: s.adaSaldoAwal,
+      ));
+      totalKredit += -net;
+    }
+  }
+
+  return HasilNeracaSaldo(
+    baris: baris,
+    totalDebit: totalDebit,
+    totalKredit: totalKredit,
+    seimbang: totalDebit == totalKredit,
+  );
+}
