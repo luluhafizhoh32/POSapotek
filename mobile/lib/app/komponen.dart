@@ -140,7 +140,7 @@ class AppBarPharma extends StatelessWidget implements PreferredSizeWidget {
                       ),
                     ),
                     Text(
-                      'PharmaPOS · KADIN Bengkalis',
+                      'PharmaPOS · Kasir & Manajemen Apotek',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TokenTipografi.keterangan.copyWith(

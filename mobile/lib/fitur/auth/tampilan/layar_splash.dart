@@ -179,7 +179,7 @@ class _LayarSplashState extends ConsumerState<LayarSplash>
   @override
   Widget build(BuildContext context) {
     final namaApotek = ref.watch(sesiProvider).pengguna?.apotekNama ??
-        'Apotek binaan KADIN Bengkalis';
+        'Kasir & Manajemen Apotek';
 
     return Scaffold(
       body: Container(
@@ -301,7 +301,7 @@ class _LayarSplashState extends ConsumerState<LayarSplash>
                   Padding(
                     padding: const EdgeInsets.only(bottom: 24),
                     child: Text(
-                      'Apotek binaan KADIN Bengkalis · Riau',
+                      'PharmaPOS · Kasir & Manajemen Apotek',
                       style: TokenTipografi.keterangan.copyWith(
                         color: Colors.white.withValues(alpha: 0.78),
                       ),

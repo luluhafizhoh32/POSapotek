@@ -745,7 +745,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
                     Padding(
                       padding: const EdgeInsets.all(16),
                       child: Text(
-                        'Untuk Apotek Binaan KADIN Bengkalis',
+                        'PharmaPOS · Kasir & Manajemen Apotek',
                         style: TokenTipografi.keterangan,
                       ),
                     ),

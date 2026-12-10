@@ -71,7 +71,7 @@ class _LayarMulaiModeState extends ConsumerState<LayarMulaiMode> {
                         IsianTeksPos(
                           controller: namaApotekCtrl,
                           label: 'Nama Apotek *',
-                          placeholder: 'Mis. Apotek Sehat Bengkalis',
+                          placeholder: 'Mis. Apotek Sehat Sentosa',
                           maxLength: 100,
                           validator: (v) => ValidasiIsian.panjang(v, 3, 100,
                               namaKolom: 'Nama apotek'),
@@ -80,7 +80,7 @@ class _LayarMulaiModeState extends ConsumerState<LayarMulaiMode> {
                         IsianTeksPos(
                           controller: alamatCtrl,
                           label: 'Alamat Apotek',
-                          placeholder: 'Jl. Sudirman No. 12, Bengkalis',
+                          placeholder: 'Mis. Jl. Merdeka No. 12, Kota Anda',
                           maxLength: 200,
                           validator: (v) => ValidasiIsian.panjang(v, 0, 200,
                               namaKolom: 'Alamat apotek', opsional: true),

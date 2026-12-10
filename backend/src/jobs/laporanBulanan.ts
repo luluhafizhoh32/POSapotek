@@ -204,7 +204,7 @@ export async function jalankanJobLaporanBulanan(
 
         if (!siapTerbit) continue;
 
-        // 4. Kirim notifikasi ke pemilik apotek + pemantau KADIN (di apotek penerima masing-masing)
+        // 4. Kirim notifikasi ke pemilik apotek + lembaga pembina (opsional)
         const penerimaRes = await pool.query<{ id: string; apotek_id: string }>(
           `SELECT id, apotek_id FROM pengguna
            WHERE apotek_id = $1 AND peran = 'pemilik' AND aktif = true

@@ -389,7 +389,7 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
                           IsianNamaOrang(
                             controller: _bankAtasNamaCtrl,
                             label: 'Atas Nama Rekening',
-                            placeholder: 'Contoh: Apotek Binaan KADIN Bengkalis',
+                            placeholder: 'Contoh: Apotek Sehat Sentosa',
                             opsional: true,
                           ),
                           const SizedBox(height: TokenJarak.j5),

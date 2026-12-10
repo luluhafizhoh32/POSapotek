@@ -1,6 +1,6 @@
-# PharmaPOS — Sistem Manajemen Apotek, Kasir (POS), dan Akuntansi (KADIN Bengkalis)
+# PharmaPOS — Sistem Manajemen Apotek, Kasir (POS), dan Akuntansi
 
-Platform terpadu khusus apotek UMKM binaan **KADIN Kabupaten Bengkalis (Riau)**:
+Platform terpadu untuk apotek UMKM di seluruh Indonesia (dikembangkan bersama studi kasus apotek binaan di Riau, dapat digunakan oleh apotek mana pun dalam **Mode Lokal/Offline** maupun **Mode Server**):
 - **Backend REST API & Worker**: Node.js, TypeScript, Fastify, PostgreSQL 16/18 (SQL murni + RLS multi-apotek), `zod`, `argon2id`, `jose`, `node-cron`, `vitest`, serta modul **AI Drug Safety Checker**, **AI Insight (Forecasting & RFM)**, dan **Asisten AI Gemini** (baca-saja berbasis data nyata).
 - **Aplikasi Mobile & Web (Flutter)**: Android (utama) + Tablet & Web Desktop responsif (`ResponsiveScaffold`), Riverpod, `go_router`, `dio`, Drift (antrean offline terenkripsi), ESC/POS 58 mm, serta sistem desain **PharmaPOS (Deep Teal `#0F766E`)**.
 - **Dokumentasi**:
@@ -33,7 +33,7 @@ npm run migrate
 npm run apotek:buat -- --kode BKS01 --nama "Apotek Contoh" --alamat "Jl. Sudirman" --pemilik-username rina --pemilik-nama "Rina" --pemilik-sandi "Sementara1"
 ```
 
-### Memberi Akses Pemantau KADIN
+### Memberi Akses Lembaga Pembina (Opsional)
 ```bash
 npm run pantau:beri -- --username rina --apotek-kode BKS02
 ```

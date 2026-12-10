@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Satu sumber kebenaran token desain PharmaPOS v2.1 (KADIN Bengkalis).
+/// Satu sumber kebenaran token desain PharmaPOS v2.1.
 /// Palet: 80% netral (#F8FAFB / #FFFFFF / #E5E9EC), 15% Deep Teal (#0F766E), 5% status.
 abstract final class AppColors {
   // Primary (Deep Teal)

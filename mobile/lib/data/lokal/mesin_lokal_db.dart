@@ -49,7 +49,7 @@ class MesinLokalDb extends GeneratedDatabase {
         apotek_id INTEGER PRIMARY KEY,
         batas_near_expired_hari INTEGER NOT NULL DEFAULT 90 CHECK (batas_near_expired_hari BETWEEN 1 AND 365),
         laporan_bulanan_tanggal INTEGER NOT NULL DEFAULT 3 CHECK (laporan_bulanan_tanggal BETWEEN 1 AND 28),
-        kepala_struk TEXT NOT NULL DEFAULT 'Apotek Binaan KADIN Bengkalis',
+        kepala_struk TEXT NOT NULL DEFAULT 'Apotek PharmaPOS',
         kaki_struk TEXT NOT NULL DEFAULT 'Terima kasih, semoga lekas sembuh',
         qris_lampiran_id TEXT,
         bank_nama TEXT,
@@ -402,13 +402,16 @@ class MesinLokalDb extends GeneratedDatabase {
         ],
       );
 
+      final kepalaStruk = (alamat != null && alamat.trim().isNotEmpty)
+          ? '${namaApotek.trim()}\n${alamat.trim()}'
+          : namaApotek.trim();
       await customInsert(
         '''INSERT INTO pengaturan_apotek
            (apotek_id, batas_near_expired_hari, laporan_bulanan_tanggal, kepala_struk, kaki_struk, bank_nama, bank_nomor_rekening, bank_atas_nama)
-           VALUES (?, 90, 3, ?, 'Terima kasih, semoga lekas sembuh', 'Bank Riau Kepri', '1042008912', ?)''',
+           VALUES (?, 90, 3, ?, 'Terima kasih, semoga lekas sembuh', 'BRI', '1042008912', ?)''',
         variables: [
           Variable.withInt(aId),
-          Variable.withString(namaApotek.trim()),
+          Variable.withString(kepalaStruk),
           Variable.withString(namaApotek.trim()),
         ],
       );

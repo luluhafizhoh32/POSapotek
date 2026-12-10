@@ -81,7 +81,7 @@ export async function bangunServer(): Promise<FastifyInstance> {
   await app.register(swagger, {
     openapi: {
       info: {
-        title: 'API POS Apotek KADIN Bengkalis',
+        title: 'API PharmaPOS',
         description: 'Dokumentasi REST API sistem kasir dan stok apotek.',
         version: '1.0.0',
       },

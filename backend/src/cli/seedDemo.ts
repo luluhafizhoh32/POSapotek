@@ -22,8 +22,8 @@ export async function jalankanSeedDemo(): Promise<void> {
 
   const { apotekId, pemilikId } = await buatApotekDenganPemilik({
     kode: 'DEMO1',
-    nama: 'Apotek Demo KADIN Bengkalis',
-    alamat: 'Jl. Ahmad Yani No. 1, Bengkalis',
+    nama: 'Apotek Sehat Sentosa',
+    alamat: 'Jl. Merdeka No. 10, Jakarta',
     telepon: '081200000001',
     pemilikUsername: 'pemilik1',
     pemilikNama: 'Pemilik Demo',
@@ -74,7 +74,7 @@ export async function jalankanSeedDemo(): Promise<void> {
       `UPDATE pengaturan_apotek
        SET bank_nama = 'Bank Riau Kepri Syariah',
            bank_nomor_rekening = '104-20-08912',
-           bank_atas_nama = 'Apotek Demo KADIN Bengkalis'
+           bank_atas_nama = 'Apotek Sehat Sentosa'
        WHERE apotek_id = $1`,
       [apotekId],
     );

@@ -286,7 +286,7 @@ class _LayarMasukState extends ConsumerState<LayarMasuk>
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  'PharmaPOS v1.0.0 · Apotek binaan KADIN Bengkalis',
+                  'PharmaPOS v1.0.0 · Kasir & Manajemen Apotek',
                   textAlign: TextAlign.center,
                   style: TokenTipografi.keterangan.copyWith(
                     fontSize: 11,
@@ -350,7 +350,7 @@ class _LayarMasukState extends ConsumerState<LayarMasuk>
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Apotek binaan KADIN Bengkalis',
+                          'Kasir & Manajemen Apotek',
                           style: TokenTipografi.tabel.copyWith(
                               color: Colors.white.withValues(alpha: 0.88)),
                         ),
@@ -417,7 +417,7 @@ class _LayarMasukState extends ConsumerState<LayarMasuk>
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Apotek binaan KADIN Bengkalis',
+                      'Kasir & Manajemen Apotek',
                       style: TokenTipografi.tabel.copyWith(
                         color: Colors.white.withValues(alpha: 0.9),
                       ),

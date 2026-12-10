@@ -299,7 +299,7 @@ export async function ruteAi(app: FastifyInstance): Promise<void> {
 
       if (apiKey) {
         try {
-          const prompt = `Anda adalah Asisten AI PharmaPOS untuk apotek binaan KADIN Bengkalis.
+          const prompt = `Anda adalah Asisten AI PharmaPOS untuk manajemen apotek.
 Jawab singkat dalam Bahasa Indonesia hanya berdasarkan DATA NYATA JSON di bawah ini.
 JANGAN mengarang angka. Jika data tidak ada, katakan tidak ada data. Jangan menawarkan mengubah data atau memposting jurnal.
 DATA NYATA (${periode}): ${JSON.stringify(fakta)}

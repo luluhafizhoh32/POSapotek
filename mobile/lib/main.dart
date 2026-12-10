@@ -35,7 +35,7 @@ class _PosApotekAppState extends ConsumerState<PosApotekApp> {
   Widget build(BuildContext context) {
     final router = ref.watch(routerProvider);
     return MaterialApp.router(
-      title: 'PharmaPOS — KADIN Bengkalis',
+      title: 'PharmaPOS',
       debugShowCheckedModeBanner: false,
       theme: bangunTemaPos(),
       darkTheme: bangunTemaGelapPos(),
