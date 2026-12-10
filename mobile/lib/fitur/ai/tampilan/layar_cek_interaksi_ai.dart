@@ -128,7 +128,8 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
           null &&
       _daftarObat.isNotEmpty;
 
-  Future<void> _bukaSheetTambahObat({_ObatResep? editItem, int? editIndex}) async {
+  Future<void> _bukaSheetTambahObat(
+      {_ObatResep? editItem, int? editIndex}) async {
     final hasil = await showModalBottomSheet<_ObatResep>(
       context: context,
       isScrollControlled: true,
@@ -332,13 +333,13 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
           ikon: _selesaiVerifikasi
               ? LucideIcons.checkCircle2
               : LucideIcons.xCircle,
-          warnaIkon:
-              _selesaiVerifikasi ? AppColors.success : AppColors.danger,
+          warnaIkon: _selesaiVerifikasi ? AppColors.success : AppColors.danger,
           latarIkon:
               _selesaiVerifikasi ? AppColors.successBg : AppColors.dangerBg,
           daftarDampak: [
             DampakHasil(
-              teks: 'Pasien: $_ringkasanPasien · Dokter: ${kapitalTiapKata(_dokterCtrl.text)}',
+              teks:
+                  'Pasien: $_ringkasanPasien · Dokter: ${kapitalTiapKata(_dokterCtrl.text)}',
             ),
             DampakHasil(
               teks: '${_daftarObat.length} item obat tercatat pada resep.',
@@ -385,16 +386,29 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
               children: [
                 Expanded(
                   child: SegmentedButton<int>(
+                    showSelectedIcon: false,
+                    style: const ButtonStyle(
+                      padding: WidgetStatePropertyAll(
+                        EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                    ),
                     segments: [
                       const ButtonSegment(
                         value: 0,
-                        icon: Icon(LucideIcons.sparkles, size: 16),
-                        label: Text('Verifikasi Baru'),
+                        icon: Icon(LucideIcons.sparkles, size: 15),
+                        label: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text('Verifikasi Baru', maxLines: 1),
+                        ),
                       ),
                       ButtonSegment(
                         value: 1,
-                        icon: const Icon(LucideIcons.history, size: 16),
-                        label: Text('Riwayat (${_riwayat.length})'),
+                        icon: const Icon(LucideIcons.history, size: 15),
+                        label: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child:
+                              Text('Riwayat (${_riwayat.length})', maxLines: 1),
+                        ),
                       ),
                     ],
                     selected: {_tab},
@@ -462,134 +476,135 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
                 ],
               ),
             ),
-          const SizedBox(height: TokenJarak.j3),
-          Container(
-            padding: const EdgeInsets.all(TokenJarak.j4),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(TokenRadius.sedang),
-              border: Border.all(color: AppColors.border),
-              boxShadow: AppShadows.card,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Daftar Obat Resep (${_daftarObat.length})',
-                        style: TokenTipografi.subjudul,
+            const SizedBox(height: TokenJarak.j3),
+            Container(
+              padding: const EdgeInsets.all(TokenJarak.j4),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(TokenRadius.sedang),
+                border: Border.all(color: AppColors.border),
+                boxShadow: AppShadows.card,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Daftar Obat Resep (${_daftarObat.length})',
+                          style: TokenTipografi.subjudul,
+                        ),
                       ),
-                    ),
-                    FilledButton.tonalIcon(
-                      onPressed: () => _bukaSheetTambahObat(),
-                      icon: const Icon(LucideIcons.plus, size: 16),
-                      label: const Text('Tambah Obat'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: TokenJarak.j3),
-                if (_daftarObat.isEmpty)
-                  KeadaanKosong(
-                    ikon: LucideIcons.pill,
-                    judul: 'Belum ada obat ditambahkan',
-                    deskripsi:
-                        'Ketuk "Tambah Obat" untuk mencari obat dari katalog stok apotek.',
-                    labelAksi: 'Tambah Obat Pertama',
-                    onAksi: () => _bukaSheetTambahObat(),
-                  )
-                else
-                  ...List.generate(_daftarObat.length, (i) {
-                    final o = _daftarObat[i];
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: TokenJarak.j2),
-                      padding: const EdgeInsets.all(TokenJarak.j3),
-                      decoration: BoxDecoration(
-                        color: AppColors.background,
-                        borderRadius: BorderRadius.circular(TokenRadius.kecil),
-                        border: Border.all(color: AppColors.border),
+                      FilledButton.tonalIcon(
+                        onPressed: () => _bukaSheetTambahObat(),
+                        icon: const Icon(LucideIcons.plus, size: 16),
+                        label: const Text('Tambah Obat'),
                       ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 36,
-                            height: 36,
-                            decoration: BoxDecoration(
-                              color: o.adaDiStok
-                                  ? AppColors.primaryTint
-                                  : AppColors.warningBg,
-                              borderRadius: BorderRadius.circular(8),
+                    ],
+                  ),
+                  const SizedBox(height: TokenJarak.j3),
+                  if (_daftarObat.isEmpty)
+                    KeadaanKosong(
+                      ikon: LucideIcons.pill,
+                      judul: 'Belum ada obat ditambahkan',
+                      deskripsi:
+                          'Ketuk "Tambah Obat" untuk mencari obat dari katalog stok apotek.',
+                      labelAksi: 'Tambah Obat Pertama',
+                      onAksi: () => _bukaSheetTambahObat(),
+                    )
+                  else
+                    ...List.generate(_daftarObat.length, (i) {
+                      final o = _daftarObat[i];
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: TokenJarak.j2),
+                        padding: const EdgeInsets.all(TokenJarak.j3),
+                        decoration: BoxDecoration(
+                          color: AppColors.background,
+                          borderRadius:
+                              BorderRadius.circular(TokenRadius.kecil),
+                          border: Border.all(color: AppColors.border),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 36,
+                              height: 36,
+                              decoration: BoxDecoration(
+                                color: o.adaDiStok
+                                    ? AppColors.primaryTint
+                                    : AppColors.warningBg,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Icon(
+                                LucideIcons.pill,
+                                size: 18,
+                                color: o.adaDiStok
+                                    ? AppColors.primary
+                                    : AppColors.warning,
+                              ),
                             ),
-                            child: Icon(
-                              LucideIcons.pill,
-                              size: 18,
-                              color: o.adaDiStok
-                                  ? AppColors.primary
-                                  : AppColors.warning,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        o.nama,
-                                        style: TokenTipografi.dasar.copyWith(
-                                          fontWeight: FontWeight.w600,
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          o.nama,
+                                          style: TokenTipografi.dasar.copyWith(
+                                            fontWeight: FontWeight.w600,
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                    if (!o.adaDiStok)
-                                      const ChipStatus(
-                                        label: 'Tidak tersedia di stok',
-                                        varian: VarianStatus.warning,
-                                        padat: true,
-                                      ),
-                                  ],
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '${o.dosis} · ${o.labelJumlah}',
-                                  style: TokenTipografi.keterangan,
-                                ),
-                              ],
+                                      if (!o.adaDiStok)
+                                        const ChipStatus(
+                                          label: 'Tidak tersedia di stok',
+                                          varian: VarianStatus.warning,
+                                          padat: true,
+                                        ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    '${o.dosis} · ${o.labelJumlah}',
+                                    style: TokenTipografi.keterangan,
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                          IconButton(
-                            icon: const Icon(LucideIcons.pencil, size: 17),
-                            tooltip: 'Ubah',
-                            onPressed: () => _bukaSheetTambahObat(
-                              editItem: o,
-                              editIndex: i,
+                            IconButton(
+                              icon: const Icon(LucideIcons.pencil, size: 17),
+                              tooltip: 'Ubah',
+                              onPressed: () => _bukaSheetTambahObat(
+                                editItem: o,
+                                editIndex: i,
+                              ),
                             ),
-                          ),
-                          IconButton(
-                            icon: const Icon(LucideIcons.trash2,
-                                size: 17, color: AppColors.danger),
-                            tooltip: 'Hapus',
-                            onPressed: () =>
-                                setState(() => _daftarObat.removeAt(i)),
-                          ),
-                        ],
-                      ),
-                    );
-                  }),
-              ],
+                            IconButton(
+                              icon: const Icon(LucideIcons.trash2,
+                                  size: 17, color: AppColors.danger),
+                              tooltip: 'Hapus',
+                              onPressed: () =>
+                                  setState(() => _daftarObat.removeAt(i)),
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: TokenJarak.j5),
-          TombolPos(
-            label: 'Cek Interaksi AI',
-            ikon: LucideIcons.sparkles,
-            onPressed: _formResepSiap ? _cekInteraksiModal : null,
-          ),
-        ],
-      ),
+            const SizedBox(height: TokenJarak.j5),
+            TombolPos(
+              label: 'Cek Interaksi AI',
+              ikon: LucideIcons.sparkles,
+              onPressed: _formResepSiap ? _cekInteraksiModal : null,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -692,8 +707,7 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
                           warnaIkon: warnaIkon,
                           latarIkon: latarIkon,
                           judul: '${r['nama_pasien']}',
-                          subjudul:
-                              '${r['nama_dokter']} · ${obat.length} obat',
+                          subjudul: '${r['nama_dokter']} · ${obat.length} obat',
                           meta: [
                             '${r['nomor_resep']}',
                             formatTanggalJam(r['diverifikasi_pada']),
@@ -880,11 +894,11 @@ class _SheetTambahObatResepState extends State<_SheetTambahObatResep> {
                         child: ListView.separated(
                           shrinkWrap: true,
                           itemCount: _hasil.length,
-                          separatorBuilder: (_, __) =>
-                              const Divider(height: 1),
+                          separatorBuilder: (_, __) => const Divider(height: 1),
                           itemBuilder: (_, i) {
                             final b = _hasil[i];
-                            final stok = (b['stok_total'] as num?)?.toInt() ?? 0;
+                            final stok =
+                                (b['stok_total'] as num?)?.toInt() ?? 0;
                             return ListTile(
                               dense: true,
                               title: Text(
@@ -1455,14 +1469,14 @@ class _SheetHasilCekAiState extends State<_SheetHasilCekAi> {
                             ...peringatan.map((p) {
                               final tingkat = '${p['tingkat'] ?? 'rendah'}';
                               return Card(
-                                margin:
-                                    const EdgeInsets.only(bottom: TokenJarak.j2),
+                                margin: const EdgeInsets.only(
+                                    bottom: TokenJarak.j2),
                                 elevation: 0,
                                 shape: RoundedRectangleBorder(
                                   borderRadius:
                                       BorderRadius.circular(TokenRadius.sedang),
-                                  side: const BorderSide(
-                                      color: AppColors.border),
+                                  side:
+                                      const BorderSide(color: AppColors.border),
                                 ),
                                 child: ExpansionTile(
                                   initiallyExpanded: tingkat == 'tinggi',
@@ -1481,8 +1495,8 @@ class _SheetHasilCekAiState extends State<_SheetHasilCekAi> {
                                             : 'Risiko Rendah',
                                     padat: true,
                                   ),
-                                  childrenPadding: const EdgeInsets.fromLTRB(
-                                      16, 0, 16, 14),
+                                  childrenPadding:
+                                      const EdgeInsets.fromLTRB(16, 0, 16, 14),
                                   children: [
                                     if (p['mekanisme'] != null) ...[
                                       Align(
@@ -1562,8 +1576,7 @@ class _SheetHasilCekAiState extends State<_SheetHasilCekAi> {
                             backgroundColor: AppColors.success,
                             minimumSize: const Size(0, 48),
                           ),
-                          icon:
-                              const Icon(LucideIcons.checkCircle2, size: 17),
+                          icon: const Icon(LucideIcons.checkCircle2, size: 17),
                           label: const Text('Verifikasi & Kirim ke Kasir'),
                         ),
                       ),

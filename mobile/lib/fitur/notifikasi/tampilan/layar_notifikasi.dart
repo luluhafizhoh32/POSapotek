@@ -257,15 +257,19 @@ class LayarAkun extends ConsumerWidget {
                           : const Color(0xFF0369A1),
                     ),
                     const SizedBox(width: 6),
-                    Text(
-                      modeState.adalahLokal
-                          ? 'Mode Lokal · data di perangkat ini'
-                          : 'Terhubung ke server',
-                      style: TokenTipografi.keterangan.copyWith(
-                        color: modeState.adalahLokal
-                            ? AppColors.primary
-                            : const Color(0xFF0369A1),
-                        fontWeight: FontWeight.w600,
+                    Flexible(
+                      child: Text(
+                        modeState.adalahLokal
+                            ? 'Mode Lokal · data di perangkat ini'
+                            : 'Terhubung ke server',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TokenTipografi.keterangan.copyWith(
+                          color: modeState.adalahLokal
+                              ? AppColors.primary
+                              : const Color(0xFF0369A1),
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ],

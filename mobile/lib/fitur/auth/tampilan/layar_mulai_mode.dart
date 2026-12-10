@@ -557,13 +557,14 @@ class _KartuPilihanMode extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Expanded(
-                          child: Text(
-                            judul,
-                            style: TokenTipografi.subjudul,
-                          ),
+                        Text(
+                          judul,
+                          style: TokenTipografi.subjudul,
                         ),
                         if (badge != null)
                           Container(
@@ -573,8 +574,7 @@ class _KartuPilihanMode extends StatelessWidget {
                             ),
                             decoration: BoxDecoration(
                               color: AppColors.primaryTint,
-                              borderRadius:
-                                  BorderRadius.circular(999),
+                              borderRadius: BorderRadius.circular(999),
                             ),
                             child: Text(
                               badge!,

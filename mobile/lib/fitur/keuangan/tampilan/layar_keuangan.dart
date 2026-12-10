@@ -108,34 +108,38 @@ class _LayarKeuanganState extends ConsumerState<LayarKeuangan> {
               child: AnimatedContainer(
                 duration: AppMotion.fast,
                 padding: const EdgeInsets.symmetric(
-                  horizontal: TokenJarak.j3,
+                  horizontal: 6,
                   vertical: 10,
                 ),
                 decoration: BoxDecoration(
                   color: aktif ? AppColors.primary : Colors.transparent,
                   borderRadius: BorderRadius.circular(TokenRadius.kecil),
                 ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      t.$3,
-                      size: 16,
-                      color: aktif
-                          ? AppColors.textOnPrimary
-                          : AppColors.textSecondary,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      t.$2,
-                      style: TokenTipografi.tabel.copyWith(
-                        fontWeight: FontWeight.w600,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        t.$3,
+                        size: 16,
                         color: aktif
                             ? AppColors.textOnPrimary
                             : AppColors.textSecondary,
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 5),
+                      Text(
+                        t.$2,
+                        maxLines: 1,
+                        style: TokenTipografi.tabel.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: aktif
+                              ? AppColors.textOnPrimary
+                              : AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

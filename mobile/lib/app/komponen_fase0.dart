@@ -237,28 +237,11 @@ class KartuDaftar extends StatelessWidget {
                             runSpacing: 4,
                             children: [
                               for (int i = 0; i < meta.length; i++)
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    if (i > 0)
-                                      Padding(
-                                        padding:
-                                            const EdgeInsets.only(right: 8),
-                                        child: Text(
-                                          '•',
-                                          style: TokenTipografi.keterangan
-                                              .copyWith(
-                                            color: AppColors.textMuted,
-                                          ),
-                                        ),
-                                      ),
-                                    Text(
-                                      meta[i],
-                                      style: TokenTipografi.keterangan.copyWith(
-                                        color: AppColors.textSecondary,
-                                      ),
-                                    ),
-                                  ],
+                                Text(
+                                  i > 0 ? '• ${meta[i]}' : meta[i],
+                                  style: TokenTipografi.keterangan.copyWith(
+                                    color: AppColors.textSecondary,
+                                  ),
                                 ),
                             ],
                           ),

@@ -385,21 +385,65 @@ class _LayarOpnameState extends ConsumerState<LayarOpname> {
                 color: AppColors.surface,
                 border: Border(bottom: BorderSide(color: AppColors.border)),
               ),
-              child: SegmentedButton<int>(
-                segments: [
-                  const ButtonSegment(
-                    value: 0,
-                    icon: Icon(LucideIcons.clipboardCheck, size: 15),
-                    label: Text('Opname Baru'),
-                  ),
-                  ButtonSegment(
-                    value: 1,
-                    icon: const Icon(LucideIcons.history, size: 15),
-                    label: Text('Riwayat (${_riwayat.length})'),
-                  ),
-                ],
-                selected: {_tab},
-                onSelectionChanged: (s) => setState(() => _tab = s.first),
+              child: Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceAlt,
+                  borderRadius: BorderRadius.circular(TokenRadius.sedang),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Row(
+                  children: [
+                    for (final item in [
+                      (0, 'Opname Baru', LucideIcons.clipboardCheck),
+                      (1, 'Riwayat (${_riwayat.length})', LucideIcons.history),
+                    ])
+                      Expanded(
+                        child: InkWell(
+                          borderRadius:
+                              BorderRadius.circular(TokenRadius.kecil),
+                          onTap: () => setState(() => _tab = item.$1),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 9),
+                            decoration: BoxDecoration(
+                              color: _tab == item.$1
+                                  ? AppColors.primary
+                                  : Colors.transparent,
+                              borderRadius:
+                                  BorderRadius.circular(TokenRadius.kecil),
+                            ),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    item.$3,
+                                    size: 15,
+                                    color: _tab == item.$1
+                                        ? AppColors.textOnPrimary
+                                        : AppColors.textSecondary,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    item.$2,
+                                    maxLines: 1,
+                                    style: TokenTipografi.tabel.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                      color: _tab == item.$1
+                                          ? AppColors.textOnPrimary
+                                          : AppColors.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
           Expanded(
@@ -469,17 +513,23 @@ class _LayarOpnameState extends ConsumerState<LayarOpname> {
                   const SizedBox(height: TokenJarak.j3),
                 ],
                 // Progres & Cari
-                Row(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Expanded(
-                      child: Text(
-                        'Progres: $terhitung / ${_daftar.length} batch dihitung',
-                        style: TokenTipografi.tabel
-                            .copyWith(fontWeight: FontWeight.w700),
-                      ),
+                    Text(
+                      'Progres: $terhitung / ${_daftar.length} batch dihitung',
+                      style: TokenTipografi.tabel
+                          .copyWith(fontWeight: FontWeight.w700),
                     ),
                     if (_daftar.isNotEmpty && terhitung < _daftar.length)
                       TextButton(
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          visualDensity: VisualDensity.compact,
+                        ),
                         onPressed: () {
                           setState(() {
                             for (final b in _daftar) {
@@ -592,8 +642,10 @@ class _LayarOpnameState extends ConsumerState<LayarOpname> {
                                 style: TokenTipografi.tabel
                                     .copyWith(color: AppColors.textSecondary),
                               ),
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 6,
+                                crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
                                   OutlinedButton(
                                     onPressed: () =>
@@ -605,7 +657,6 @@ class _LayarOpnameState extends ConsumerState<LayarOpname> {
                                     ),
                                     child: const Text('Sesuai'),
                                   ),
-                                  const SizedBox(width: 8),
                                   IsianJumlah(
                                     nilai: fisik ?? sis,
                                     min: 0,

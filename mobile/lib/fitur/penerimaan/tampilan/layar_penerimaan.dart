@@ -1097,21 +1097,31 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
               border: Border(bottom: BorderSide(color: AppColors.border)),
             ),
             child: SegmentedButton<int>(
+              showSelectedIcon: false,
               segments: const [
                 ButtonSegment(
                   value: 0,
                   icon: Icon(LucideIcons.package, size: 15),
-                  label: Text('Stok'),
+                  label: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text('Stok', maxLines: 1),
+                  ),
                 ),
                 ButtonSegment(
                   value: 1,
                   icon: Icon(LucideIcons.clock, size: 15),
-                  label: Text('FEFO'),
+                  label: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text('FEFO', maxLines: 1),
+                  ),
                 ),
                 ButtonSegment(
                   value: 2,
                   icon: Icon(LucideIcons.truck, size: 15),
-                  label: Text('Penerimaan'),
+                  label: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text('Penerimaan', maxLines: 1),
+                  ),
                 ),
               ],
               selected: {_tabGudang},
@@ -1173,58 +1183,63 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
       maxWidth: 920,
       child: ListView(
         children: [
-          // 4 kartu ringkasan klikable
-          GridView.count(
-            crossAxisCount: MediaQuery.of(context).size.width >= 720 ? 4 : 2,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: 8,
-            crossAxisSpacing: 8,
-            childAspectRatio: 1.85,
-            children: [
-              _KartuRingkasGudang(
-                judul: 'Stok Menipis',
-                nilai: '$stokMenipisCount',
-                warna: AppColors.danger,
-                latar: AppColors.dangerBg,
-                ikon: LucideIcons.trendingDown,
-                onTap: () => setState(() => _filterStok =
-                    _filterStok == 'menipis' ? 'semua' : 'menipis'),
-              ),
-              _KartuRingkasGudang(
-                judul: 'Mendekati ED',
-                nilai: '$dekatEdCount',
-                warna: AppColors.warning,
-                latar: AppColors.warningBg,
-                ikon: LucideIcons.alertTriangle,
-                onTap: () => setState(() {
-                  _tabGudang = 1;
-                  _hanyaMendekatiEd = true;
-                }),
-              ),
-              _KartuRingkasGudang(
-                judul: 'Pengajuan Menunggu',
-                nilai: '$_jumlahPengajuanMenunggu',
-                warna: AppColors.info,
-                latar: AppColors.infoBg,
-                ikon: LucideIcons.fileMinus,
-                onTap: () => Navigator.of(context)
-                    .push(MaterialPageRoute(
-                        builder: (_) => const LayarDaftarPengajuan()))
-                    .then((_) => _muatSemua()),
-              ),
-              _KartuRingkasGudang(
-                judul: 'Penerimaan Hari Ini',
-                nilai: '$penerimaanHariIni',
-                warna: AppColors.success,
-                latar: AppColors.successBg,
-                ikon: LucideIcons.packageCheck,
-                onTap: () => setState(() {
-                  _tabGudang = 2;
-                  _subTabPenerimaan = 1;
-                }),
-              ),
-            ],
+          // 4 kartu ringkasan klikable (responsif tanpa tinggi tetap)
+          LayoutBuilder(
+            builder: (ctx, c) {
+              final kolom = c.maxWidth >= 720 ? 4 : 2;
+              final lebarKartu = (c.maxWidth - (kolom - 1) * 8) / kolom;
+              final kartu = [
+                _KartuRingkasGudang(
+                  judul: 'Stok Menipis',
+                  nilai: '$stokMenipisCount',
+                  warna: AppColors.danger,
+                  latar: AppColors.dangerBg,
+                  ikon: LucideIcons.trendingDown,
+                  onTap: () => setState(() => _filterStok =
+                      _filterStok == 'menipis' ? 'semua' : 'menipis'),
+                ),
+                _KartuRingkasGudang(
+                  judul: 'Mendekati ED',
+                  nilai: '$dekatEdCount',
+                  warna: AppColors.warning,
+                  latar: AppColors.warningBg,
+                  ikon: LucideIcons.alertTriangle,
+                  onTap: () => setState(() {
+                    _tabGudang = 1;
+                    _hanyaMendekatiEd = true;
+                  }),
+                ),
+                _KartuRingkasGudang(
+                  judul: 'Pengajuan Menunggu',
+                  nilai: '$_jumlahPengajuanMenunggu',
+                  warna: AppColors.info,
+                  latar: AppColors.infoBg,
+                  ikon: LucideIcons.fileMinus,
+                  onTap: () => Navigator.of(context)
+                      .push(MaterialPageRoute(
+                          builder: (_) => const LayarDaftarPengajuan()))
+                      .then((_) => _muatSemua()),
+                ),
+                _KartuRingkasGudang(
+                  judul: 'Penerimaan Hari Ini',
+                  nilai: '$penerimaanHariIni',
+                  warna: AppColors.success,
+                  latar: AppColors.successBg,
+                  ikon: LucideIcons.packageCheck,
+                  onTap: () => setState(() {
+                    _tabGudang = 2;
+                    _subTabPenerimaan = 1;
+                  }),
+                ),
+              ];
+              return Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: kartu
+                    .map((k) => SizedBox(width: lebarKartu, child: k))
+                    .toList(),
+              );
+            },
           ),
           const SizedBox(height: TokenJarak.j3),
           // Aksi cepat

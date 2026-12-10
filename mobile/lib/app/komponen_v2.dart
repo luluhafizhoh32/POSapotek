@@ -118,6 +118,8 @@ class KpiCard extends StatelessWidget {
         children: [
           Text(
             label,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
             style: TokenTipografi.keterangan.copyWith(
               color: hero
                   ? AppColors.textOnPrimary.withValues(alpha: 0.85)
@@ -125,12 +127,17 @@ class KpiCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 6),
-          Text(
-            nilai,
-            style: TokenTipografi.angkaTabular(
-              hero ? TokenTipografi.ringkasan : TokenTipografi.judul,
-            ).copyWith(
-              color: hero ? AppColors.textOnPrimary : AppColors.textPrimary,
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              nilai,
+              maxLines: 1,
+              style: TokenTipografi.angkaTabular(
+                hero ? TokenTipografi.ringkasan : TokenTipografi.judul,
+              ).copyWith(
+                color: hero ? AppColors.textOnPrimary : AppColors.textPrimary,
+              ),
             ),
           ),
           if (delta != null || catatan != null) ...[
@@ -226,15 +233,22 @@ class SectionHeader extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(
-          judul,
-          style: TokenTipografi.subjudul.copyWith(color: AppColors.textPrimary),
+        Expanded(
+          child: Text(
+            judul,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style:
+                TokenTipografi.subjudul.copyWith(color: AppColors.textPrimary),
+          ),
         ),
         if (aksiLabel != null && onAksi != null)
           TextButton(
             onPressed: onAksi,
             child: Text(
               aksiLabel!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TokenTipografi.tabel.copyWith(
                 color: AppColors.primary,
                 fontWeight: FontWeight.w600,

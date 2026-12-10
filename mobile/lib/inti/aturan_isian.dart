@@ -637,6 +637,7 @@ class IsianUsia extends StatelessWidget {
               const SizedBox(height: TokenJarak.j1),
               DropdownButtonFormField<String>(
                 initialValue: satuan,
+                isExpanded: true,
                 decoration: InputDecoration(
                   filled: true,
                   fillColor: TokenLatar.latar,

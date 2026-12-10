@@ -13,9 +13,11 @@ import '../../../inti/sesi.dart';
 /// sekaligus memeriksa sesi tersimpan secara paralel sebelum menentukan tujuan.
 class LayarSplash extends ConsumerStatefulWidget {
   final Duration durasiMinimal;
+  final bool navigasiOtomatis;
   const LayarSplash({
     super.key,
     this.durasiMinimal = const Duration(milliseconds: 1200),
+    this.navigasiOtomatis = true,
   });
 
   @override
@@ -81,7 +83,9 @@ class _LayarSplashState extends ConsumerState<LayarSplash>
         _masukCtrl.forward();
         _titikCtrl.repeat();
       }
-      _jalankanPemeriksaanSesi(kurangiAnimasi: kurangiAnimasi);
+      if (widget.navigasiOtomatis) {
+        _jalankanPemeriksaanSesi(kurangiAnimasi: kurangiAnimasi);
+      }
     });
   }
 

@@ -1937,12 +1937,15 @@ class _LayarRiwayatPenjualanState extends ConsumerState<LayarRiwayatPenjualan> {
                                   children: [
                                     Text(
                                       r['nomor'] as String,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
                                       style: TokenTipografi.dasar.copyWith(
                                           fontWeight: FontWeight.w600),
                                     ),
                                     const SizedBox(height: 4),
                                     Wrap(
                                       spacing: 8,
+                                      runSpacing: 4,
                                       crossAxisAlignment:
                                           WrapCrossAlignment.center,
                                       children: [
@@ -1959,11 +1962,21 @@ class _LayarRiwayatPenjualanState extends ConsumerState<LayarRiwayatPenjualan> {
                                   ],
                                 ),
                               ),
-                              Text(
-                                formatRupiah((r['total'] as num).toInt()),
-                                style: TokenTipografi.angkaTabular(
-                                        TokenTipografi.subjudul)
-                                    .copyWith(color: AppColors.primary),
+                              const SizedBox(width: 8),
+                              ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(maxWidth: 130),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerRight,
+                                  child: Text(
+                                    formatRupiah((r['total'] as num).toInt()),
+                                    maxLines: 1,
+                                    style: TokenTipografi.angkaTabular(
+                                            TokenTipografi.subjudul)
+                                        .copyWith(color: AppColors.primary),
+                                  ),
+                                ),
                               ),
                               if (printerMac != null)
                                 IconButton(

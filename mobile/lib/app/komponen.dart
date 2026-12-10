@@ -91,7 +91,7 @@ class AppBarPharma extends StatelessWidget implements PreferredSizeWidget {
   });
 
   @override
-  Size get preferredSize => const Size.fromHeight(64);
+  Size get preferredSize => const Size.fromHeight(68);
 
   @override
   Widget build(BuildContext context) {
@@ -106,7 +106,7 @@ class AppBarPharma extends StatelessWidget implements PreferredSizeWidget {
       child: SafeArea(
         bottom: false,
         child: Padding(
-          padding: EdgeInsets.fromLTRB(bisaKembali ? 6 : 16, 10, 16, 10),
+          padding: EdgeInsets.fromLTRB(bisaKembali ? 6 : 12, 8, 12, 8),
           child: Row(
             children: [
               if (bisaKembali) ...[
@@ -121,15 +121,18 @@ class AppBarPharma extends StatelessWidget implements PreferredSizeWidget {
                 ),
                 const SizedBox(width: 2),
               ],
-              const LogoPharmaPos(ukuran: 34),
-              const SizedBox(width: 10),
+              const LogoPharmaPos(ukuran: 32),
+              const SizedBox(width: 8),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
                       subjudul ?? 'PharmaPOS',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TokenTipografi.subjudul.copyWith(
                         color: AppColors.textPrimary,
                         fontWeight: FontWeight.w700,
@@ -138,6 +141,8 @@ class AppBarPharma extends StatelessWidget implements PreferredSizeWidget {
                     ),
                     Text(
                       'PharmaPOS · KADIN Bengkalis',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TokenTipografi.keterangan.copyWith(
                         color: AppColors.textSecondary,
                         height: 1.15,
@@ -146,20 +151,26 @@ class AppBarPharma extends StatelessWidget implements PreferredSizeWidget {
                   ],
                 ),
               ),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: AppColors.primaryTint,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: AppColors.primarySoft),
-                ),
-                child: Text(
-                  peranLabel,
-                  style: TokenTipografi.keterangan.copyWith(
-                    color: AppColors.primary,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.4,
+              const SizedBox(width: 6),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 100),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryTint,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: AppColors.primarySoft),
+                  ),
+                  child: Text(
+                    peranLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TokenTipografi.keterangan.copyWith(
+                      color: AppColors.primary,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.3,
+                    ),
                   ),
                 ),
               ),
@@ -247,21 +258,27 @@ class TombolPos extends StatelessWidget {
                 const SizedBox(width: TokenJarak.j2),
               ],
               Flexible(
-                child: Text(
-                  label,
-                  overflow: TextOverflow.ellipsis,
-                  style: TokenTipografi.dasar.copyWith(
-                    color: warnaTeks,
-                    fontWeight: FontWeight.w600,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TokenTipografi.dasar.copyWith(
+                      color: warnaTeks,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ),
             ],
           );
 
-    return SizedBox(
-      width: penuh ? double.infinity : null,
-      height: TokenUkuran.tinggiTombol,
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        minWidth: penuh ? double.infinity : 0,
+        minHeight: TokenUkuran.tinggiTombol,
+      ),
       child: ElevatedButton(
         onPressed: aktif ? onPressed : null,
         style: ElevatedButton.styleFrom(
@@ -270,7 +287,10 @@ class TombolPos extends StatelessWidget {
           foregroundColor: warnaTeks,
           elevation: 0,
           shadowColor: Colors.transparent,
-          padding: const EdgeInsets.symmetric(horizontal: TokenJarak.j4),
+          padding: const EdgeInsets.symmetric(
+            horizontal: TokenJarak.j4,
+            vertical: TokenJarak.j2,
+          ),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(TokenRadius.kecil),
             side: garis ?? BorderSide.none,
