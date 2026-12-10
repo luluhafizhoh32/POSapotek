@@ -214,11 +214,13 @@ void main() {
     );
     expect(resLabaRugi.statusCode, 200);
     final lr = resLabaRugi.data['data'] as Map<String, dynamic>;
-    expect(lr['pendapatan'], 75000);
-    expect(lr['hpp'], 40000); // 10*2500 + 5*3000
+    expect(lr['total_pendapatan'], 75000);
+    expect(lr['total_hpp'], 40000); // 10*2500 + 5*3000
     expect(lr['laba_kotor'], 35000);
-    expect(lr['beban_operasional'], 6000); // 2*3000 kerugian stok rusak
+    expect(lr['total_beban_operasional'], 6000); // 2*3000 kerugian stok rusak
     expect(lr['laba_bersih'], 29000);
+    expect(lr['pendapatan'], isA<List>());
+    expect(lr['beban'], isA<List>());
 
     final resNeraca = await dioOwner.get(
       '/laporan-keuangan/neraca-saldo',

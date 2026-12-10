@@ -150,8 +150,24 @@ class AdapterLokalPos implements HttpClientAdapter {
       if (method == 'GET' && path == '/near-expired') {
         return await _handleNearExpired(apotekId);
       }
-      if (method == 'GET' && path == '/defekta') {
+      if (method == 'GET' && (path == '/defekta' || path == '/laporan/defekta')) {
         return await _handleDefekta(apotekId);
+      }
+      if (method == 'GET' && path == '/laporan/omzet') {
+        return await _handleLaporanOmzet(apotekId, query['periode']?.toString());
+      }
+      if (method == 'GET' && path == '/laporan/margin-kategori') {
+        return await _handleLaporanMarginKategori(apotekId, query['periode']?.toString());
+      }
+      if (method == 'GET' && path == '/laporan/fast-slow') {
+        return await _handleLaporanFastSlow(apotekId, query['periode']?.toString());
+      }
+      if (method == 'GET' && path == '/laporan/golongan-khusus') {
+        return await _handleLaporanGolonganKhusus(
+          apotekId,
+          query['periode']?.toString() ?? _hariIni().substring(0, 7),
+          query['format']?.toString() ?? 'json',
+        );
       }
       if (method == 'GET' && path == '/pemasok') {
         final rows = await db.customSelect(
@@ -306,6 +322,13 @@ class AdapterLokalPos implements HttpClientAdapter {
       if (method == 'GET' && path == '/laporan-keuangan/laba-rugi') {
         return await _handleLabaRugi(apotekId, query['periode']?.toString() ?? _hariIni().substring(0, 7));
       }
+      if (method == 'GET' && path == '/laporan-keuangan/buku-besar-akun') {
+        return await _handleBukuBesarAkun(
+          apotekId,
+          query['akun_kode']?.toString() ?? '1110',
+          query['periode']?.toString(),
+        );
+      }
       if (method == 'POST' && path == '/jurnal-manual') {
         if (peran != 'pemilik') return _galat(403, 'TIDAK_DIIZINKAN', 'Hanya pemilik.');
         return await _handleJurnalManual(apotekId, userId, _bodyMap(options.data));
@@ -353,19 +376,153 @@ class AdapterLokalPos implements HttpClientAdapter {
         if (peran != 'pemilik') return _galat(403, 'TIDAK_DIIZINKAN', 'Hanya pemilik.');
         return await _handleBuatPengguna(apotekId, _bodyMap(options.data));
       }
+      final mPenggunaAksi = RegExp(r'^/pengguna/(\d+)/(aktifkan|nonaktifkan|reset-sandi)$').firstMatch(path);
+      if (method == 'POST' && mPenggunaAksi != null) {
+        if (peran != 'pemilik') return _galat(403, 'TIDAK_DIIZINKAN', 'Hanya pemilik.');
+        final targetId = int.parse(mPenggunaAksi.group(1)!);
+        final aksi = mPenggunaAksi.group(2)!;
+        if (aksi == 'aktifkan' || aksi == 'nonaktifkan') {
+          await db.customStatement(
+            'UPDATE pengguna SET aktif = ? WHERE id = ? AND apotek_id = ?',
+            [aksi == 'aktifkan' ? 1 : 0, targetId, apotekId],
+          );
+        } else {
+          final b = _bodyMap(options.data);
+          final sandiBaru = (b['kata_sandi_baru']?.toString() ?? '').trim();
+          if (sandiBaru.length < 6) {
+            return _galat(400, 'VALIDASI_GAGAL', 'Kata sandi minimal 6 karakter.');
+          }
+          await db.customStatement(
+            'UPDATE pengguna SET kata_sandi_hash = ? WHERE id = ? AND apotek_id = ?',
+            [SandiLokal.hashKataSandi(sandiBaru), targetId, apotekId],
+          );
+        }
+        return _json({'data': {'status': 'berhasil'}});
+      }
       if (method == 'GET' && path == '/notifikasi') {
+        final belum = query['belum_dibaca']?.toString() == 'true';
         final rows = await db.customSelect(
-          'SELECT * FROM notifikasi WHERE apotek_id = ? ORDER BY dibuat_pada DESC LIMIT 30',
+          belum
+              ? 'SELECT * FROM notifikasi WHERE apotek_id = ? AND dibaca = 0 ORDER BY dibuat_pada DESC LIMIT 30'
+              : 'SELECT * FROM notifikasi WHERE apotek_id = ? ORDER BY dibuat_pada DESC LIMIT 30',
           variables: [Variable.withInt(apotekId)],
         ).get();
         return _json({'data': rows.map((r) => r.data).toList(), 'meta': {'total': rows.length}});
       }
-      if (method == 'GET' && path == '/audit') {
+      if (method == 'POST' && path == '/notifikasi/dibaca-semua') {
+        await db.customStatement('UPDATE notifikasi SET dibaca = 1 WHERE apotek_id = ?', [apotekId]);
+        return _json({'data': {'status': 'berhasil'}});
+      }
+      final mNotif = RegExp(r'^/notifikasi/(\d+)(?:/dibaca)?$').firstMatch(path);
+      if ((method == 'PUT' || method == 'POST') && mNotif != null) {
+        await db.customStatement(
+          'UPDATE notifikasi SET dibaca = 1 WHERE id = ? AND apotek_id = ?',
+          [int.parse(mNotif.group(1)!), apotekId],
+        );
+        return _json({'data': {'status': 'berhasil'}});
+      }
+      if (method == 'GET' && (path == '/audit' || path == '/jejak-audit')) {
         final rows = await db.customSelect(
           'SELECT * FROM jejak_audit WHERE apotek_id = ? ORDER BY waktu DESC LIMIT 50',
           variables: [Variable.withInt(apotekId)],
         ).get();
         return _json({'data': rows.map((r) => r.data).toList()});
+      }
+      if (method == 'GET' && path == '/periode') {
+        final rows = await db.customSelect(
+          'SELECT * FROM periode_akuntansi WHERE apotek_id = ? ORDER BY periode DESC',
+          variables: [Variable.withInt(apotekId)],
+        ).get();
+        return _json({'data': rows.map((r) => r.data).toList()});
+      }
+      final mPerTutup = RegExp(r'^/periode/([^/]+)/tutup$').firstMatch(path);
+      if (method == 'POST' && mPerTutup != null) {
+        if (peran != 'pemilik') return _galat(403, 'TIDAK_DIIZINKAN', 'Hanya pemilik.');
+        final p = mPerTutup.group(1)!;
+        await db.customStatement(
+          "INSERT OR REPLACE INTO periode_akuntansi (periode, apotek_id, status, ditutup_pada) VALUES (?, ?, 'ditutup', ?)",
+          [p, apotekId, DateTime.now().toIso8601String()],
+        );
+        return _json({'data': {'periode': p, 'status': 'ditutup'}});
+      }
+      if (method == 'POST' && path == '/saldo-awal') {
+        if (peran != 'pemilik') return _galat(403, 'TIDAK_DIIZINKAN', 'Hanya pemilik.');
+        return await _handleSaldoAwal(apotekId, userId, _bodyMap(options.data));
+      }
+      if (method == 'GET' && path == '/surat-pesanan') {
+        final rows = await db.customSelect(
+          '''SELECT sp.*, pm.nama AS pemasok_nama
+             FROM surat_pesanan sp
+             LEFT JOIN pemasok pm ON pm.id = sp.pemasok_id
+             WHERE sp.apotek_id = ? ORDER BY sp.dibuat_pada DESC''',
+          variables: [Variable.withInt(apotekId)],
+        ).get();
+        return _json({'data': rows.map((r) => r.data).toList()});
+      }
+      if (method == 'POST' && path == '/surat-pesanan') {
+        return await _handleBuatSuratPesanan(apotekId, _bodyMap(options.data));
+      }
+      final mSpTtd = RegExp(r'^/surat-pesanan/(\d+)/(tandatangani|bagikan)$').firstMatch(path);
+      if (method == 'POST' && mSpTtd != null) {
+        final spId = int.parse(mSpTtd.group(1)!);
+        final aksi = mSpTtd.group(2)!;
+        final statusBaru = aksi == 'bagikan' ? 'dikirim' : 'disetujui';
+        await db.customStatement(
+          'UPDATE surat_pesanan SET status = ? WHERE id = ? AND apotek_id = ?',
+          [statusBaru, spId, apotekId],
+        );
+        return _json({'data': {'id': spId, 'status': statusBaru}});
+      }
+      if (method == 'GET' && path == '/utang-pemasok') {
+        final rows = await db.customSelect(
+          '''SELECT u.*, pm.nama AS pemasok_nama
+             FROM utang_pemasok u
+             LEFT JOIN pemasok pm ON pm.id = u.pemasok_id
+             WHERE u.apotek_id = ? ORDER BY u.id DESC''',
+          variables: [Variable.withInt(apotekId)],
+        ).get();
+        return _json({'data': rows.map((r) => r.data).toList()});
+      }
+      final mUtangBayar = RegExp(r'^/utang-pemasok/(\d+)/bayar$').firstMatch(path);
+      if (method == 'POST' && mUtangBayar != null) {
+        return await _handleBayarUtang(
+            apotekId, userId, int.parse(mUtangBayar.group(1)!), _bodyMap(options.data));
+      }
+      if (method == 'GET' && path == '/aset-tetap') {
+        return _json({'data': <dynamic>[]});
+      }
+      if (method == 'POST' &&
+          (path == '/aset-tetap' ||
+              path == '/aset-tetap/susutkan' ||
+              RegExp(r'^/aset-tetap/\d+/susutkan$').hasMatch(path))) {
+        return _json({'data': {'status': 'berhasil'}}, 201);
+      }
+      if (method == 'POST' && path == '/pembayaran-nontunai') {
+        final b = _bodyMap(options.data);
+        final id = _uuid.v4();
+        return _json({
+          'data': {
+            'id': id,
+            'cara': b['cara'] ?? 'qris',
+            'jumlah': b['jumlah'] ?? 0,
+            'status': 'dibayar',
+            'referensi': 'LOKAL-${id.substring(0, 8).toUpperCase()}',
+          }
+        }, 201);
+      }
+      final mNonTunai = RegExp(r'^/pembayaran-nontunai/([^/]+)(?:/simulasi-bayar)?$').firstMatch(path);
+      if ((method == 'GET' || method == 'POST') && mNonTunai != null) {
+        final id = mNonTunai.group(1)!;
+        return _json({
+          'data': {
+            'id': id,
+            'status': 'dibayar',
+            'referensi': 'LOKAL-${id.length >= 8 ? id.substring(0, 8).toUpperCase() : id.toUpperCase()}',
+          }
+        });
+      }
+      if (method == 'GET' && (path == '/pantau/apotek' || path == '/laporan-bulanan')) {
+        return _json({'data': <dynamic>[]});
       }
       if (method == 'POST' && path == '/lampiran') {
         return await _handleUnggahLampiran(apotekId, options.data);
@@ -680,18 +837,80 @@ class AdapterLokalPos implements HttpClientAdapter {
     });
   }
 
-  Future<ResponseBody> _handleDefekta(int apotekId) async {
+  Future<int> _ambilBatasNearExpired(int apotekId) async {
     final rows = await db.customSelect(
-      '''SELECT b.id, b.kode, b.nama, b.satuan, b.stok_minimum,
-                COALESCE((SELECT SUM(bb.stok) FROM batch_barang bb WHERE bb.barang_id = b.id), 0) AS stok_total
-         FROM barang b
-         WHERE b.apotek_id = ? AND b.aktif = 1''',
+      'SELECT batas_near_expired_hari FROM pengaturan_apotek WHERE apotek_id = ?',
       variables: [Variable.withInt(apotekId)],
     ).get();
-    final defekta = rows
-        .map((r) => Map<String, dynamic>.from(r.data))
-        .where((b) => (b['stok_total'] as int) <= (b['stok_minimum'] as int))
-        .toList();
+    if (rows.isEmpty) return 90;
+    return rows.first.read<int>('batas_near_expired_hari');
+  }
+
+  Future<int> _hitungNearExpiredCount(int apotekId) async {
+    final batasHari = await _ambilBatasNearExpired(apotekId);
+    final batasTgl = DateTime.now()
+        .add(Duration(days: batasHari))
+        .toIso8601String()
+        .substring(0, 10);
+    final r = (await db.customSelect(
+      '''SELECT COUNT(*) AS c
+         FROM batch_barang bb
+         JOIN barang b ON b.id = bb.barang_id
+         WHERE bb.apotek_id = ? AND b.aktif = 1 AND bb.stok > 0
+           AND bb.tanggal_kedaluwarsa <= ?''',
+      variables: [Variable.withInt(apotekId), Variable.withString(batasTgl)],
+    ).get()).first;
+    return r.read<int>('c');
+  }
+
+  Future<List<Map<String, dynamic>>> _ambilDaftarDefekta(int apotekId) async {
+    final hari = _hariIni();
+    final rows = await db.customSelect(
+      '''SELECT b.id AS barang_id, b.kode, b.nama, b.satuan, b.stok_minimum,
+                b.pemasok_utama_id, pm.nama AS pemasok_nama,
+                COALESCE((SELECT SUM(bb.stok) FROM batch_barang bb
+                          WHERE bb.barang_id = b.id AND bb.tanggal_kedaluwarsa >= ?), 0) AS stok_total
+         FROM barang b
+         LEFT JOIN pemasok pm ON pm.id = b.pemasok_utama_id
+         WHERE b.apotek_id = ? AND b.aktif = 1''',
+      variables: [Variable.withString(hari), Variable.withInt(apotekId)],
+    ).get();
+
+    final hasil = <Map<String, dynamic>>[];
+    for (final r in rows) {
+      final stok = r.read<int>('stok_total');
+      final minStok = r.read<int>('stok_minimum');
+      if (stok <= minStok) {
+        final kurang = minStok > stok ? (minStok - stok) : 0;
+        final pid = r.readNullable<int>('pemasok_utama_id');
+        final pNama = r.readNullable<String>('pemasok_nama');
+        hasil.add({
+          'id': r.read<int>('barang_id'),
+          'barang_id': r.read<int>('barang_id'),
+          'kode': r.read<String>('kode'),
+          'nama': r.read<String>('nama'),
+          'satuan': r.read<String>('satuan'),
+          'stok_total': stok,
+          'stok_minimum': minStok,
+          'jumlah_kurang': kurang,
+          'status': stok == 0 ? 'habis' : 'menipis',
+          'pemasok_utama': pid != null && pNama != null ? {'id': pid, 'nama': pNama} : null,
+        });
+      }
+    }
+    hasil.sort((a, b) {
+      final aHabis = a['stok_total'] == 0 ? 0 : 1;
+      final bHabis = b['stok_total'] == 0 ? 0 : 1;
+      if (aHabis != bHabis) return aHabis.compareTo(bHabis);
+      final kDiff = (b['jumlah_kurang'] as int).compareTo(a['jumlah_kurang'] as int);
+      if (kDiff != 0) return kDiff;
+      return (a['nama'] as String).compareTo(b['nama'] as String);
+    });
+    return hasil;
+  }
+
+  Future<ResponseBody> _handleDefekta(int apotekId) async {
+    final defekta = await _ambilDaftarDefekta(apotekId);
     return _json({'data': defekta});
   }
 
@@ -1608,12 +1827,8 @@ class AdapterLokalPos implements HttpClientAdapter {
       "SELECT COUNT(*) AS c FROM pengajuan_pengurangan WHERE apotek_id = ? AND status = 'menunggu'",
       variables: [Variable.withInt(apotekId)],
     ).get()).first.read<int>('c');
-    final defRows = await db.customSelect(
-      '''SELECT b.stok_minimum, COALESCE((SELECT SUM(bb.stok) FROM batch_barang bb WHERE bb.barang_id = b.id), 0) AS stok
-         FROM barang b WHERE b.apotek_id = ? AND b.aktif = 1''',
-      variables: [Variable.withInt(apotekId)],
-    ).get();
-    final defCount = defRows.where((r) => r.read<int>('stok') <= r.read<int>('stok_minimum')).length;
+    final defList = await _ambilDaftarDefekta(apotekId);
+    final nearExpCount = await _hitungNearExpiredCount(apotekId);
 
     final cekDemo = (await db.customSelect(
       "SELECT COUNT(*) AS c FROM pengguna WHERE apotek_id = ? AND username IN ('kasir1', 'gudang1', 'apoteker1')",
@@ -1625,14 +1840,72 @@ class AdapterLokalPos implements HttpClientAdapter {
         'omzet_hari_ini': pjHari.read<int>('omzet'),
         'jumlah_transaksi_hari_ini': pjHari.read<int>('trx'),
         'pengajuan_menunggu': pgj,
-        'near_expired_batch': 0,
-        'defekta_barang': defCount,
+        'near_expired_batch': nearExpCount,
+        'defekta_barang': defList.length,
         'ada_data_contoh': cekDemo > 0,
       }
     });
   }
 
+  Future<Map<String, dynamic>> _hitungLabaRugiData(int apotekId, String periode) async {
+    final saldo = await _agregatSaldoPeriode(apotekId, periode, kecualikanSaldoAwal: true);
+    final akunRows = await db.customSelect(
+      'SELECT kode, nama, tipe, saldo_normal FROM akun WHERE apotek_id = ? ORDER BY kode ASC',
+      variables: [Variable.withInt(apotekId)],
+    ).get();
+    final perRows = await db.customSelect(
+      'SELECT status FROM periode_akuntansi WHERE apotek_id = ? AND periode = ?',
+      variables: [Variable.withInt(apotekId), Variable.withString(periode)],
+    ).get();
+    final statusPeriode =
+        perRows.isNotEmpty ? perRows.first.read<String>('status') : 'terbuka';
+
+    final pendapatanList = <Map<String, dynamic>>[];
+    final bebanList = <Map<String, dynamic>>[];
+    int totalPendapatan = 0;
+    int totalBeban = 0;
+    int totalHpp = 0;
+
+    for (final a in akunRows) {
+      final kode = a.read<String>('kode');
+      final nama = a.read<String>('nama');
+      final s = saldo[kode];
+      if (s == null) continue;
+      if (kode.startsWith('4')) {
+        final jumlah = s.kredit - s.debit;
+        if (jumlah == 0) continue;
+        pendapatanList.add({'akun_kode': kode, 'akun_nama': nama, 'jumlah': jumlah});
+        totalPendapatan += jumlah;
+      } else if (kode.startsWith('5')) {
+        final jumlah = s.debit - s.kredit;
+        if (jumlah == 0) continue;
+        bebanList.add({'akun_kode': kode, 'akun_nama': nama, 'jumlah': jumlah});
+        totalBeban += jumlah;
+        if (kode == '5110') totalHpp += jumlah;
+      }
+    }
+
+    final bebanOpsList = bebanList.where((b) => b['akun_kode'] != '5110').toList();
+    final totalBebanOps = totalBeban - totalHpp;
+
+    return {
+      'periode': periode,
+      'status_periode': statusPeriode,
+      'pendapatan': pendapatanList,
+      'total_pendapatan': totalPendapatan,
+      'hpp': totalHpp,
+      'total_hpp': totalHpp,
+      'beban_operasional': bebanOpsList,
+      'total_beban_operasional': totalBebanOps,
+      'beban': bebanList,
+      'total_beban': totalBeban,
+      'laba_kotor': totalPendapatan - totalHpp,
+      'laba_bersih': totalPendapatan - totalBeban,
+    };
+  }
+
   Future<ResponseBody> _handleAiInsight(int apotekId) async {
+    final sekarang = DateTime.now();
     final hari = _hariIni();
     final bulan = hari.substring(0, 7);
     final pjHari = (await db.customSelect(
@@ -1640,9 +1913,55 @@ class AdapterLokalPos implements HttpClientAdapter {
       variables: [Variable.withInt(apotekId), Variable.withString(hari)],
     ).get()).first;
     final pjBln = (await db.customSelect(
-      "SELECT COALESCE(SUM(total), 0) AS omzet, COALESCE(SUM(total_hpp), 0) AS hpp FROM penjualan WHERE apotek_id = ? AND substr(waktu, 1, 7) = ?",
+      "SELECT COALESCE(SUM(total), 0) AS omzet FROM penjualan WHERE apotek_id = ? AND substr(waktu, 1, 7) = ?",
       variables: [Variable.withInt(apotekId), Variable.withString(bulan)],
     ).get()).first;
+
+    // Laba Bulan Ini menggunakan sumber jurnal yang persis sama dengan Laporan Laba Rugi
+    final lr = await _hitungLabaRugiData(apotekId, bulan);
+    final labaBersihBulanIni = (lr['laba_bersih'] as int);
+
+    // Tren 7 hari terakhir
+    final tgl7Lalu = sekarang.subtract(const Duration(days: 6)).toIso8601String().substring(0, 10);
+    final trenRows = await db.customSelect(
+      '''SELECT substr(waktu, 1, 10) AS tgl, COALESCE(SUM(total), 0) AS omzet, COUNT(*) AS trx
+         FROM penjualan
+         WHERE apotek_id = ? AND substr(waktu, 1, 10) >= ?
+         GROUP BY substr(waktu, 1, 10)
+         ORDER BY tgl ASC''',
+      variables: [Variable.withInt(apotekId), Variable.withString(tgl7Lalu)],
+    ).get();
+    final petaTren = {
+      for (final r in trenRows)
+        r.read<String>('tgl'): (omzet: r.read<int>('omzet'), trx: r.read<int>('trx')),
+    };
+    final tren7Hari = List.generate(7, (i) {
+      final d = sekarang.subtract(Duration(days: 6 - i));
+      final iso = d.toIso8601String().substring(0, 10);
+      final v = petaTren[iso];
+      return {
+        'tanggal': iso,
+        'omzet': v?.omzet ?? 0,
+        'transaksi': v?.trx ?? 0,
+      };
+    });
+
+    // Distribusi pembayaran bulan ini
+    final bayarRows = await db.customSelect(
+      '''SELECT cara_bayar, COUNT(*) AS jumlah, COALESCE(SUM(total), 0) AS total
+         FROM penjualan
+         WHERE apotek_id = ? AND substr(waktu, 1, 7) = ?
+         GROUP BY cara_bayar
+         ORDER BY total DESC''',
+      variables: [Variable.withInt(apotekId), Variable.withString(bulan)],
+    ).get();
+    final distribusiPembayaran = bayarRows
+        .map((r) => {
+              'cara_bayar': r.read<String>('cara_bayar'),
+              'jumlah': r.read<int>('jumlah'),
+              'total': r.read<int>('total'),
+            })
+        .toList();
 
     return _json({
       'data': {
@@ -1650,10 +1969,10 @@ class AdapterLokalPos implements HttpClientAdapter {
           'omzet_hari_ini': pjHari.read<int>('omzet'),
           'transaksi_hari_ini': pjHari.read<int>('trx'),
           'omzet_bulan_ini': pjBln.read<int>('omzet'),
-          'laba_bulan_ini': pjBln.read<int>('omzet') - pjBln.read<int>('hpp'),
+          'laba_bulan_ini': labaBersihBulanIni,
         },
-        'tren_7_hari': const <dynamic>[],
-        'distribusi_pembayaran': const <dynamic>[],
+        'tren_7_hari': tren7Hari,
+        'distribusi_pembayaran': distribusiPembayaran,
         'forecast': const <dynamic>[],
       }
     });
@@ -1666,21 +1985,31 @@ class AdapterLokalPos implements HttpClientAdapter {
       "SELECT COALESCE(SUM(total), 0) AS omzet, COALESCE(SUM(total_hpp), 0) AS hpp, COUNT(*) AS trx FROM penjualan WHERE apotek_id = ? AND substr(waktu, 1, 7) = ?",
       variables: [Variable.withInt(apotekId), Variable.withString(bulan)],
     ).get()).first;
-    final defRows = await db.customSelect(
-      '''SELECT b.stok_minimum, COALESCE((SELECT SUM(bb.stok) FROM batch_barang bb WHERE bb.barang_id = b.id), 0) AS stok
-         FROM barang b WHERE b.apotek_id = ? AND b.aktif = 1''',
-      variables: [Variable.withInt(apotekId)],
+    final defList = await _ambilDaftarDefekta(apotekId);
+    final nearExpCount = await _hitungNearExpiredCount(apotekId);
+
+    final tgl30Lalu = DateTime.now().subtract(const Duration(days: 30)).toIso8601String().substring(0, 10);
+    final larisRows = await db.customSelect(
+      '''SELECT b.nama, COALESCE(SUM(bp.jumlah), 0) AS qty
+         FROM baris_penjualan bp
+         JOIN penjualan p ON p.id = bp.penjualan_id
+         JOIN barang b ON b.id = bp.barang_id
+         WHERE p.apotek_id = ? AND substr(p.waktu, 1, 10) >= ?
+         GROUP BY b.id, b.nama
+         ORDER BY qty DESC
+         LIMIT 5''',
+      variables: [Variable.withInt(apotekId), Variable.withString(tgl30Lalu)],
     ).get();
-    final defCount = defRows.where((r) => r.read<int>('stok') <= r.read<int>('stok_minimum')).length;
+    final obatTerlaris = larisRows.map((r) => '${r.read<String>('nama')} (${r.read<int>('qty')})').toList();
 
     final jawaban = jawabAsistenLokal(
       pertanyaan: pertanyaan,
       omzetBulan: pjBln.read<int>('omzet'),
       hppBulan: pjBln.read<int>('hpp'),
       transaksiBulan: pjBln.read<int>('trx'),
-      jumlahDefekta: defCount,
-      jumlahNearExpired: 0,
-      obatTerlaris: const [],
+      jumlahDefekta: defList.length,
+      jumlahNearExpired: nearExpCount,
+      obatTerlaris: obatTerlaris,
     );
     return _json({'data': {'jawaban': jawaban, 'sumber': 'analitik-lokal'}});
   }
@@ -1705,59 +2034,480 @@ class AdapterLokalPos implements HttpClientAdapter {
   }
 
   Future<ResponseBody> _handleNeracaSaldo(int apotekId, String periode) async {
-    final saldo = await _agregatSaldoPeriode(apotekId, periode);
-    final cekSa = await db.customSelect(
-      "SELECT COUNT(*) AS cnt FROM jurnal WHERE apotek_id = ? AND periode = ? AND jenis = 'saldo_awal'",
+    final akhirBulan = akhirBulanDariPeriode(periode);
+    final rows = await db.customSelect(
+      '''SELECT bj.akun_kode,
+                COALESCE(SUM(bj.debit), 0) AS d,
+                COALESCE(SUM(bj.kredit), 0) AS k,
+                MAX(CASE WHEN j.jenis = 'saldo_awal' THEN 1 ELSE 0 END) AS ada_sa
+         FROM baris_jurnal bj
+         JOIN jurnal j ON j.id = bj.jurnal_id
+         WHERE bj.apotek_id = ?
+           AND j.tanggal <= ?
+           AND NOT (j.periode = ? AND j.jenis = 'penutup')
+         GROUP BY bj.akun_kode''',
+      variables: [
+        Variable.withInt(apotekId),
+        Variable.withString(akhirBulan),
+        Variable.withString(periode),
+      ],
+    ).get();
+
+    final agregat = <String, ({int debit, int kredit, bool adaSaldoAwal})>{
+      for (final r in rows)
+        r.read<String>('akun_kode'): (
+          debit: r.read<int>('d'),
+          kredit: r.read<int>('k'),
+          adaSaldoAwal: r.read<int>('ada_sa') == 1,
+        ),
+    };
+
+    final cekJurnal = await db.customSelect(
+      '''SELECT
+           COUNT(*) AS total_j,
+           SUM(CASE WHEN jenis = 'saldo_awal' THEN 1 ELSE 0 END) AS sa_j,
+           SUM(CASE WHEN jenis NOT IN ('saldo_awal', 'penutup') THEN 1 ELSE 0 END) AS trx_j
+         FROM jurnal
+         WHERE apotek_id = ? AND tanggal <= ?''',
+      variables: [Variable.withInt(apotekId), Variable.withString(akhirBulan)],
+    ).get();
+    final saJ = cekJurnal.first.readNullable<int>('sa_j') ?? 0;
+    final trxJ = cekJurnal.first.readNullable<int>('trx_j') ?? 0;
+    final perRows = await db.customSelect(
+      'SELECT status FROM periode_akuntansi WHERE apotek_id = ? AND periode = ?',
       variables: [Variable.withInt(apotekId), Variable.withString(periode)],
     ).get();
-    final adaSaldoAwal = (cekSa.first.read<int>('cnt')) > 0;
-    final akunRows = await db.customSelect('SELECT kode, nama FROM akun WHERE apotek_id = ? ORDER BY kode ASC',
-        variables: [Variable.withInt(apotekId)]).get();
-    int totD = 0, totK = 0;
-    final baris = <Map<String, dynamic>>[];
-    for (final a in akunRows) {
-      final k = a.read<String>('kode');
-      final nama = a.read<String>('nama');
-      final s = saldo[k];
-      if (s == null) continue;
-      totD += s.debit;
-      totK += s.kredit;
-      baris.add({
-        'kode': k,
-        'nama': nama,
-        'akun_kode': k,
-        'akun_nama': nama,
-        'debit': s.debit,
-        'kredit': s.kredit,
-      });
-    }
+    final statusPeriode =
+        perRows.isNotEmpty ? perRows.first.read<String>('status') : 'terbuka';
+
+    final akunRows = await db.customSelect(
+      'SELECT kode, nama FROM akun WHERE apotek_id = ? ORDER BY kode ASC',
+      variables: [Variable.withInt(apotekId)],
+    ).get();
+    final hasil = hitungNeracaSaldoKumulatif(
+      daftarAkun: akunRows
+          .map((a) => (kode: a.read<String>('kode'), nama: a.read<String>('nama')))
+          .toList(),
+      agregatKumulatif: agregat,
+    );
+
     return _json({
       'data': {
         'periode': periode,
-        'ada_saldo_awal': adaSaldoAwal,
-        'baris': baris,
-        'total_debit': totD,
-        'total_kredit': totK,
+        'status_periode': statusPeriode,
+        'ada_saldo_awal': saJ > 0,
+        'hanya_saldo_awal': saJ > 0 && trxJ == 0,
+        'seimbang': hasil.seimbang,
+        'baris': hasil.baris
+            .map((b) => {
+                  'kode': b.akunKode,
+                  'nama': b.akunNama,
+                  'akun_kode': b.akunKode,
+                  'akun_nama': b.akunNama,
+                  'debit': b.debit,
+                  'kredit': b.kredit,
+                  'termasuk_saldo_awal': b.termasukSaldoAwal,
+                })
+            .toList(),
+        'total_debit': hasil.totalDebit,
+        'total_kredit': hasil.totalKredit,
       }
     });
   }
 
   Future<ResponseBody> _handleLabaRugi(int apotekId, String periode) async {
-    final saldo = await _agregatSaldoPeriode(apotekId, periode, kecualikanSaldoAwal: true);
-    final lr = hitungLabaRugiDariSaldo(saldo);
+    final data = await _hitungLabaRugiData(apotekId, periode);
+    return _json({'data': data});
+  }
+
+  Future<ResponseBody> _handleBukuBesarAkun(
+      int apotekId, String akunKode, String? periode) async {
+    final akunRows = await db.customSelect(
+      'SELECT kode, nama, saldo_normal FROM akun WHERE apotek_id = ? AND kode = ?',
+      variables: [Variable.withInt(apotekId), Variable.withString(akunKode)],
+    ).get();
+    final saldoNormal = akunRows.isNotEmpty
+        ? akunRows.first.read<String>('saldo_normal')
+        : 'debit';
+
+    final semuaBaris = await db.customSelect(
+      '''SELECT j.tanggal, j.nomor, j.keterangan, j.periode, bj.debit, bj.kredit
+         FROM baris_jurnal bj
+         JOIN jurnal j ON j.id = bj.jurnal_id
+         WHERE bj.apotek_id = ? AND bj.akun_kode = ?
+         ORDER BY j.tanggal ASC, j.id ASC, bj.id ASC''',
+      variables: [Variable.withInt(apotekId), Variable.withString(akunKode)],
+    ).get();
+
+    int saldoAwal = 0;
+    int berjalan = 0;
+    final baris = <Map<String, dynamic>>[];
+
+    for (final r in semuaBaris) {
+      final p = r.read<String>('periode');
+      final d = r.read<int>('debit');
+      final k = r.read<int>('kredit');
+      final delta = saldoNormal == 'debit' ? (d - k) : (k - d);
+
+      if (periode != null && periode.isNotEmpty && p.compareTo(periode) < 0) {
+        saldoAwal += delta;
+        berjalan += delta;
+        continue;
+      }
+      if (periode != null && periode.isNotEmpty && p.compareTo(periode) > 0) {
+        continue;
+      }
+      berjalan += delta;
+      baris.add({
+        'tanggal': r.read<String>('tanggal'),
+        'nomor': r.read<String>('nomor'),
+        'keterangan': r.read<String>('keterangan'),
+        'debit': d,
+        'kredit': k,
+        'saldo_berjalan': berjalan,
+      });
+    }
+
+    return _json({
+      'data': {
+        'akun_kode': akunKode,
+        'akun_nama': akunRows.isNotEmpty ? akunRows.first.read<String>('nama') : akunKode,
+        'saldo_normal': saldoNormal,
+        'saldo_awal': saldoAwal,
+        'saldo_akhir': berjalan,
+        'baris': baris,
+      }
+    });
+  }
+
+  Future<ResponseBody> _handleLaporanOmzet(int apotekId, String? periode) async {
+    final p = (periode != null && periode.trim().isNotEmpty) ? periode.trim() : null;
+    final filter = p != null ? 'AND substr(waktu, 1, 7) = ?' : '';
+    final vars = <Variable>[
+      Variable.withInt(apotekId),
+      if (p != null) Variable.withString(p),
+    ];
+    final rows = await db.customSelect(
+      '''SELECT substr(waktu, 1, 10) AS tgl,
+                COUNT(*) AS jumlah_transaksi,
+                COALESCE(SUM(total), 0) AS omzet,
+                COALESCE(SUM(total_hpp), 0) AS hpp,
+                COALESCE(SUM(CASE WHEN cara_bayar = 'tunai' THEN total ELSE 0 END), 0) AS tunai,
+                COALESCE(SUM(CASE WHEN cara_bayar = 'qris' THEN total ELSE 0 END), 0) AS qris,
+                COALESCE(SUM(CASE WHEN cara_bayar = 'transfer' THEN total ELSE 0 END), 0) AS transfer
+         FROM penjualan
+         WHERE apotek_id = ? $filter
+         GROUP BY substr(waktu, 1, 10)
+         ORDER BY tgl DESC
+         LIMIT 90''',
+      variables: vars,
+    ).get();
+
+    int totTrx = 0, totOmzet = 0, totHpp = 0, totTunai = 0, totQris = 0, totTrf = 0;
+    final baris = rows.map((r) {
+      final trx = r.read<int>('jumlah_transaksi');
+      final omz = r.read<int>('omzet');
+      final hpp = r.read<int>('hpp');
+      final lk = omz - hpp;
+      final tun = r.read<int>('tunai');
+      final qr = r.read<int>('qris');
+      final trf = r.read<int>('transfer');
+      totTrx += trx;
+      totOmzet += omz;
+      totHpp += hpp;
+      totTunai += tun;
+      totQris += qr;
+      totTrf += trf;
+      return {
+        'periode': r.read<String>('tgl'),
+        'jumlah_transaksi': trx,
+        'omzet': omz,
+        'hpp': hpp,
+        'laba_kotor': lk,
+        'tunai': tun,
+        'qris': qr,
+        'transfer': trf,
+      };
+    }).toList();
+
+    return _json({
+      'data': {
+        'periode': p ?? 'semua',
+        'baris': baris,
+        'total': {
+          'jumlah_transaksi': totTrx,
+          'omzet': totOmzet,
+          'hpp': totHpp,
+          'laba_kotor': totOmzet - totHpp,
+          'tunai': totTunai,
+          'qris': totQris,
+          'transfer': totTrf,
+        },
+      }
+    });
+  }
+
+  Future<ResponseBody> _handleLaporanMarginKategori(int apotekId, String? periode) async {
+    final p = (periode != null && periode.trim().isNotEmpty) ? periode.trim() : null;
+    final filter = p != null ? 'AND substr(p.waktu, 1, 7) = ?' : '';
+    final vars = <Variable>[
+      Variable.withInt(apotekId),
+      if (p != null) Variable.withString(p),
+    ];
+    final rows = await db.customSelect(
+      '''SELECT b.kategori,
+                COALESCE(SUM(bp.subtotal), 0) AS penjualan,
+                COALESCE(SUM(pb_agg.hpp), 0) AS hpp
+         FROM baris_penjualan bp
+         JOIN penjualan p ON p.id = bp.penjualan_id
+         JOIN barang b ON b.id = bp.barang_id
+         LEFT JOIN (
+           SELECT baris_penjualan_id, SUM(jumlah * harga_beli_satuan) AS hpp
+           FROM pengambilan_batch
+           GROUP BY baris_penjualan_id
+         ) pb_agg ON pb_agg.baris_penjualan_id = bp.id
+         WHERE p.apotek_id = ? $filter
+         GROUP BY b.kategori''',
+      variables: vars,
+    ).get();
+
+    final peta = {
+      for (final r in rows)
+        r.read<String>('kategori'): (
+          penjualan: r.read<int>('penjualan'),
+          hpp: r.read<int>('hpp'),
+        ),
+    };
+    final hasil = ['generik', 'paten'].map((kat) {
+      final v = peta[kat] ?? (penjualan: 0, hpp: 0);
+      final lk = v.penjualan - v.hpp;
+      final persen = v.penjualan == 0
+          ? 0.0
+          : ((lk * 1000) / v.penjualan).round() / 10.0;
+      return {
+        'kategori': kat,
+        'penjualan': v.penjualan,
+        'hpp': v.hpp,
+        'laba_kotor': lk,
+        'persen_margin': persen,
+      };
+    }).toList();
+    return _json({'data': hasil});
+  }
+
+  Future<ResponseBody> _handleLaporanFastSlow(int apotekId, String? periode) async {
+    final p = (periode != null && periode.trim().isNotEmpty) ? periode.trim() : null;
+    final filter = p != null ? 'AND substr(p.waktu, 1, 7) = ?' : '';
+    final hari = _hariIni();
+    final vars = <Variable>[
+      Variable.withInt(apotekId),
+      if (p != null) Variable.withString(p),
+      Variable.withString(hari),
+      Variable.withInt(apotekId),
+    ];
+    final rows = await db.customSelect(
+      '''SELECT b.id AS barang_id, b.kode, b.nama, b.satuan,
+                COALESCE(j.terjual, 0) AS jumlah_terjual,
+                COALESCE(s.stok_total, 0) AS stok_total
+         FROM barang b
+         LEFT JOIN (
+           SELECT bp.barang_id, SUM(bp.jumlah) AS terjual
+           FROM baris_penjualan bp
+           JOIN penjualan p ON p.id = bp.penjualan_id
+           WHERE p.apotek_id = ? $filter
+           GROUP BY bp.barang_id
+         ) j ON j.barang_id = b.id
+         LEFT JOIN (
+           SELECT barang_id, SUM(stok) AS stok_total
+           FROM batch_barang
+           WHERE tanggal_kedaluwarsa >= ?
+           GROUP BY barang_id
+         ) s ON s.barang_id = b.id
+         WHERE b.apotek_id = ? AND b.aktif = 1
+         ORDER BY COALESCE(j.terjual, 0) DESC, b.kode ASC''',
+      variables: vars,
+    ).get();
+
+    final semua = rows
+        .map((r) => {
+              'barang_id': r.read<int>('barang_id'),
+              'kode': r.read<String>('kode'),
+              'nama': r.read<String>('nama'),
+              'satuan': r.read<String>('satuan'),
+              'jumlah_terjual': r.read<int>('jumlah_terjual'),
+              'stok_total': r.read<int>('stok_total'),
+            })
+        .toList();
+    final n = semua.length;
+    final k = n == 0 ? 0 : (n * 0.2).ceil();
+    final fast = semua.take(k).where((x) => (x['jumlah_terjual'] as int) > 0).toList();
+    final fastIds = fast.map((x) => x['barang_id']).toSet();
+    final slow = semua
+        .skip((n - k).clamp(0, n))
+        .where((x) => !fastIds.contains(x['barang_id']))
+        .toList();
+    return _json({
+      'data': {
+        'periode': p ?? 'semua',
+        'fast': fast,
+        'slow': slow,
+        'jumlah_sedang': (n - fast.length - slow.length).clamp(0, n),
+      }
+    });
+  }
+
+  Future<ResponseBody> _handleLaporanGolonganKhusus(
+      int apotekId, String periode, String format) async {
+    final rows = await db.customSelect(
+      '''SELECT b.id, b.kode, b.nama, b.golongan, b.satuan,
+                COALESCE((SELECT SUM(bb.stok) FROM batch_barang bb WHERE bb.barang_id = b.id), 0) AS stok_akhir,
+                COALESCE((SELECT SUM(bp.jumlah)
+                          FROM baris_penjualan bp
+                          JOIN penjualan p ON p.id = bp.penjualan_id
+                          WHERE bp.barang_id = b.id AND substr(p.waktu, 1, 7) = ?), 0) AS keluar_penjualan,
+                COALESCE((SELECT SUM(bpen.jumlah)
+                          FROM baris_penerimaan bpen
+                          JOIN penerimaan pen ON pen.id = bpen.penerimaan_id
+                          WHERE bpen.barang_id = b.id AND substr(pen.tanggal_faktur, 1, 7) = ?), 0) AS masuk
+         FROM barang b
+         WHERE b.apotek_id = ? AND b.golongan IN ('narkotika', 'psikotropika', 'prekursor')
+         ORDER BY b.kode ASC''',
+      variables: [
+        Variable.withString(periode),
+        Variable.withString(periode),
+        Variable.withInt(apotekId),
+      ],
+    ).get();
+
+    final baris = rows.map((r) {
+      final akhir = r.read<int>('stok_akhir');
+      final masuk = r.read<int>('masuk');
+      final keluarPj = r.read<int>('keluar_penjualan');
+      final awal = (akhir + keluarPj - masuk).clamp(0, 999999999);
+      return {
+        'kode': r.read<String>('kode'),
+        'nama': r.read<String>('nama'),
+        'golongan': r.read<String>('golongan'),
+        'satuan': r.read<String>('satuan'),
+        'stok_awal': awal,
+        'masuk': masuk,
+        'keluar_penjualan': keluarPj,
+        'keluar_pengurangan': 0,
+        'stok_akhir': akhir,
+      };
+    }).toList();
+
+    if (format == 'csv') {
+      final buf = StringBuffer(
+          'kode,nama,golongan,satuan,stok_awal,masuk,keluar_penjualan,keluar_pengurangan,stok_akhir\n');
+      for (final b in baris) {
+        buf.writeln(
+            '${b['kode']},"${b['nama']}",${b['golongan']},${b['satuan']},${b['stok_awal']},${b['masuk']},${b['keluar_penjualan']},${b['keluar_pengurangan']},${b['stok_akhir']}');
+      }
+      return ResponseBody.fromString(
+        buf.toString(),
+        200,
+        headers: {
+          Headers.contentTypeHeader: ['text/csv; charset=utf-8']
+        },
+      );
+    }
+
     return _json({
       'data': {
         'periode': periode,
-        'pendapatan': lr.pendapatan,
-        'total_pendapatan': lr.pendapatan,
-        'hpp': lr.hpp,
-        'total_hpp': lr.hpp,
-        'laba_kotor': lr.labaKotor,
-        'beban_operasional': lr.bebanOperasional,
-        'total_beban_operasional': lr.bebanOperasional,
-        'laba_bersih': lr.labaBersih,
+        'catatan': 'Bukan format resmi Dinkes/BPOM',
+        'baris': baris,
       }
     });
+  }
+
+  Future<ResponseBody> _handleSaldoAwal(
+      int apotekId, int userId, Map<String, dynamic> body) async {
+    final kas = (body['kas'] as num?)?.toInt() ?? 0;
+    final bank = (body['bank'] as num?)?.toInt() ?? 0;
+    final utang = (body['utang'] as num?)?.toInt() ?? 0;
+    final modal = kas + bank - utang;
+    if (kas < 0 || bank < 0 || utang < 0 || (kas == 0 && bank == 0 && utang == 0)) {
+      return _galat(400, 'VALIDASI_GAGAL', 'Masukkan nilai saldo awal yang valid.');
+    }
+    final baris = <BarisJurnalMurni>[
+      if (kas > 0) BarisJurnalMurni(akunKode: '1110', debit: kas, kredit: 0),
+      if (bank > 0) BarisJurnalMurni(akunKode: '1120', debit: bank, kredit: 0),
+      if (utang > 0) BarisJurnalMurni(akunKode: '2110', debit: 0, kredit: utang),
+      if (modal > 0)
+        BarisJurnalMurni(akunKode: '3110', debit: 0, kredit: modal)
+      else if (modal < 0)
+        BarisJurnalMurni(akunKode: '3110', debit: modal.abs(), kredit: 0),
+    ];
+    await _catatJurnalOtomatis(
+      apotekId: apotekId,
+      userId: userId,
+      jenis: 'saldo_awal',
+      keterangan: 'Saldo awal kas, bank, dan modal',
+      baris: baris,
+    );
+    return _json({'data': {'status': 'berhasil'}}, 201);
+  }
+
+  Future<ResponseBody> _handleBuatSuratPesanan(
+      int apotekId, Map<String, dynamic> body) async {
+    final nomor = await db.buatNomorUrut('SP');
+    final id = await db.customInsert(
+      '''INSERT INTO surat_pesanan (uuid, apotek_id, nomor, pemasok_id, jenis, status, catatan, dibuat_pada)
+         VALUES (?, ?, ?, ?, ?, 'draf', ?, ?)''',
+      variables: [
+        Variable.withString(_uuid.v4()),
+        Variable.withInt(apotekId),
+        Variable.withString(nomor),
+        body['pemasok_id'] == null
+            ? const Variable<int>(null)
+            : Variable.withInt((body['pemasok_id'] as num).toInt()),
+        Variable.withString('${body['jenis'] ?? 'reguler'}'),
+        body['catatan'] == null
+            ? const Variable<String>(null)
+            : Variable.withString('${body['catatan']}'),
+        Variable.withString(DateTime.now().toIso8601String()),
+      ],
+    );
+    return _json({'data': {'id': id, 'nomor': nomor, 'status': 'draf'}}, 201);
+  }
+
+  Future<ResponseBody> _handleBayarUtang(
+      int apotekId, int userId, int id, Map<String, dynamic> body) async {
+    final rows = await db.customSelect(
+      'SELECT * FROM utang_pemasok WHERE id = ? AND apotek_id = ?',
+      variables: [Variable.withInt(id), Variable.withInt(apotekId)],
+    ).get();
+    if (rows.isEmpty) {
+      return _galat(404, 'TIDAK_DITEMUKAN', 'Data utang pemasok tidak ditemukan.');
+    }
+    final r = rows.first;
+    final jumlah = r.read<int>('jumlah');
+    final terbayarLama = r.read<int>('terbayar');
+    final bayar = (body['jumlah'] as num?)?.toInt() ?? (jumlah - terbayarLama);
+    final cara = (body['cara_bayar']?.toString() ?? 'transfer');
+    final terbayarBaru = (terbayarLama + bayar).clamp(0, jumlah);
+    final statusBaru = terbayarBaru >= jumlah ? 'lunas' : 'sebagian';
+
+    await db.transaction(() async {
+      await db.customStatement(
+        'UPDATE utang_pemasok SET terbayar = ?, status = ? WHERE id = ? AND apotek_id = ?',
+        [terbayarBaru, statusBaru, id, apotekId],
+      );
+      final akunKas = cara == 'tunai' ? '1110' : '1120';
+      await _catatJurnalOtomatis(
+        apotekId: apotekId,
+        userId: userId,
+        jenis: 'pembayaran_utang',
+        keterangan: 'Pembayaran utang pemasok #$id',
+        baris: [
+          BarisJurnalMurni(akunKode: '2110', debit: bayar, kredit: 0),
+          BarisJurnalMurni(akunKode: akunKas, debit: 0, kredit: bayar),
+        ],
+      );
+    });
+    return _json({'data': {'id': id, 'terbayar': terbayarBaru, 'status': statusBaru}});
   }
 
   Future<ResponseBody> _handleHapusDataContoh(

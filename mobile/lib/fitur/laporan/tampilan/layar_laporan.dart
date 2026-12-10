@@ -645,6 +645,7 @@ class _LayarLaporanOperasionalState
         '${DateTime.now().year}-${DateTime.now().month.toString().padLeft(2, '0')}',
   );
   bool _memuat = false;
+  String? _galat;
 
   @override
   void initState() {
@@ -659,31 +660,44 @@ class _LayarLaporanOperasionalState
   }
 
   Future<void> _muat() async {
-    setState(() => _memuat = true);
+    setState(() {
+      _memuat = true;
+      _galat = null;
+    });
     try {
       final k = ref.read(klienApiProvider);
+      final periode = _periodeCtrl.text.trim();
       if (_tab == 'omzet') {
-        final r = await k.kirim(() => k.dio.get('/laporan/omzet'));
+        final r = await k.kirim(() => k.dio.get(
+              '/laporan/omzet',
+              queryParameters: {'periode': periode},
+            ));
         _omzet = r.data['data'] as Map<String, dynamic>;
       } else if (_tab == 'margin') {
-        final r = await k.kirim(() => k.dio.get('/laporan/margin-kategori'));
+        final r = await k.kirim(() => k.dio.get(
+              '/laporan/margin-kategori',
+              queryParameters: {'periode': periode},
+            ));
         _margin = (r.data['data'] as List).cast<Map<String, dynamic>>();
       } else if (_tab == 'fast_slow') {
-        final r = await k.kirim(() => k.dio.get('/laporan/fast-slow'));
+        final r = await k.kirim(() => k.dio.get(
+              '/laporan/fast-slow',
+              queryParameters: {'periode': periode},
+            ));
         _fastSlow = r.data['data'] as Map<String, dynamic>;
       } else {
         final r = await k.kirim(
           () => k.dio.get(
             '/laporan/golongan-khusus',
-            queryParameters: {
-              'periode': _periodeCtrl.text.trim(),
-              'format': 'json'
-            },
+            queryParameters: {'periode': periode, 'format': 'json'},
           ),
         );
         _golKhusus = r.data['data'] as Map<String, dynamic>;
       }
     } catch (_) {
+      if (mounted) {
+        setState(() => _galat = 'Gagal memuat laporan operasional.');
+      }
     } finally {
       if (mounted) setState(() => _memuat = false);
     }
@@ -708,8 +722,26 @@ class _LayarLaporanOperasionalState
     );
   }
 
+  Widget _penjelasanTab(String teks) {
+    return Container(
+      padding: const EdgeInsets.all(TokenJarak.j3),
+      margin: const EdgeInsets.only(bottom: TokenJarak.j3),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceAlt,
+        borderRadius: BorderRadius.circular(TokenRadius.sedang),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Text(teks, style: TokenTipografi.keterangan),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final omzetBaris = (_omzet?['baris'] as List?) ?? const [];
+    final fastList = (_fastSlow?['fast'] as List?) ?? const [];
+    final slowList = (_fastSlow?['slow'] as List?) ?? const [];
+    final golBaris = (_golKhusus?['baris'] as List?) ?? const [];
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Laporan Operasional'),
@@ -725,6 +757,20 @@ class _LayarLaporanOperasionalState
       ),
       body: Column(
         children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+                TokenJarak.j4, TokenJarak.j3, TokenJarak.j4, 0),
+            child: PilihBulan(
+              label: 'Periode Laporan',
+              padat: true,
+              nilai: DateTime.tryParse('${_periodeCtrl.text}-01') ??
+                  DateTime.now(),
+              onPilih: (dt) {
+                _periodeCtrl.text = formatIsoBulan(dt);
+                _muat();
+              },
+            ),
+          ),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.all(TokenJarak.j3),
@@ -754,129 +800,196 @@ class _LayarLaporanOperasionalState
           Expanded(
             child: _memuat
                 ? const Center(child: CircularProgressIndicator())
-                : ListView(
-                    padding: const EdgeInsets.all(TokenJarak.j4),
-                    children: [
-                      if (_tab == 'omzet' && _omzet != null) ...[
-                        TabelBarisPos(
-                          kepala: const [
-                            'Periode',
-                            'Trx',
-                            'Omzet',
-                            'Laba Kotor'
-                          ],
-                          rataKanan: const [false, true, true, true],
-                          baris: (_omzet!['baris'] as List).map((raw) {
-                            final b = raw as Map<String, dynamic>;
-                            return [
-                              b['periode'] as String,
-                              '${b['jumlah_transaksi']}',
-                              formatRupiah((b['omzet'] as num).toInt()),
-                              formatRupiah((b['laba_kotor'] as num).toInt()),
-                            ];
-                          }).toList(),
-                        ),
-                      ] else if (_tab == 'margin') ...[
-                        TabelBarisPos(
-                          kepala: const [
-                            'Kategori',
-                            'Penjualan',
-                            'HPP',
-                            'Margin'
-                          ],
-                          rataKanan: const [false, true, true, true],
-                          baris: _margin
-                              .map((m) => [
-                                    m['kategori'] as String,
-                                    formatRupiah(
-                                        (m['penjualan'] as num).toInt()),
-                                    formatRupiah((m['hpp'] as num).toInt()),
-                                    '${m['persen_margin']}%',
-                                  ])
-                              .toList(),
-                        ),
-                      ] else if (_tab == 'fast_slow' && _fastSlow != null) ...[
-                        const Text('Fast Moving', style: TokenTipografi.seksi),
-                        const SizedBox(height: TokenJarak.j2),
-                        TabelBarisPos(
-                          kepala: const ['Barang', 'Terjual', 'Stok'],
-                          rataKanan: const [false, true, true],
-                          baris: (_fastSlow!['fast'] as List).map((raw) {
-                            final b = raw as Map<String, dynamic>;
-                            return [
-                              b['nama'] as String,
-                              '${b['jumlah_terjual']}',
-                              '${b['stok_total']}'
-                            ];
-                          }).toList(),
-                        ),
-                        const SizedBox(height: TokenJarak.j4),
-                        const Text('Slow Moving', style: TokenTipografi.seksi),
-                        const SizedBox(height: TokenJarak.j2),
-                        TabelBarisPos(
-                          kepala: const ['Barang', 'Terjual', 'Stok'],
-                          rataKanan: const [false, true, true],
-                          baris: (_fastSlow!['slow'] as List).map((raw) {
-                            final b = raw as Map<String, dynamic>;
-                            return [
-                              b['nama'] as String,
-                              '${b['jumlah_terjual']}',
-                              '${b['stok_total']}'
-                            ];
-                          }).toList(),
-                        ),
-                      ] else if (_tab == 'golongan') ...[
-                        Row(
+                : _galat != null
+                    ? ErrorState(pesan: _galat!, onCobaLagi: _muat)
+                    : RefreshIndicator(
+                        onRefresh: _muat,
+                        child: ListView(
+                          padding: const EdgeInsets.all(TokenJarak.j4),
                           children: [
-                            Expanded(
-                              child: PilihBulan(
-                                label: 'Periode Laporan',
-                                nilai: DateTime.tryParse(
-                                        '${_periodeCtrl.text}-01') ??
-                                    DateTime.now(),
-                                onPilih: (dt) {
-                                  _periodeCtrl.text = formatIsoBulan(dt);
-                                  _muat();
-                                },
+                            if (_tab == 'omzet') ...[
+                              _penjelasanTab(
+                                'Rekap omzet, jumlah transaksi, dan laba kotor harian. Ketuk tanggal untuk melihat daftar transaksi hari itu.',
                               ),
-                            ),
+                              if (omzetBaris.isEmpty)
+                                const KeadaanKosong(
+                                  ikon: LucideIcons.barChart3,
+                                  judul: 'Belum ada penjualan',
+                                  deskripsi:
+                                      'Belum ada transaksi penjualan pada periode ini.',
+                                )
+                              else
+                                ...omzetBaris.map((raw) {
+                                  final b = raw as Map<String, dynamic>;
+                                  final tgl = '${b['periode'] ?? ''}';
+                                  final dt = DateTime.tryParse(tgl);
+                                  return Padding(
+                                    padding: const EdgeInsets.only(
+                                        bottom: TokenJarak.j2),
+                                    child: KartuDaftar(
+                                      judul: tgl,
+                                      subjudul:
+                                          '${b['jumlah_transaksi']} transaksi · Laba kotor ${formatRupiah((b['laba_kotor'] as num).toInt())}',
+                                      onTap: dt == null
+                                          ? null
+                                          : () => Navigator.of(context).push(
+                                                MaterialPageRoute(
+                                                  builder: (_) =>
+                                                      LayarRiwayatPenjualan(
+                                                          tanggalAwal: dt),
+                                                ),
+                                              ),
+                                      trailing: Text(
+                                        formatRupiah(
+                                            (b['omzet'] as num).toInt()),
+                                        style: TokenTipografi.angkaTabular(
+                                                TokenTipografi.tabel)
+                                            .copyWith(
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.primary,
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }),
+                            ] else if (_tab == 'margin') ...[
+                              _penjelasanTab(
+                                'Perbandingan penjualan, HPP, dan persentase margin kotor antara obat generik dan obat paten.',
+                              ),
+                              if (_margin.every(
+                                  (m) => ((m['penjualan'] ?? 0) as num) == 0))
+                                const KeadaanKosong(
+                                  ikon: LucideIcons.pieChart,
+                                  judul: 'Belum ada data margin',
+                                  deskripsi:
+                                      'Margin kategori akan muncul setelah ada penjualan pada periode ini.',
+                                )
+                              else
+                                TabelBarisPos(
+                                  kepala: const [
+                                    'Kategori',
+                                    'Penjualan',
+                                    'HPP',
+                                    'Margin'
+                                  ],
+                                  rataKanan: const [false, true, true, true],
+                                  baris: _margin
+                                      .map((m) => [
+                                            '${m['kategori']}'.toUpperCase(),
+                                            formatRupiah(
+                                                (m['penjualan'] as num)
+                                                    .toInt()),
+                                            formatRupiah(
+                                                (m['hpp'] as num).toInt()),
+                                            '${m['persen_margin']}%',
+                                          ])
+                                      .toList(),
+                                ),
+                            ] else if (_tab == 'fast_slow') ...[
+                              _penjelasanTab(
+                                'Fast moving adalah obat paling laris (20% teratas); slow moving adalah obat dengan perputaran paling lambat.',
+                              ),
+                              if (fastList.isEmpty && slowList.isEmpty)
+                                const KeadaanKosong(
+                                  ikon: LucideIcons.activity,
+                                  judul: 'Belum ada data pergerakan obat',
+                                  deskripsi:
+                                      'Tambahkan barang dan transaksi untuk melihat analisis fast/slow moving.',
+                                )
+                              else ...[
+                                const Text('Fast Moving',
+                                    style: TokenTipografi.seksi),
+                                const SizedBox(height: TokenJarak.j2),
+                                if (fastList.isEmpty)
+                                  Text('Belum ada obat terjual di periode ini.',
+                                      style: TokenTipografi.keterangan)
+                                else
+                                  TabelBarisPos(
+                                    kepala: const [
+                                      'Barang',
+                                      'Terjual',
+                                      'Stok'
+                                    ],
+                                    rataKanan: const [false, true, true],
+                                    baris: fastList.map((raw) {
+                                      final b = raw as Map<String, dynamic>;
+                                      return [
+                                        b['nama'] as String,
+                                        '${b['jumlah_terjual']}',
+                                        '${b['stok_total']}'
+                                      ];
+                                    }).toList(),
+                                  ),
+                                const SizedBox(height: TokenJarak.j4),
+                                const Text('Slow Moving',
+                                    style: TokenTipografi.seksi),
+                                const SizedBox(height: TokenJarak.j2),
+                                TabelBarisPos(
+                                  kepala: const ['Barang', 'Terjual', 'Stok'],
+                                  rataKanan: const [false, true, true],
+                                  baris: slowList.map((raw) {
+                                    final b = raw as Map<String, dynamic>;
+                                    return [
+                                      b['nama'] as String,
+                                      '${b['jumlah_terjual']}',
+                                      '${b['stok_total']}'
+                                    ];
+                                  }).toList(),
+                                ),
+                              ],
+                            ] else if (_tab == 'golongan') ...[
+                              _penjelasanTab(
+                                'Rekap mutasi obat golongan khusus (Prekursor, Psikotropika, Narkotika). Catatan: bukan format resmi SIPNAP/BPOM.',
+                              ),
+                              TombolPos(
+                                label: 'Unduh CSV',
+                                ikon: LucideIcons.download,
+                                jenis: JenisTombol.sekunder,
+                                onPressed: _unduhCsv,
+                              ),
+                              const SizedBox(height: TokenJarak.j3),
+                              if (golBaris.isEmpty)
+                                const KeadaanKosong(
+                                  ikon: LucideIcons.shieldAlert,
+                                  judul: 'Tidak ada mutasi golongan khusus',
+                                  deskripsi:
+                                      'Belum ada obat golongan prekursor/psikotropika/narkotika yang tercatat di periode ini.',
+                                )
+                              else
+                                TabelBarisPos(
+                                  kepala: const [
+                                    'Barang',
+                                    'Awal',
+                                    'Masuk',
+                                    'Keluar',
+                                    'Akhir'
+                                  ],
+                                  rataKanan: const [
+                                    false,
+                                    true,
+                                    true,
+                                    true,
+                                    true
+                                  ],
+                                  baris: golBaris.map((raw) {
+                                    final b = raw as Map<String, dynamic>;
+                                    final keluar =
+                                        (b['keluar_penjualan'] as num).toInt() +
+                                            (b['keluar_pengurangan'] as num)
+                                                .toInt();
+                                    return [
+                                      b['nama'] as String,
+                                      '${b['stok_awal']}',
+                                      '${b['masuk']}',
+                                      '$keluar',
+                                      '${b['stok_akhir']}',
+                                    ];
+                                  }).toList(),
+                                ),
+                            ],
                           ],
                         ),
-                        const SizedBox(height: TokenJarak.j3),
-                        TombolPos(
-                          label: 'Unduh CSV',
-                          ikon: LucideIcons.download,
-                          jenis: JenisTombol.sekunder,
-                          onPressed: _unduhCsv,
-                        ),
-                        const SizedBox(height: TokenJarak.j3),
-                        if (_golKhusus != null)
-                          TabelBarisPos(
-                            kepala: const [
-                              'Barang',
-                              'Awal',
-                              'Masuk',
-                              'Keluar',
-                              'Akhir'
-                            ],
-                            rataKanan: const [false, true, true, true, true],
-                            baris: (_golKhusus!['baris'] as List).map((raw) {
-                              final b = raw as Map<String, dynamic>;
-                              final keluar =
-                                  (b['keluar_penjualan'] as num).toInt() +
-                                      (b['keluar_pengurangan'] as num).toInt();
-                              return [
-                                b['nama'] as String,
-                                '${b['stok_awal']}',
-                                '${b['masuk']}',
-                                '$keluar',
-                                '${b['stok_akhir']}',
-                              ];
-                            }).toList(),
-                          ),
-                      ],
-                    ],
-                  ),
+                      ),
           ),
         ],
       ),
