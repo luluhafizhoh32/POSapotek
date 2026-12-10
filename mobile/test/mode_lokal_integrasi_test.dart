@@ -38,14 +38,15 @@ void main() {
     final db = MesinLokalDb.memori();
     addTearDown(db.close);
 
-    await db.setupApotekLokal(
+    final aId = await db.setupApotekLokal(
       namaApotek: 'Apotek Uji Bengkalis',
       alamat: 'Jl. Ahmad Yani No. 1',
       ownerUsername: 'owner',
       ownerNama: 'Budi Pemilik',
       ownerSandi: 'Owner1234!',
-      isiDataDemo: true,
+      isiDataDemo: false,
     );
+    await db.pastikanAkunDemoTersedia(aId);
 
     final tokenOwner = await _masuk(db, 'owner', 'Owner1234!');
     final tokenApa = await _masuk(db, 'apoteker1', 'Demo12345');
@@ -86,13 +87,14 @@ void main() {
     final db = MesinLokalDb.memori();
     addTearDown(db.close);
 
-    await db.setupApotekLokal(
+    final aId = await db.setupApotekLokal(
       namaApotek: 'Apotek Kesetaraan',
       ownerUsername: 'owner',
       ownerNama: 'Owner Uji',
       ownerSandi: 'Owner1234!',
-      isiDataDemo: true,
+      isiDataDemo: false,
     );
+    await db.pastikanAkunDemoTersedia(aId);
 
     final dioOwner = _buatDioLokal(db, token: await _masuk(db, 'owner', 'Owner1234!'));
     final dioGudang = _buatDioLokal(db, token: await _masuk(db, 'gudang1', 'Demo12345'));
@@ -241,13 +243,14 @@ void main() {
     final db = MesinLokalDb.memori();
     addTearDown(db.close);
 
-    await db.setupApotekLokal(
+    final aId = await db.setupApotekLokal(
       namaApotek: 'Apotek Klinik Lokal',
       ownerUsername: 'owner',
       ownerNama: 'Owner Klinik',
       ownerSandi: 'Owner1234!',
-      isiDataDemo: true,
+      isiDataDemo: false,
     );
+    await db.pastikanAkunDemoTersedia(aId);
 
     final dioApa = _buatDioLokal(db, token: await _masuk(db, 'apoteker1', 'Demo12345'));
     final dioOwner = _buatDioLokal(db, token: await _masuk(db, 'owner', 'Owner1234!'));
@@ -292,13 +295,25 @@ void main() {
     final db1 = MesinLokalDb.memori();
     addTearDown(db1.close);
 
-    await db1.setupApotekLokal(
+    final aId = await db1.setupApotekLokal(
       namaApotek: 'Apotek Sumber',
       ownerUsername: 'owner',
       ownerNama: 'Pemilik Asli',
       ownerSandi: 'Owner1234!',
-      isiDataDemo: true,
+      isiDataDemo: false,
     );
+    await db1.pastikanAkunDemoTersedia(aId);
+    final dio1 = _buatDioLokal(db1, token: await _masuk(db1, 'owner', 'Owner1234!'));
+    await dio1.post('/barang', data: {
+      'kode': 'BKP-01',
+      'nama': 'Paracetamol Backup',
+      'kategori': 'generik',
+      'golongan': 'bebas',
+      'satuan': 'strip',
+      'harga_beli_referensi': 3000,
+      'harga_jual': 5000,
+      'stok_minimum': 10,
+    });
 
     final cadanganJson = await db1.eksporPaketCadangan();
     expect(cadanganJson.contains('pharmapos_backup'), isTrue);

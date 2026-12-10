@@ -9,6 +9,7 @@ import '../../../inti/format.dart';
 import '../../../inti/galat.dart';
 import '../../../inti/klien_api.dart';
 import '../../../inti/sesi.dart';
+import 'layar_import_barang.dart';
 
 class LayarMasterBarang extends ConsumerStatefulWidget {
   const LayarMasterBarang({super.key});
@@ -211,7 +212,21 @@ class _LayarMasterBarangState extends ConsumerState<LayarMasterBarang> {
         actions: [
           if (bolehEdit)
             IconButton(
-                icon: const Icon(LucideIcons.plus), onPressed: _tambahBarang),
+              tooltip: 'Import Barang (CSV)',
+              icon: const Icon(LucideIcons.upload),
+              onPressed: () async {
+                final ok = await Navigator.of(context).push<bool>(
+                  MaterialPageRoute(
+                      builder: (_) => const LayarImportBarangCsv()),
+                );
+                if (ok == true) _muat();
+              },
+            ),
+          if (bolehEdit)
+            IconButton(
+                tooltip: 'Tambah Barang',
+                icon: const Icon(LucideIcons.plus),
+                onPressed: _tambahBarang),
         ],
       ),
       body: PageContainer(

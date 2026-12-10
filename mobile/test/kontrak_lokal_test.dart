@@ -40,7 +40,7 @@ void main() {
     late Dio dio;
     late String tokenOwner;
 
-    setUp(() async {
+    setUpAll(() async {
       driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
       db = MesinLokalDb.memori();
       await db.setupApotekLokal(
@@ -61,7 +61,7 @@ void main() {
       dio.options.headers['Authorization'] = 'Bearer $tokenOwner';
     });
 
-    tearDown(() async {
+    tearDownAll(() async {
       await db.close();
     });
 

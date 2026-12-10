@@ -6,6 +6,7 @@ import '../logika/akuntansi_logika.dart';
 import '../logika/fefo_logika.dart';
 import '../logika/interaksi_logika.dart';
 import '../logika/sandi_lokal.dart';
+import 'generator_demo_lokal.dart';
 import 'mesin_lokal_db.dart';
 
 /// Adapter Dio untuk Mode Lokal (Offline Tanpa Server).
@@ -13,15 +14,17 @@ import 'mesin_lokal_db.dart';
 /// dengan aturan bisnis, RBAC peran, dan format JSON yang identik dengan backend.
 class AdapterLokalPos implements HttpClientAdapter {
   final MesinLokalDb db;
+  final DateTime Function() _sekarang;
   static const _uuid = Uuid();
 
-  AdapterLokalPos(this.db);
+  AdapterLokalPos(this.db, {DateTime Function()? jam})
+      : _sekarang = jam ?? DateTime.now;
 
   @override
   void close({bool force = false}) {}
 
   String _hariIni() {
-    final now = DateTime.now();
+    final now = _sekarang();
     return '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
   }
 
@@ -352,6 +355,12 @@ class AdapterLokalPos implements HttpClientAdapter {
       if (method == 'POST' && path == '/pengaturan/hapus-data-contoh') {
         if (peran != 'pemilik') return _galat(403, 'TIDAK_DIIZINKAN', 'Hanya pemilik.');
         return await _handleHapusDataContoh(apotekId, userId, _bodyMap(options.data));
+      }
+      if (method == 'POST' && path == '/pengaturan/isi-ulang-data-demo') {
+        if (peran != 'pemilik') return _galat(403, 'TIDAK_DIIZINKAN', 'Hanya pemilik.');
+        await db.bersihkanDataOperasional(apotekId);
+        final hasil = await GeneratorDemoLokal(db).jalankan(apotekId: apotekId);
+        return _json({'data': {'status': 'berhasil', 'ringkasan': hasil.toJson()}});
       }
       if (method == 'GET' && path == '/pengguna') {
         if (peran != 'pemilik') return _galat(403, 'TIDAK_DIIZINKAN', 'Hanya pemilik.');
@@ -1164,7 +1173,7 @@ class AdapterLokalPos implements HttpClientAdapter {
     final caraBayar = (body['cara_bayar'] ?? 'tunai').toString();
     final uangDiterima = (body['uang_diterima'] as num?)?.toInt();
     final hariIni = _hariIni();
-    final nowIso = DateTime.now().toIso8601String();
+    final nowIso = _sekarang().toIso8601String();
 
     final hasil = await db.transaction(() async {
       int total = 0;
@@ -1210,11 +1219,11 @@ class AdapterLokalPos implements HttpClientAdapter {
         throw StateError('Uang diterima kurang dari total belanja.');
       }
 
-      final nomor = await db.buatNomorUrut('PJ');
+      final nomor = await db.buatNomorUrut('PJ', waktu: _sekarang());
       final penId = await db.customInsert(
         '''INSERT INTO penjualan
-           (uuid, apotek_id, nomor, kunci_idempoten, waktu, kasir_id, cara_bayar, total, total_hpp, uang_diterima, kembalian, referensi_pembayaran, bank_edc)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+           (uuid, apotek_id, nomor, kunci_idempoten, waktu, kasir_id, cara_bayar, total, total_hpp, uang_diterima, kembalian, referensi_pembayaran, bank_edc, resep_nomor, resep_pasien)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
         variables: [
           Variable.withString(_uuid.v4()),
           Variable.withInt(apotekId),
@@ -1233,6 +1242,12 @@ class AdapterLokalPos implements HttpClientAdapter {
           body['bank_edc'] == null
               ? const Variable<String>(null)
               : Variable.withString('${body['bank_edc']}'),
+          body['resep_nomor'] == null
+              ? const Variable<String>(null)
+              : Variable.withString('${body['resep_nomor']}'),
+          body['resep_pasien'] == null
+              ? const Variable<String>(null)
+              : Variable.withString('${body['resep_pasien']}'),
         ],
       );
 
@@ -1301,7 +1316,7 @@ class AdapterLokalPos implements HttpClientAdapter {
   }) async {
     final tgl = _hariIni();
     final periode = tgl.substring(0, 7);
-    final noJu = await db.buatNomorUrut('JU');
+    final noJu = await db.buatNomorUrut('JU', waktu: _sekarang());
     final jId = await db.customInsert(
       'INSERT INTO jurnal (uuid, apotek_id, nomor, tanggal, periode, jenis, keterangan, dibuat_oleh) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       variables: [
@@ -1339,14 +1354,14 @@ class AdapterLokalPos implements HttpClientAdapter {
     final nomorFaktur = '${body['nomor_faktur']}'.trim().toUpperCase();
     final tglFaktur = '${body['tanggal_faktur']}';
     final baris = ((body['baris'] as List?) ?? const []).cast<Map<String, dynamic>>();
-    final nowIso = DateTime.now().toIso8601String();
+    final nowIso = _sekarang().toIso8601String();
 
     final hasil = await db.transaction(() async {
       int total = 0;
       for (final b in baris) {
         total += (b['jumlah'] as num).toInt() * (b['harga_beli'] as num).toInt();
       }
-      final nomor = await db.buatNomorUrut('PO');
+      final nomor = await db.buatNomorUrut('PO', waktu: _sekarang());
       final pId = await db.customInsert(
         '''INSERT INTO penerimaan (uuid, apotek_id, nomor, kunci_idempoten, pemasok_id, nomor_faktur, tanggal_faktur, waktu, total, lampiran_id, dibuat_oleh)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
@@ -1536,9 +1551,9 @@ class AdapterLokalPos implements HttpClientAdapter {
   Future<ResponseBody> _handleSimpanOpname(
       int apotekId, int userId, String kunci, Map<String, dynamic> body) async {
     final baris = ((body['baris'] as List?) ?? const []).cast<Map<String, dynamic>>();
-    final nowIso = DateTime.now().toIso8601String();
+    final nowIso = _sekarang().toIso8601String();
     final hasil = await db.transaction(() async {
-      final nomor = await db.buatNomorUrut('OP');
+      final nomor = await db.buatNomorUrut('OP', waktu: _sekarang());
       final opId = await db.customInsert(
         'INSERT INTO opname (uuid, apotek_id, nomor, kunci_idempoten, waktu, dibuat_oleh) VALUES (?, ?, ?, ?, ?, ?)',
         variables: [
@@ -1791,8 +1806,8 @@ class AdapterLokalPos implements HttpClientAdapter {
   Future<ResponseBody> _handleSimpanResep(
       int apotekId, int userId, Map<String, dynamic> body,
       {required bool ditolak}) async {
-    final noResep = await db.buatNomorUrut('RSP');
-    final nowIso = DateTime.now().toIso8601String();
+    final noResep = await db.buatNomorUrut('RSP', waktu: _sekarang());
+    final nowIso = _sekarang().toIso8601String();
     final id = await db.customInsert(
       '''INSERT INTO resep_terverifikasi
          (uuid, apotek_id, nomor_resep, nama_dokter, nama_pasien, usia_pasien, satuan_usia, daftar_obat_json, peringatan_ai_json, catatan_klinis, status, alasan_penolakan, diverifikasi_oleh, diverifikasi_pada)
@@ -2452,25 +2467,21 @@ class AdapterLokalPos implements HttpClientAdapter {
 
   Future<ResponseBody> _handleBuatSuratPesanan(
       int apotekId, Map<String, dynamic> body) async {
-    final nomor = await db.buatNomorUrut('SP');
+    final nomor = await db.buatNomorUrut('SP', waktu: _sekarang());
+    final itemJson = jsonEncode(body['daftar_item'] ??
+        (body['catatan'] != null ? [{'catatan': body['catatan']}] : const []));
     final id = await db.customInsert(
-      '''INSERT INTO surat_pesanan (uuid, apotek_id, nomor, pemasok_id, jenis, status, catatan, dibuat_pada)
-         VALUES (?, ?, ?, ?, ?, 'draf', ?, ?)''',
+      '''INSERT INTO surat_pesanan (apotek_id, nomor, pemasok_id, status, daftar_item_json, dibuat_pada)
+         VALUES (?, ?, ?, 'menunggu_ttd', ?, ?)''',
       variables: [
-        Variable.withString(_uuid.v4()),
         Variable.withInt(apotekId),
         Variable.withString(nomor),
-        body['pemasok_id'] == null
-            ? const Variable<int>(null)
-            : Variable.withInt((body['pemasok_id'] as num).toInt()),
-        Variable.withString('${body['jenis'] ?? 'reguler'}'),
-        body['catatan'] == null
-            ? const Variable<String>(null)
-            : Variable.withString('${body['catatan']}'),
-        Variable.withString(DateTime.now().toIso8601String()),
+        Variable.withInt((body['pemasok_id'] as num?)?.toInt() ?? 1),
+        Variable.withString(itemJson),
+        Variable.withString(_sekarang().toIso8601String()),
       ],
     );
-    return _json({'data': {'id': id, 'nomor': nomor, 'status': 'draf'}}, 201);
+    return _json({'data': {'id': id, 'nomor': nomor, 'status': 'menunggu_ttd'}}, 201);
   }
 
   Future<ResponseBody> _handleBayarUtang(
@@ -2483,7 +2494,7 @@ class AdapterLokalPos implements HttpClientAdapter {
       return _galat(404, 'TIDAK_DITEMUKAN', 'Data utang pemasok tidak ditemukan.');
     }
     final r = rows.first;
-    final jumlah = r.read<int>('jumlah');
+    final jumlah = r.read<int>('total');
     final terbayarLama = r.read<int>('terbayar');
     final bayar = (body['jumlah'] as num?)?.toInt() ?? (jumlah - terbayarLama);
     final cara = (body['cara_bayar']?.toString() ?? 'transfer');

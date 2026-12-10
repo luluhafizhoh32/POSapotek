@@ -1,0 +1,82 @@
+{
+  "versi": 1,
+  "seed_acak": 2026,
+  "catatan_harga": "Semua harga beli (HNA+PPN) dan harga jual di file ini adalah PERKIRAAN harga pasaran apotek Indonesia tahun 2025-2026 untuk keperluan demo dan evaluasi akademik. Sesuaikan dengan daftar harga aktual apotek mitra sebelum operasional sungguhan.",
+  "catatan_pemasok": "Seluruh nama PBF, alamat, nomor telepon, nama dokter, dan nama pasien di file ini bersifat FIKTIF.",
+  "pemasok": [
+    {
+      "kode": "PBF-SMD",
+      "nama": "PBF Sehat Medika Distribusi",
+      "telepon": "021-5550101",
+      "alamat": "Jl. Industri Farmasi Blok A-12, Kota Fiktif"
+    },
+    {
+      "kode": "PBF-NSF",
+      "nama": "PBF Nusantara Farma",
+      "telepon": "021-5550202",
+      "alamat": "Jl. Raya Distribusi No. 45, Kota Fiktif"
+    },
+    {
+      "kode": "PBF-PRH",
+      "nama": "PBF Prima Husada",
+      "telepon": "021-5550303",
+      "alamat": "Kawasan Pergudangan Medis Kav. 8, Kota Fiktif"
+    },
+    {
+      "kode": "PBF-SAO",
+      "nama": "PBF Sentosa Alkes & Obat",
+      "telepon": "021-5550404",
+      "alamat": "Jl. Niaga Kesehatan No. 19, Kota Fiktif"
+    }
+  ],
+  "obat": [
+    { "kode": "PCT-500", "barcode": "8991001000011", "nama": "Paracetamol 500 mg", "kategori": "generik", "golongan": "bebas", "satuan": "strip", "harga_beli": 3200, "harga_jual": 4500, "stok_minimum": 25, "rak": "A-01", "kecepatan": "fast", "pemasok_kode": "PBF-SMD", "stok_awal": 80 },
+    { "kode": "ANT-DOEN", "barcode": "8991001000028", "nama": "Antasida Doen Kunyah", "kategori": "generik", "golongan": "bebas", "satuan": "strip", "harga_beli": 3500, "harga_jual": 5000, "stok_minimum": 20, "rak": "A-02", "kecepatan": "fast", "pemasok_kode": "PBF-SMD", "stok_awal": 70 },
+    { "kode": "VITC-500", "barcode": "8991001000035", "nama": "Vitamin C 500 mg", "kategori": "generik", "golongan": "bebas", "satuan": "strip", "harga_beli": 5500, "harga_jual": 8000, "stok_minimum": 20, "rak": "A-03", "kecepatan": "fast", "pemasok_kode": "PBF-NSF", "stok_awal": 65 },
+    { "kode": "OBH-100", "barcode": "8991001000042", "nama": "OBH Combi Batuk Berdahak 100 ml", "kategori": "paten", "golongan": "bebas", "satuan": "botol", "harga_beli": 14500, "harga_jual": 20000, "stok_minimum": 12, "rak": "A-04", "kecepatan": "fast", "pemasok_kode": "PBF-NSF", "stok_awal": 40 },
+    { "kode": "PRMG-12", "barcode": "8991001000059", "nama": "Promag Tablet Kunyah", "kategori": "paten", "golongan": "bebas", "satuan": "strip", "harga_beli": 7200, "harga_jual": 10000, "stok_minimum": 18, "rak": "A-05", "kecepatan": "fast", "pemasok_kode": "PBF-SMD", "stok_awal": 55 },
+    { "kode": "TLK-ANG", "barcode": "8991001000066", "nama": "Tolak Angin Cair", "kategori": "paten", "golongan": "bebas", "satuan": "sachet", "harga_beli": 3400, "harga_jual": 5000, "stok_minimum": 30, "rak": "A-06", "kecepatan": "fast", "pemasok_kode": "PBF-SAO", "stok_awal": 90 },
+    { "kode": "MKP-60", "barcode": "8991001000073", "nama": "Minyak Kayu Putih 60 ml", "kategori": "paten", "golongan": "bebas", "satuan": "botol", "harga_beli": 19000, "harga_jual": 26000, "stok_minimum": 10, "rak": "A-07", "kecepatan": "sedang", "pemasok_kode": "PBF-SAO", "stok_awal": 30 },
+    { "kode": "ORL-200", "barcode": "8991001000080", "nama": "Oralit 200 ml Serbuk", "kategori": "generik", "golongan": "bebas", "satuan": "sachet", "harga_beli": 1200, "harga_jual": 2000, "stok_minimum": 25, "rak": "A-08", "kecepatan": "sedang", "pemasok_kode": "PBF-SMD", "stok_awal": 60 },
+    { "kode": "SNM-SYR", "barcode": "8991001000097", "nama": "Sanmol Sirup Anak 60 ml", "kategori": "paten", "golongan": "bebas", "satuan": "botol", "harga_beli": 16500, "harga_jual": 22500, "stok_minimum": 10, "rak": "A-09", "kecepatan": "sedang", "pemasok_kode": "PBF-PRH", "stok_awal": 28 },
+    { "kode": "BDRX-EX", "barcode": "8991001000103", "nama": "Bodrex Extra", "kategori": "paten", "golongan": "bebas", "satuan": "strip", "harga_beli": 2500, "harga_jual": 3500, "stok_minimum": 15, "rak": "A-10", "kecepatan": "sedang", "pemasok_kode": "PBF-SAO", "stok_awal": 40 },
+
+    { "kode": "CTM-4", "barcode": "8991001000110", "nama": "CTM 4 mg", "kategori": "generik", "golongan": "bebas_terbatas", "satuan": "strip", "harga_beli": 1800, "harga_jual": 2500, "stok_minimum": 20, "rak": "B-01", "kecepatan": "sedang", "pemasok_kode": "PBF-SMD", "stok_awal": 50 },
+    { "kode": "DMP-SYR", "barcode": "8991001000127", "nama": "Dextromethorphan Sirup 60 ml", "kategori": "generik", "golongan": "bebas_terbatas", "satuan": "botol", "harga_beli": 11000, "harga_jual": 15000, "stok_minimum": 10, "rak": "B-02", "kecepatan": "sedang", "pemasok_kode": "PBF-NSF", "stok_awal": 30 },
+    { "kode": "IBU-200", "barcode": "8991001000134", "nama": "Ibuprofen 200 mg", "kategori": "generik", "golongan": "bebas_terbatas", "satuan": "strip", "harga_beli": 4200, "harga_jual": 6000, "stok_minimum": 15, "rak": "B-03", "kecepatan": "fast", "pemasok_kode": "PBF-SMD", "stok_awal": 45 },
+    { "kode": "LOR-10", "barcode": "8991001000141", "nama": "Loratadine 10 mg", "kategori": "generik", "golongan": "bebas_terbatas", "satuan": "strip", "harga_beli": 5500, "harga_jual": 8000, "stok_minimum": 12, "rak": "B-04", "kecepatan": "sedang", "pemasok_kode": "PBF-PRH", "stok_awal": 35 },
+    { "kode": "BTD-30", "barcode": "8991001000158", "nama": "Betadine Antiseptik 30 ml", "kategori": "paten", "golongan": "bebas_terbatas", "satuan": "botol", "harga_beli": 21000, "harga_jual": 28500, "stok_minimum": 8, "rak": "B-05", "kecepatan": "slow", "pemasok_kode": "PBF-SAO", "stok_awal": 18 },
+    { "kode": "KND-TAB", "barcode": "8991001000165", "nama": "Konidin Tablet", "kategori": "paten", "golongan": "bebas_terbatas", "satuan": "strip", "harga_beli": 2400, "harga_jual": 3500, "stok_minimum": 15, "rak": "B-06", "kecepatan": "sedang", "pemasok_kode": "PBF-SAO", "stok_awal": 40 },
+
+    { "kode": "AMX-500", "barcode": "8991001000172", "nama": "Amoxicillin 500 mg", "kategori": "generik", "golongan": "keras", "satuan": "strip", "harga_beli": 8500, "harga_jual": 12000, "stok_minimum": 15, "rak": "K-01", "kecepatan": "sedang", "pemasok_kode": "PBF-SMD", "stok_awal": 45 },
+    { "kode": "CFD-500", "barcode": "8991001000189", "nama": "Cefadroxil 500 mg", "kategori": "generik", "golongan": "keras", "satuan": "strip", "harga_beli": 12000, "harga_jual": 16500, "stok_minimum": 10, "rak": "K-02", "kecepatan": "sedang", "pemasok_kode": "PBF-PRH", "stok_awal": 32 },
+    { "kode": "CIP-500", "barcode": "8991001000196", "nama": "Ciprofloxacin 500 mg", "kategori": "generik", "golongan": "keras", "satuan": "strip", "harga_beli": 9500, "harga_jual": 13500, "stok_minimum": 10, "rak": "K-03", "kecepatan": "slow", "pemasok_kode": "PBF-PRH", "stok_awal": 25 },
+    { "kode": "MTF-500", "barcode": "8991001000202", "nama": "Metformin 500 mg", "kategori": "generik", "golongan": "keras", "satuan": "strip", "harga_beli": 4500, "harga_jual": 6500, "stok_minimum": 15, "rak": "K-04", "kecepatan": "sedang", "pemasok_kode": "PBF-NSF", "stok_awal": 50 },
+    { "kode": "AML-5", "barcode": "8991001000219", "nama": "Amlodipin 5 mg", "kategori": "generik", "golongan": "keras", "satuan": "strip", "harga_beli": 5200, "harga_jual": 7500, "stok_minimum": 15, "rak": "K-05", "kecepatan": "sedang", "pemasok_kode": "PBF-NSF", "stok_awal": 50 },
+    { "kode": "AML-10", "barcode": "8991001000226", "nama": "Amlodipin 10 mg", "kategori": "generik", "golongan": "keras", "satuan": "strip", "harga_beli": 7500, "harga_jual": 10500, "stok_minimum": 10, "rak": "K-06", "kecepatan": "slow", "pemasok_kode": "PBF-NSF", "stok_awal": 30 },
+    { "kode": "CPT-25", "barcode": "8991001000233", "nama": "Captopril 25 mg", "kategori": "generik", "golongan": "keras", "satuan": "strip", "harga_beli": 3800, "harga_jual": 5500, "stok_minimum": 12, "rak": "K-07", "kecepatan": "slow", "pemasok_kode": "PBF-SMD", "stok_awal": 28 },
+    { "kode": "SMV-20", "barcode": "8991001000240", "nama": "Simvastatin 20 mg", "kategori": "generik", "golongan": "keras", "satuan": "strip", "harga_beli": 7000, "harga_jual": 10000, "stok_minimum": 12, "rak": "K-08", "kecepatan": "sedang", "pemasok_kode": "PBF-PRH", "stok_awal": 40 },
+    { "kode": "OMP-20", "barcode": "8991001000257", "nama": "Omeprazole 20 mg", "kategori": "generik", "golongan": "keras", "satuan": "strip", "harga_beli": 7500, "harga_jual": 10500, "stok_minimum": 15, "rak": "K-09", "kecepatan": "sedang", "pemasok_kode": "PBF-PRH", "stok_awal": 35 },
+    { "kode": "DXM-05", "barcode": "8991001000264", "nama": "Dexamethasone 0,5 mg", "kategori": "generik", "golongan": "keras", "satuan": "strip", "harga_beli": 2500, "harga_jual": 3800, "stok_minimum": 12, "rak": "K-10", "kecepatan": "slow", "pemasok_kode": "PBF-SMD", "stok_awal": 25 },
+    { "kode": "ASM-500", "barcode": "8991001000271", "nama": "Asam Mefenamat 500 mg", "kategori": "generik", "golongan": "keras", "satuan": "strip", "harga_beli": 5000, "harga_jual": 7500, "stok_minimum": 15, "rak": "K-11", "kecepatan": "sedang", "pemasok_kode": "PBF-SMD", "stok_awal": 35 },
+    { "kode": "KLR-500", "barcode": "8991001000288", "nama": "Klaritromisin 500 mg", "kategori": "generik", "golongan": "keras", "satuan": "strip", "harga_beli": 28000, "harga_jual": 36000, "stok_minimum": 8, "rak": "K-12", "kecepatan": "slow", "pemasok_kode": "PBF-PRH", "stok_awal": 15 },
+    { "kode": "ALP-100", "barcode": "8991001000295", "nama": "Allopurinol 100 mg", "kategori": "generik", "golongan": "keras", "satuan": "strip", "harga_beli": 4200, "harga_jual": 6000, "stok_minimum": 10, "rak": "K-13", "kecepatan": "slow", "pemasok_kode": "PBF-NSF", "stok_awal": 14 },
+
+    { "kode": "DMC-PSE", "barcode": "8991001000301", "nama": "Demacolin (Pseudoefedrin)", "kategori": "paten", "golongan": "prekursor", "satuan": "strip", "harga_beli": 6800, "harga_jual": 9500, "stok_minimum": 10, "rak": "P-01", "kecepatan": "slow", "pemasok_kode": "PBF-NSF", "stok_awal": 20 }
+  ],
+  "dokter": [
+    "dr. Hendra Wijaya",
+    "dr. Ratna Sari, Sp.PD",
+    "dr. Agus Pratama",
+    "dr. Lestari Putri"
+  ],
+  "pasien_kronis": [
+    { "nama": "Tn. Bambang Suryono", "usia": 58, "obat": ["AML-5", "SMV-20"], "jumlah": [3, 3], "catatan": "Terapi rutin hipertensi & kolesterol; edukasi pantau nyeri otot." },
+    { "nama": "Ny. Siti Aminah", "usia": 62, "obat": ["MTF-500", "AML-5"], "jumlah": [3, 3], "catatan": "Terapi rutin DM tipe 2 & hipertensi." },
+    { "nama": "Tn. Darmawan", "usia": 54, "obat": ["CPT-25", "ALP-100"], "jumlah": [3, 2], "catatan": "Kontrol tekanan darah dan asam urat bulanan." }
+  ],
+  "beban_bulanan": [
+    { "akun_kode": "5210", "keterangan": "Beban gaji 3 karyawan apotek", "jumlah": 7500000 },
+    { "akun_kode": "5220", "keterangan": "Beban listrik, air, dan sewa tempat", "jumlah": 3950000 }
+  ]
+}

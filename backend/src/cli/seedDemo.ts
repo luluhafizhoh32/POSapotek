@@ -7,13 +7,20 @@ import { buatNomorDokumen } from '../lib/nomor.js';
 import { Jam } from '../lib/jam.js';
 import { buatApotekDenganPemilik } from './apotekBuat.js';
 
-export async function jalankanSeedDemo(): Promise<void> {
+export async function jalankanSeedDemo(opsi?: { paksa?: boolean }): Promise<void> {
   const env = getEnv();
   if (env.NODE_ENV === 'production') {
     throw new Error('seed:demo DILARANG dijalankan di production.');
   }
+  const paksa = opsi?.paksa ?? process.argv.includes('--paksa');
 
   const pool = getPool();
+  const cekAsli = await pool.query(`SELECT COUNT(*)::int AS c FROM apotek WHERE kode <> 'DEMO1'`);
+  if ((cekAsli.rows[0]?.c ?? 0) > 0 && !paksa) {
+    throw new Error(
+      'Database sudah berisi data apotek asli. Jalankan dengan flag --paksa jika benar-benar ingin menambahkan data demo.',
+    );
+  }
   const cek = await pool.query(`SELECT id FROM apotek WHERE kode = 'DEMO1'`);
   if (cek.rowCount && cek.rowCount > 0) {
     console.log('Apotek DEMO1 sudah ada. Melewati seed.');
@@ -53,13 +60,13 @@ export async function jalankanSeedDemo(): Promise<void> {
 
     const pbf1 = await client.query<{ id: string }>(
       `INSERT INTO pemasok (apotek_id, kode, nama, nama_kontak, telepon, alamat)
-       VALUES ($1, 'PBF01', 'PT Bina San Prima', 'Budi', '081211112222', 'Pekanbaru')
+       VALUES ($1, 'PBF-SMD', 'PBF Sehat Medika Distribusi', 'Budi', '021-5550101', 'Jl. Industri Farmasi Blok A-12, Kota Fiktif')
        RETURNING id`,
       [apotekId],
     );
     const pbf2 = await client.query<{ id: string }>(
       `INSERT INTO pemasok (apotek_id, kode, nama, nama_kontak, telepon, alamat)
-       VALUES ($1, 'PBF02', 'PT Enseval Putera Megatrading', 'Siti', '081233334444', 'Pekanbaru')
+       VALUES ($1, 'PBF-NSF', 'PBF Nusantara Farma', 'Siti', '021-5550202', 'Jl. Raya Distribusi No. 45, Kota Fiktif')
        RETURNING id`,
       [apotekId],
     );

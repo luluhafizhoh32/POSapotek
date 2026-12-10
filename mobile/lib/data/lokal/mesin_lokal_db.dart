@@ -3,6 +3,7 @@ import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import '../logika/sandi_lokal.dart';
+import 'generator_demo_lokal.dart';
 import 'mesin_lokal_exec_web.dart'
     if (dart.library.io) 'mesin_lokal_exec_native.dart' as exec_impl;
 
@@ -127,7 +128,9 @@ class MesinLokalDb extends GeneratedDatabase {
         uang_diterima INTEGER,
         kembalian INTEGER,
         referensi_pembayaran TEXT,
-        bank_edc TEXT
+        bank_edc TEXT,
+        resep_nomor TEXT,
+        resep_pasien TEXT
       )''',
       '''CREATE TABLE IF NOT EXISTS baris_penjualan (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -317,6 +320,14 @@ class MesinLokalDb extends GeneratedDatabase {
     for (final sql in ddl) {
       await customStatement(sql);
     }
+    for (final alter in const [
+      'ALTER TABLE penjualan ADD COLUMN resep_nomor TEXT',
+      'ALTER TABLE penjualan ADD COLUMN resep_pasien TEXT',
+    ]) {
+      try {
+        await customStatement(alter);
+      } catch (_) {}
+    }
   }
 
   /// Apakah apotek lokal sudah pernah diinisialisasi.
@@ -325,8 +336,8 @@ class MesinLokalDb extends GeneratedDatabase {
     return (rows.first.read<int>('c')) > 0;
   }
 
-  Future<String> buatNomorUrut(String prefix) async {
-    final now = DateTime.now();
+  Future<String> buatNomorUrut(String prefix, {DateTime? waktu}) async {
+    final now = waktu ?? DateTime.now();
     final ym = '${now.year}${now.month.toString().padLeft(2, '0')}';
     final kunci = '$prefix-$ym';
     final rows = await customSelect(
@@ -349,6 +360,7 @@ class MesinLokalDb extends GeneratedDatabase {
     String? entitasId,
     String hasil = 'berhasil',
     Map<String, dynamic>? detail,
+    DateTime? waktu,
   }) async {
     await customInsert(
       '''INSERT INTO jejak_audit (apotek_id, pengguna_id, aksi, entitas, entitas_id, hasil, detail_json, waktu)
@@ -367,12 +379,12 @@ class MesinLokalDb extends GeneratedDatabase {
         detail == null
             ? const Variable<String>(null)
             : Variable.withString(jsonEncode(detail)),
-        Variable.withString(DateTime.now().toIso8601String()),
+        Variable.withString((waktu ?? DateTime.now()).toIso8601String()),
       ],
     );
   }
 
-  /// Setup pertama kali Mode Lokal: buat apotek, bagan akun, akun Owner, dan opsional data demo.
+  /// Setup pertama kali Mode Lokal: buat apotek, bagan akun, akun Owner, dan opsional data demo 90 hari.
   Future<int> setupApotekLokal({
     required String namaApotek,
     String? alamat,
@@ -381,6 +393,7 @@ class MesinLokalDb extends GeneratedDatabase {
     required String ownerNama,
     required String ownerSandi,
     bool isiDataDemo = false,
+    void Function(String pesan, double progres)? onProgres,
   }) async {
     const uuid = Uuid();
     final nowIso = DateTime.now().toIso8601String();
@@ -464,16 +477,21 @@ class MesinLokalDb extends GeneratedDatabase {
         ],
       );
 
-      if (isiDataDemo) {
-        await _isiSeedDemoLokal(aId, nowIso);
-      }
       return aId;
     });
+    if (isiDataDemo) {
+      await GeneratorDemoLokal(this).jalankan(
+        apotekId: apotekId,
+        onProgres: onProgres,
+      );
+    }
     return apotekId;
   }
 
-  Future<void> _isiSeedDemoLokal(int apotekId, String nowIso) async {
+  /// Pastikan 3 akun demo (apoteker1, gudang1, kasir1) ada untuk apotek ini.
+  Future<void> pastikanAkunDemoTersedia(int apotekId) async {
     const uuid = Uuid();
+    final nowIso = DateTime.now().toIso8601String();
     final hashDemo = SandiLokal.hashKataSandi('Demo12345');
 
     for (final u in const [
@@ -481,122 +499,61 @@ class MesinLokalDb extends GeneratedDatabase {
       ('gudang1', 'Staf Gudang Demo', 'staf_gudang'),
       ('kasir1', 'Kasir Demo', 'kasir'),
     ]) {
-      await customInsert(
-        '''INSERT OR IGNORE INTO pengguna (uuid, apotek_id, username, nama_lengkap, kata_sandi_hash, peran, aktif, wajib_ganti_sandi, dibuat_pada)
-           VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?)''',
-        variables: [
-          Variable.withString(uuid.v4()),
-          Variable.withInt(apotekId),
-          Variable.withString(u.$1),
-          Variable.withString(u.$2),
-          Variable.withString(hashDemo),
-          Variable.withString(u.$3),
-          Variable.withString(nowIso),
-        ],
-      );
-    }
-
-    final pbf1 = await customInsert(
-      '''INSERT INTO pemasok (uuid, apotek_id, kode, nama, nama_kontak, telepon, alamat)
-         VALUES (?, ?, 'PBF01', 'PT Bina San Prima', 'Budi', '081211112222', 'Pekanbaru')''',
-      variables: [Variable.withString(uuid.v4()), Variable.withInt(apotekId)],
-    );
-    final pbf2 = await customInsert(
-      '''INSERT INTO pemasok (uuid, apotek_id, kode, nama, nama_kontak, telepon, alamat)
-         VALUES (?, ?, 'PBF02', 'PT Enseval Putera Megatrading', 'Siti', '081233334444', 'Pekanbaru')''',
-      variables: [Variable.withString(uuid.v4()), Variable.withInt(apotekId)],
-    );
-
-    String tglPlus(int hari) {
-      final d = DateTime.now().add(Duration(days: hari));
-      return '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
-    }
-
-    final obatDemo = [
-      ('PCT500', '899000100001', 'Paracetamol 500 mg', 'generik', 'bebas', 'strip', 10000, 20, pbf1, [(6200, 25, 45), (6500, 80, 365)]),
-      ('AMX500', '899000100002', 'Amoxicillin 500 mg', 'generik', 'keras', 'strip', 15000, 15, pbf1, [(9800, 20, 60), (10000, 70, 420)]),
-      ('OBH100', '899000100003', 'OBH Combi 100 ml', 'paten', 'bebas_terbatas', 'botol', 22000, 10, pbf2, [(15000, 12, 25), (15500, 40, 300)]),
-      ('ANT01', '899000100004', 'Antasida Doen', 'generik', 'bebas', 'strip', 6000, 20, pbf1, [(3500, 120, 400)]),
-      ('CTM04', '899000100005', 'CTM 4 mg', 'generik', 'bebas_terbatas', 'strip', 4000, 25, pbf1, [(2000, 150, 500)]),
-      ('OMZ20', '899000100006', 'Omeprazole 20 mg', 'generik', 'keras', 'strip', 18000, 10, pbf2, [(12000, 60, 380)]),
-      ('VITC500', '899000100007', 'Vitamin C 500 mg', 'paten', 'bebas', 'botol', 35000, 10, pbf2, [(25000, 40, 540)]),
-      ('PAN500', '899000100008', 'Panadol Extra', 'paten', 'bebas', 'strip', 14000, 15, pbf2, [(10500, 90, 410)]),
-      ('PSE30', '899000100009', 'Rhinos SR', 'paten', 'prekursor', 'strip', 45000, 5, pbf2, [(33000, 30, 390)]),
-      ('CEF500', '899000100010', 'Cefadroxil 500 mg', 'generik', 'keras', 'strip', 24000, 10, pbf1, [(17000, 50, 310)]),
-      ('AML05', '899000100016', 'Amlodipine 5 mg', 'generik', 'keras', 'strip', 12000, 15, pbf1, [(7500, 30, 75), (7800, 80, 520)]),
-      ('SIM20', '899000100018', 'Simvastatin 20 mg', 'generik', 'keras', 'strip', 16000, 10, pbf2, [(10500, 55, 400)]),
-      ('MET500', '899000100019', 'Metformin 500 mg', 'generik', 'keras', 'strip', 9500, 15, pbf1, [(6000, 85, 510)]),
-      ('CTZ10', '899000100024', 'Cetirizine 10 mg', 'generik', 'keras', 'strip', 10000, 15, pbf1, [(6000, 80, 480)]),
-      ('HDC01', '899000100028', 'Hydrocortisone 2,5% Salep 5 g', 'generik', 'keras', 'tube', 13000, 8, pbf1, [(8500, 6, 55)]),
-    ];
-
-    int totalPersediaan = 0;
-    for (final o in obatDemo) {
-      final brgId = await customInsert(
-        '''INSERT INTO barang (uuid, apotek_id, kode, barcode, nama, kategori, golongan, satuan, harga_jual, stok_minimum, pemasok_utama_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
-        variables: [
-          Variable.withString(uuid.v4()),
-          Variable.withInt(apotekId),
-          Variable.withString(o.$1),
-          Variable.withString(o.$2),
-          Variable.withString(o.$3),
-          Variable.withString(o.$4),
-          Variable.withString(o.$5),
-          Variable.withString(o.$6),
-          Variable.withInt(o.$7),
-          Variable.withInt(o.$8),
-          Variable.withInt(o.$9),
-        ],
-      );
-      int idx = 1;
-      for (final bt in o.$10) {
+      final ada = await customSelect(
+        'SELECT id FROM pengguna WHERE apotek_id = ? AND username = ?',
+        variables: [Variable.withInt(apotekId), Variable.withString(u.$1)],
+      ).get();
+      if (ada.isEmpty) {
         await customInsert(
-          '''INSERT INTO batch_barang (uuid, apotek_id, barang_id, nomor_batch, tanggal_kedaluwarsa, harga_beli, stok)
-             VALUES (?, ?, ?, ?, ?, ?, ?)''',
+          '''INSERT INTO pengguna (uuid, apotek_id, username, nama_lengkap, kata_sandi_hash, peran, aktif, wajib_ganti_sandi, dibuat_pada)
+             VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?)''',
           variables: [
             Variable.withString(uuid.v4()),
             Variable.withInt(apotekId),
-            Variable.withInt(brgId),
-            Variable.withString('${o.$1}-0$idx'),
-            Variable.withString(tglPlus(bt.$3)),
-            Variable.withInt(bt.$1),
-            Variable.withInt(bt.$2),
+            Variable.withString(u.$1),
+            Variable.withString(u.$2),
+            Variable.withString(hashDemo),
+            Variable.withString(u.$3),
+            Variable.withString(nowIso),
           ],
         );
-        totalPersediaan += bt.$1 * bt.$2;
-        idx++;
       }
     }
+  }
 
-    // Jurnal saldo awal otomatis
-    final tgl = nowIso.substring(0, 10);
-    final periode = tgl.substring(0, 7);
-    final noJu = await buatNomorUrut('JU');
-    final jId = await customInsert(
-      '''INSERT INTO jurnal (uuid, apotek_id, nomor, tanggal, periode, jenis, keterangan)
-         VALUES (?, ?, ?, ?, ?, 'saldo_awal', 'Saldo awal demo lokal')''',
-      variables: [
-        Variable.withString(uuid.v4()),
-        Variable.withInt(apotekId),
-        Variable.withString(noJu),
-        Variable.withString(tgl),
-        Variable.withString(periode),
-      ],
-    );
-    const kasAwal = 10000000;
-    await customInsert(
-      'INSERT INTO baris_jurnal (apotek_id, jurnal_id, akun_kode, debit, kredit) VALUES (?, ?, ?, ?, 0)',
-      variables: [Variable.withInt(apotekId), Variable.withInt(jId), Variable.withString('1110'), Variable.withInt(kasAwal)],
-    );
-    await customInsert(
-      'INSERT INTO baris_jurnal (apotek_id, jurnal_id, akun_kode, debit, kredit) VALUES (?, ?, ?, ?, 0)',
-      variables: [Variable.withInt(apotekId), Variable.withInt(jId), Variable.withString('1140'), Variable.withInt(totalPersediaan)],
-    );
-    await customInsert(
-      'INSERT INTO baris_jurnal (apotek_id, jurnal_id, akun_kode, debit, kredit) VALUES (?, ?, ?, 0, ?)',
-      variables: [Variable.withInt(apotekId), Variable.withInt(jId), Variable.withString('3110'), Variable.withInt(kasAwal + totalPersediaan)],
-    );
+  /// Bersihkan seluruh data operasional & akun demo, sisakan akun pemilik dan bagan akun.
+  Future<void> bersihkanDataOperasional(int apotekId) async {
+    await transaction(() async {
+      const tabelHapus = [
+        'baris_pengajuan',
+        'pengajuan_pengurangan',
+        'baris_opname',
+        'opname',
+        'baris_penerimaan',
+        'penerimaan',
+        'pengambilan_batch',
+        'baris_penjualan',
+        'penjualan',
+        'baris_jurnal',
+        'jurnal',
+        'periode_akuntansi',
+        'utang_pemasok',
+        'surat_pesanan',
+        'resep_terverifikasi',
+        'batch_barang',
+        'barang',
+        'pemasok',
+        'notifikasi',
+      ];
+      for (final t in tabelHapus) {
+        await customStatement('DELETE FROM $t WHERE apotek_id = ?', [apotekId]);
+      }
+      await customStatement(
+        "DELETE FROM pengguna WHERE apotek_id = ? AND peran <> 'pemilik'",
+        [apotekId],
+      );
+      await customStatement('DELETE FROM urutan_nomor');
+    });
   }
 
   static const List<String> _semuaTabelEkspor = [

@@ -11,6 +11,7 @@ import '../../../app/token.dart';
 import '../../../data/lokal/mesin_lokal_db.dart';
 import '../../../inti/aturan_isian.dart';
 import '../../../inti/klien_api.dart';
+import '../../master/tampilan/layar_import_barang.dart';
 import '../../../inti/mode_aplikasi.dart';
 import '../../../inti/sesi.dart';
 
@@ -514,6 +515,100 @@ class _KartuModeLokalPengaturanState
     }
   }
 
+  Future<void> _isiUlangDataDemo() async {
+    bool sedang = false;
+    String? galat;
+    final selesai = await showDialog<Map<String, dynamic>>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: const Text('Isi Ulang Data Demo 90 Hari?'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Data demo lama akan dihapus lalu dibuat ulang untuk 90 hari ke belakang sampai hari ini (30 obat, PO, penjualan, resep, opname, beban, dan tutup periode).',
+              ),
+              if (sedang) ...[
+                const SizedBox(height: TokenJarak.j3),
+                const LinearProgressIndicator(),
+                const SizedBox(height: 6),
+                Text('Membuat riwayat transaksi 90 hari...',
+                    style: TokenTipografi.keterangan),
+              ],
+              if (galat != null) ...[
+                const SizedBox(height: TokenJarak.j2),
+                Text(galat!,
+                    style: TokenTipografi.keterangan
+                        .copyWith(color: AppColors.danger)),
+              ],
+            ],
+          ),
+          actions: [
+            TombolPos(
+              label: 'Batal',
+              jenis: JenisTombol.sekunder,
+              penuh: false,
+              onPressed: sedang ? null : () => Navigator.pop(ctx),
+            ),
+            TombolPos(
+              label: sedang ? 'Memproses...' : 'Buat Ulang Demo',
+              penuh: false,
+              onPressed: sedang
+                  ? null
+                  : () async {
+                      setLocal(() {
+                        sedang = true;
+                        galat = null;
+                      });
+                      try {
+                        final k = ref.read(klienApiProvider);
+                        final res = await k.kirim(() =>
+                            k.dio.post('/pengaturan/isi-ulang-data-demo'));
+                        if (ctx.mounted) {
+                          Navigator.pop(
+                            ctx,
+                            (res.data['data']?['ringkasan']
+                                    as Map<String, dynamic>?) ??
+                                <String, dynamic>{},
+                          );
+                        }
+                      } catch (e) {
+                        setLocal(() {
+                          sedang = false;
+                          galat = 'Gagal membuat ulang data demo: $e';
+                        });
+                      }
+                    },
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (selesai != null && mounted) {
+      await tampilkanDialogPos<void>(
+        context: context,
+        judul: 'Data Demo 90 Hari Siap',
+        isi: Text(
+          'Berhasil membuat ${selesai['jumlah_barang'] ?? 30} barang, '
+          '${selesai['jumlah_transaksi'] ?? 0} transaksi penjualan, '
+          'dan ${selesai['jumlah_resep'] ?? 0} resep dalam '
+          '${((selesai['durasi_ms'] as num?)?.toInt() ?? 0) / 1000} detik.',
+        ),
+        tombol: [
+          TombolPos(
+            label: 'Selesai',
+            penuh: false,
+            onPressed: () => Navigator.pop(context),
+          ),
+        ],
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final modeState = ref.watch(modeAplikasiProvider);
@@ -615,6 +710,25 @@ class _KartuModeLokalPengaturanState
                 style: TokenTipografi.keterangan,
               ),
               const SizedBox(height: TokenJarak.j3),
+              TombolPos(
+                label: 'Import Barang & Stok Awal (CSV)',
+                ikon: LucideIcons.upload,
+                jenis: JenisTombol.sekunder,
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                      builder: (_) => const LayarImportBarangCsv()),
+                ),
+              ),
+              if (modeState.adalahLokal) ...[
+                const SizedBox(height: TokenJarak.j2),
+                TombolPos(
+                  label: 'Isi Ulang Data Demo (90 Hari)',
+                  ikon: LucideIcons.flaskConical,
+                  jenis: JenisTombol.sekunder,
+                  onPressed: _isiUlangDataDemo,
+                ),
+              ],
+              const SizedBox(height: TokenJarak.j2),
               TombolPos(
                 label: 'Hapus Data Contoh & Mulai dari Nol',
                 ikon: LucideIcons.trash2,
