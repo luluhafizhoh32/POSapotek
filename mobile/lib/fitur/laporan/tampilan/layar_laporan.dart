@@ -141,6 +141,34 @@ class _LayarBerandaPemilikState extends ConsumerState<LayarBerandaPemilik> {
             : ListView(
                 padding: const EdgeInsets.all(TokenJarak.j4),
                 children: [
+                  if (_data?['ada_data_contoh'] == true) ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 8),
+                      margin: const EdgeInsets.only(bottom: TokenJarak.j3),
+                      decoration: BoxDecoration(
+                        color: AppColors.warningBg,
+                        borderRadius: BorderRadius.circular(TokenRadius.kecil),
+                        border: Border.all(color: const Color(0xFFFDE68A)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(LucideIcons.flaskConical,
+                              size: 16, color: AppColors.warning),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Data Contoh aktif · Anda dapat menghapusnya di Pengaturan untuk mulai dari nol.',
+                              style: TokenTipografi.keterangan.copyWith(
+                                color: AppColors.textPrimary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   Text('Selamat datang, Pemilik Apotek',
                       style: TokenTipografi.seksi),
                   const SizedBox(height: 2),
@@ -301,7 +329,16 @@ class _LayarBerandaPemilikState extends ConsumerState<LayarBerandaPemilik> {
                   ),
                   if (tren.isNotEmpty) ...[
                     const SizedBox(height: TokenJarak.j4),
-                    Container(
+                    if (tren.every(
+                        (t) => ((t['omzet'] as num?)?.toInt() ?? 0) == 0))
+                      const KeadaanKosong(
+                        ikon: LucideIcons.barChart3,
+                        judul: 'Belum ada transaksi pada 7 hari terakhir',
+                        deskripsi:
+                            'Grafik omzet harian akan tampil otomatis setelah ada penjualan di kasir.',
+                      )
+                    else
+                      Container(
                       padding: const EdgeInsets.all(TokenJarak.j4),
                       decoration: BoxDecoration(
                         color: Colors.white,

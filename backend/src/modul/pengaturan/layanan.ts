@@ -149,3 +149,65 @@ export async function ubahPengaturanLayanan(
 
   return ambilPengaturanLayanan(pengguna.apotekId);
 }
+
+
+export const skemaHapusDataContoh = z
+  .object({
+    konfirmasi: z.literal('HAPUS'),
+  })
+  .strict();
+
+/**
+ * Menghapus seluruh data contoh / operasional awal (barang, batch, pemasok, transaksi,
+ * jurnal, resep, dan akun demo selain pemilik) dalam satu transaksi atomik.
+ */
+export async function hapusDataContohLayanan(pengguna: KonteksPengguna) {
+  return withApotek(pengguna.apotekId, async (client) => {
+    const tabelUrut = [
+      'baris_pengajuan',
+      'pengajuan_pengurangan',
+      'baris_opname',
+      'opname',
+      'baris_penerimaan',
+      'penerimaan_barang',
+      'pengambilan_batch',
+      'baris_penjualan',
+      'penjualan',
+      'pembayaran_nontunai',
+      'mutasi_stok',
+      'baris_jurnal',
+      'jurnal',
+      'periode_akuntansi',
+      'resep_terverifikasi',
+      'batch_barang',
+      'barang',
+      'pemasok',
+      'notifikasi',
+    ];
+    for (const t of tabelUrut) {
+      await client.query(`DELETE FROM ${t} WHERE apotek_id = $1`, [pengguna.apotekId]);
+    }
+    await client.query(
+      `DELETE FROM sesi_segar WHERE pengguna_id IN (
+         SELECT id FROM pengguna WHERE apotek_id = $1 AND peran <> 'pemilik'
+       )`,
+      [pengguna.apotekId],
+    );
+    await client.query(
+      `DELETE FROM pengguna WHERE apotek_id = $1 AND peran <> 'pemilik'`,
+      [pengguna.apotekId],
+    );
+
+    await catatAudit(client, {
+      apotekId: pengguna.apotekId,
+      penggunaId: pengguna.id,
+      aksi: 'pengaturan.hapus_data_contoh',
+      entitas: 'apotek',
+      entitasId: String(pengguna.apotekId),
+      hasil: 'berhasil',
+      detail: { mode: 'mulai_dari_nol' },
+    });
+
+    return { status: 'berhasil' as const };
+  });
+}

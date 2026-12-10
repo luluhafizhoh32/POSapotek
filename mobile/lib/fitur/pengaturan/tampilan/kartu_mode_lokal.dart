@@ -412,82 +412,214 @@ class _KartuModeLokalPengaturanState
     }
   }
 
+  Future<void> _hapusDataContoh() async {
+    final konfCtrl = TextEditingController();
+    bool menghapus = false;
+    String? galat;
+
+    final selesai = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: const Text('Hapus Data Contoh & Mulai dari Nol'),
+          content: SizedBox(
+            width: 400,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Tindakan ini akan menghapus semua barang, stok batch, pemasok, transaksi, jurnal, dan akun demo selain Pemilik. Ketik HAPUS untuk melanjutkan.',
+                  style: TokenTipografi.keterangan,
+                ),
+                const SizedBox(height: TokenJarak.j3),
+                TextField(
+                  controller: konfCtrl,
+                  textCapitalization: TextCapitalization.characters,
+                  decoration: const InputDecoration(
+                    labelText: 'Ketik HAPUS',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                if (galat != null) ...[
+                  const SizedBox(height: TokenJarak.j2),
+                  Text(
+                    galat!,
+                    style: TokenTipografi.keterangan
+                        .copyWith(color: AppColors.danger),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TombolPos(
+              label: 'Batal',
+              jenis: JenisTombol.sekunder,
+              penuh: false,
+              onPressed: menghapus ? null : () => Navigator.pop(ctx, false),
+            ),
+            TombolPos(
+              label: menghapus ? 'Menghapus...' : 'Hapus Semua',
+              jenis: JenisTombol.bahaya,
+              penuh: false,
+              onPressed: menghapus
+                  ? null
+                  : () async {
+                      if (konfCtrl.text.trim() != 'HAPUS') {
+                        setLocal(() => galat = 'Ketik kata HAPUS dengan tepat.');
+                        return;
+                      }
+                      setLocal(() {
+                        menghapus = true;
+                        galat = null;
+                      });
+                      try {
+                        final k = ref.read(klienApiProvider);
+                        await k.kirim(() => k.dio.post(
+                              '/pengaturan/hapus-data-contoh',
+                              data: {'konfirmasi': 'HAPUS'},
+                            ));
+                        if (ctx.mounted) Navigator.pop(ctx, true);
+                      } catch (e) {
+                        setLocal(() {
+                          menghapus = false;
+                          galat = 'Gagal menghapus data contoh: $e';
+                        });
+                      }
+                    },
+            ),
+          ],
+        ),
+      ),
+    );
+    konfCtrl.dispose();
+
+    if (selesai == true && mounted) {
+      await tampilkanDialogPos<void>(
+        context: context,
+        judul: 'Data Contoh Dihapus',
+        isi: const Text(
+          'Seluruh data contoh telah dibersihkan. Anda sekarang bisa mulai mencatat barang, stok, dan transaksi apotek Anda dari nol.',
+        ),
+        tombol: [
+          TombolPos(
+            label: 'Selesai',
+            penuh: false,
+            onPressed: () => Navigator.pop(context),
+          ),
+        ],
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final modeState = ref.watch(modeAplikasiProvider);
-    if (!modeState.adalahLokal) return const SizedBox.shrink();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: TokenJarak.j4),
-        Container(
-          padding: const EdgeInsets.all(TokenJarak.j4),
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(TokenRadius.sedang),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('Cadangkan & Pulihkan Data (Mode Lokal)',
-                  style: TokenTipografi.subjudul),
-              const SizedBox(height: TokenJarak.j2),
-              Text(
-                'Data apotek disimpan di perangkat ini. Buat cadangan berkala (.pharmapos) agar data aman jika HP rusak atau berganti.',
-                style: TokenTipografi.keterangan,
-              ),
-              if (modeState.terakhirCadanganPada != null) ...[
+        if (modeState.adalahLokal) ...[
+          const SizedBox(height: TokenJarak.j4),
+          Container(
+            padding: const EdgeInsets.all(TokenJarak.j4),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(TokenRadius.sedang),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Cadangkan & Pulihkan Data (Mode Lokal)',
+                    style: TokenTipografi.subjudul),
                 const SizedBox(height: TokenJarak.j2),
                 Text(
-                  'Cadangan terakhir: ${modeState.terakhirCadanganPada!.sliceSafe(10)}',
-                  style: TokenTipografi.keterangan.copyWith(
-                    color: AppColors.primary,
-                    fontWeight: FontWeight.w600,
+                  'Data apotek disimpan di perangkat ini. Buat cadangan berkala (.pharmapos) agar data aman jika HP rusak atau berganti.',
+                  style: TokenTipografi.keterangan,
+                ),
+                if (modeState.terakhirCadanganPada != null) ...[
+                  const SizedBox(height: TokenJarak.j2),
+                  Text(
+                    'Cadangan terakhir: ${modeState.terakhirCadanganPada!.sliceSafe(10)}',
+                    style: TokenTipografi.keterangan.copyWith(
+                      color: AppColors.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
+                ],
+                const SizedBox(height: TokenJarak.j3),
+                TombolPos(
+                  label: 'Cadangkan Data (.pharmapos)',
+                  ikon: LucideIcons.download,
+                  memuat: _sedangCadangkan,
+                  onPressed: _cadangkan,
+                ),
+                const SizedBox(height: TokenJarak.j2),
+                TombolPos(
+                  label: 'Pulihkan dari File Cadangan',
+                  ikon: LucideIcons.upload,
+                  jenis: JenisTombol.sekunder,
+                  onPressed: _pulihkan,
                 ),
               ],
-              const SizedBox(height: TokenJarak.j3),
-              TombolPos(
-                label: 'Cadangkan Data (.pharmapos)',
-                ikon: LucideIcons.download,
-                memuat: _sedangCadangkan,
-                onPressed: _cadangkan,
-              ),
-              const SizedBox(height: TokenJarak.j2),
-              TombolPos(
-                label: 'Pulihkan dari File Cadangan',
-                ikon: LucideIcons.upload,
-                jenis: JenisTombol.sekunder,
-                onPressed: _pulihkan,
-              ),
-            ],
+            ),
           ),
-        ),
+          const SizedBox(height: TokenJarak.j4),
+          Container(
+            padding: const EdgeInsets.all(TokenJarak.j4),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(TokenRadius.sedang),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Hubungkan ke Server', style: TokenTipografi.subjudul),
+                const SizedBox(height: TokenJarak.j2),
+                Text(
+                  'Jika apotek sudah memiliki server dan ingin memakai beberapa HP/kasir sekaligus, kirim seluruh data lokal ke server di sini.',
+                  style: TokenTipografi.keterangan,
+                ),
+                const SizedBox(height: TokenJarak.j3),
+                TombolPos(
+                  label: 'Pindahkan Data & Hubungkan ke Server',
+                  ikon: LucideIcons.server,
+                  jenis: JenisTombol.sekunder,
+                  onPressed: _hubungkanKeServer,
+                ),
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: TokenJarak.j4),
         Container(
           padding: const EdgeInsets.all(TokenJarak.j4),
           decoration: BoxDecoration(
             color: AppColors.surface,
             borderRadius: BorderRadius.circular(TokenRadius.sedang),
-            border: Border.all(color: AppColors.border),
+            border: Border.all(color: AppColors.danger.withValues(alpha: 0.35)),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('Hubungkan ke Server', style: TokenTipografi.subjudul),
+              Text('Mulai dari Nol (Hapus Data Contoh)',
+                  style: TokenTipografi.subjudul
+                      .copyWith(color: AppColors.danger)),
               const SizedBox(height: TokenJarak.j2),
               Text(
-                'Jika apotek sudah memiliki server dan ingin memakai beberapa HP/kasir sekaligus, kirim seluruh data lokal ke server di sini.',
+                'Hapus seluruh data contoh (barang, batch, transaksi, jurnal, akun demo selain Pemilik) agar Anda bisa mulai mencatat data apotek asli.',
                 style: TokenTipografi.keterangan,
               ),
               const SizedBox(height: TokenJarak.j3),
               TombolPos(
-                label: 'Pindahkan Data & Hubungkan ke Server',
-                ikon: LucideIcons.server,
-                jenis: JenisTombol.sekunder,
-                onPressed: _hubungkanKeServer,
+                label: 'Hapus Data Contoh & Mulai dari Nol',
+                ikon: LucideIcons.trash2,
+                jenis: JenisTombol.bahaya,
+                onPressed: _hapusDataContoh,
               ),
             ],
           ),

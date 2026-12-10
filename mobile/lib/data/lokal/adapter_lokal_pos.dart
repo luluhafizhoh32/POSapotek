@@ -314,6 +314,10 @@ class AdapterLokalPos implements HttpClientAdapter {
         if (peran != 'pemilik') return _galat(403, 'TIDAK_DIIZINKAN', 'Hanya pemilik.');
         return await _handleUbahPengaturan(apotekId, userId, _bodyMap(options.data));
       }
+      if (method == 'POST' && path == '/pengaturan/hapus-data-contoh') {
+        if (peran != 'pemilik') return _galat(403, 'TIDAK_DIIZINKAN', 'Hanya pemilik.');
+        return await _handleHapusDataContoh(apotekId, userId, _bodyMap(options.data));
+      }
       if (method == 'GET' && path == '/pengguna') {
         if (peran != 'pemilik') return _galat(403, 'TIDAK_DIIZINKAN', 'Hanya pemilik.');
         final rows = await db.customSelect(
@@ -1321,6 +1325,11 @@ class AdapterLokalPos implements HttpClientAdapter {
     ).get();
     final defCount = defRows.where((r) => r.read<int>('stok') <= r.read<int>('stok_minimum')).length;
 
+    final cekDemo = (await db.customSelect(
+      "SELECT COUNT(*) AS c FROM pengguna WHERE apotek_id = ? AND username IN ('kasir1', 'gudang1', 'apoteker1')",
+      variables: [Variable.withInt(apotekId)],
+    ).get()).first.read<int>('c');
+
     return _json({
       'data': {
         'omzet_hari_ini': pjHari.read<int>('omzet'),
@@ -1328,6 +1337,7 @@ class AdapterLokalPos implements HttpClientAdapter {
         'pengajuan_menunggu': pgj,
         'near_expired_batch': 0,
         'defekta_barang': defCount,
+        'ada_data_contoh': cekDemo > 0,
       }
     });
   }
@@ -1386,12 +1396,15 @@ class AdapterLokalPos implements HttpClientAdapter {
   }
 
   Future<Map<String, ({int debit, int kredit})>> _agregatSaldoPeriode(
-      int apotekId, String periode) async {
+      int apotekId, String periode, {bool kecualikanSaldoAwal = false}) async {
+    final filterJenis = kecualikanSaldoAwal
+        ? "AND j.jenis NOT IN ('penutup', 'saldo_awal')"
+        : '';
     final rows = await db.customSelect(
       '''SELECT bj.akun_kode, COALESCE(SUM(bj.debit), 0) AS d, COALESCE(SUM(bj.kredit), 0) AS k
          FROM baris_jurnal bj
          JOIN jurnal j ON j.id = bj.jurnal_id
-         WHERE bj.apotek_id = ? AND j.periode = ?
+         WHERE bj.apotek_id = ? AND j.periode = ? $filterJenis
          GROUP BY bj.akun_kode''',
       variables: [Variable.withInt(apotekId), Variable.withString(periode)],
     ).get();
@@ -1403,34 +1416,103 @@ class AdapterLokalPos implements HttpClientAdapter {
 
   Future<ResponseBody> _handleNeracaSaldo(int apotekId, String periode) async {
     final saldo = await _agregatSaldoPeriode(apotekId, periode);
+    final cekSa = await db.customSelect(
+      "SELECT COUNT(*) AS cnt FROM jurnal WHERE apotek_id = ? AND periode = ? AND jenis = 'saldo_awal'",
+      variables: [Variable.withInt(apotekId), Variable.withString(periode)],
+    ).get();
+    final adaSaldoAwal = (cekSa.first.read<int>('cnt')) > 0;
     final akunRows = await db.customSelect('SELECT kode, nama FROM akun WHERE apotek_id = ? ORDER BY kode ASC',
         variables: [Variable.withInt(apotekId)]).get();
     int totD = 0, totK = 0;
     final baris = <Map<String, dynamic>>[];
     for (final a in akunRows) {
       final k = a.read<String>('kode');
+      final nama = a.read<String>('nama');
       final s = saldo[k];
       if (s == null) continue;
       totD += s.debit;
       totK += s.kredit;
-      baris.add({'kode': k, 'nama': a.read<String>('nama'), 'debit': s.debit, 'kredit': s.kredit});
+      baris.add({
+        'kode': k,
+        'nama': nama,
+        'akun_kode': k,
+        'akun_nama': nama,
+        'debit': s.debit,
+        'kredit': s.kredit,
+      });
     }
-    return _json({'data': {'periode': periode, 'baris': baris, 'total_debit': totD, 'total_kredit': totK}});
+    return _json({
+      'data': {
+        'periode': periode,
+        'ada_saldo_awal': adaSaldoAwal,
+        'baris': baris,
+        'total_debit': totD,
+        'total_kredit': totK,
+      }
+    });
   }
 
   Future<ResponseBody> _handleLabaRugi(int apotekId, String periode) async {
-    final saldo = await _agregatSaldoPeriode(apotekId, periode);
+    final saldo = await _agregatSaldoPeriode(apotekId, periode, kecualikanSaldoAwal: true);
     final lr = hitungLabaRugiDariSaldo(saldo);
     return _json({
       'data': {
         'periode': periode,
         'pendapatan': lr.pendapatan,
+        'total_pendapatan': lr.pendapatan,
         'hpp': lr.hpp,
+        'total_hpp': lr.hpp,
         'laba_kotor': lr.labaKotor,
         'beban_operasional': lr.bebanOperasional,
+        'total_beban_operasional': lr.bebanOperasional,
         'laba_bersih': lr.labaBersih,
       }
     });
+  }
+
+  Future<ResponseBody> _handleHapusDataContoh(
+      int apotekId, int userId, Map<String, dynamic> body) async {
+    if ('${body['konfirmasi']}'.trim() != 'HAPUS') {
+      return _galat(400, 'VALIDASI_GAGAL', 'Ketik HAPUS untuk mengonfirmasi penghapusan data contoh.');
+    }
+    await db.transaction(() async {
+      const tabelHapus = [
+        'baris_pengajuan',
+        'pengajuan_pengurangan',
+        'baris_opname',
+        'opname',
+        'baris_penerimaan',
+        'penerimaan',
+        'pengambilan_batch',
+        'baris_penjualan',
+        'penjualan',
+        'baris_jurnal',
+        'jurnal',
+        'periode_akuntansi',
+        'utang_pemasok',
+        'surat_pesanan',
+        'resep_terverifikasi',
+        'batch_barang',
+        'barang',
+        'pemasok',
+        'notifikasi',
+      ];
+      for (final t in tabelHapus) {
+        await db.customStatement('DELETE FROM $t WHERE apotek_id = ?', [apotekId]);
+      }
+      await db.customStatement(
+        "DELETE FROM pengguna WHERE apotek_id = ? AND peran <> 'pemilik'",
+        [apotekId],
+      );
+      await db.catatAuditLokal(
+        apotekId: apotekId,
+        penggunaId: userId,
+        aksi: 'pengaturan.hapus_data_contoh',
+        entitas: 'apotek',
+        entitasId: '$apotekId',
+      );
+    });
+    return _json({'data': {'status': 'berhasil'}});
   }
 
   Future<ResponseBody> _handleJurnalManual(int apotekId, int userId, Map<String, dynamic> body) async {

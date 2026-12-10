@@ -165,6 +165,7 @@ class _LayarKeuanganState extends ConsumerState<LayarKeuangan> {
       );
     }
 
+    final adaSaldoAwal = data['ada_saldo_awal'] == true;
     return ListView(
       padding: const EdgeInsets.fromLTRB(
         TokenJarak.j4,
@@ -173,6 +174,43 @@ class _LayarKeuanganState extends ConsumerState<LayarKeuangan> {
         TokenJarak.j6,
       ),
       children: [
+        if (adaSaldoAwal) ...[
+          Container(
+            padding: const EdgeInsets.all(TokenJarak.j3),
+            margin: const EdgeInsets.only(bottom: TokenJarak.j3),
+            decoration: BoxDecoration(
+              color: AppColors.infoBg,
+              borderRadius: BorderRadius.circular(TokenRadius.sedang),
+              border: Border.all(color: AppColors.info.withValues(alpha: 0.3)),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(LucideIcons.info, size: 17, color: AppColors.info),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Termasuk Saldo Awal',
+                        style: TokenTipografi.tabel.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Nilai stok awal saat apotek mulai memakai PharmaPOS, bukan hasil penjualan.',
+                        style: TokenTipografi.keterangan,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
         Wrap(
           spacing: TokenJarak.j2,
           runSpacing: TokenJarak.j2,
@@ -246,23 +284,37 @@ class _LayarKeuanganState extends ConsumerState<LayarKeuangan> {
   }
 
   Widget _buildLabaRugi(Map<String, dynamic> data) {
-    final pendapatan =
-        (data['pendapatan'] as List? ?? const []).cast<Map<String, dynamic>>();
-    final bebanSemua =
-        (data['beban'] as List? ?? const []).cast<Map<String, dynamic>>();
-    final bebanOpsRaw = data['beban_operasional'] as List?;
-    final bebanOperasional = bebanOpsRaw != null
+    final pendapatanRaw = data['pendapatan'];
+    final pendapatan = pendapatanRaw is List
+        ? pendapatanRaw.cast<Map<String, dynamic>>()
+        : const <Map<String, dynamic>>[];
+    final bebanRaw = data['beban'];
+    final bebanSemua = bebanRaw is List
+        ? bebanRaw.cast<Map<String, dynamic>>()
+        : const <Map<String, dynamic>>[];
+    final bebanOpsRaw = data['beban_operasional'];
+    final bebanOperasional = bebanOpsRaw is List
         ? bebanOpsRaw.cast<Map<String, dynamic>>()
         : bebanSemua.where((b) => b['akun_kode'] != '5110').toList();
 
-    final totalPendapatan = (data['total_pendapatan'] as num?)?.toInt() ?? 0;
+    final totalPendapatan = (data['total_pendapatan'] as num?)?.toInt() ??
+        (pendapatanRaw is num ? pendapatanRaw.toInt() : 0);
     final totalHpp = (data['total_hpp'] as num?)?.toInt() ??
+        (data['hpp'] as num?)?.toInt() ??
         bebanSemua
             .where((b) => b['akun_kode'] == '5110')
             .fold<int>(0, (s, b) => s + ((b['jumlah'] as num?)?.toInt() ?? 0));
     final totalBebanOps = (data['total_beban_operasional'] as num?)?.toInt() ??
-        bebanOperasional.fold<int>(
-            0, (s, b) => s + ((b['jumlah'] as num?)?.toInt() ?? 0));
+        (bebanOpsRaw is num ? bebanOpsRaw.toInt() : 0);
+
+    if (totalPendapatan == 0 && totalHpp == 0 && totalBebanOps == 0) {
+      return KeadaanKosong(
+        ikon: LucideIcons.trendingUp,
+        judul: 'Belum ada transaksi pada periode ${_periodeCtrl.text.trim()}',
+        deskripsi:
+            'Laporan laba rugi hanya menghitung transaksi penjualan dan beban operasional periode berjalan (tidak termasuk saldo awal).',
+      );
+    }
     final labaKotor =
         (data['laba_kotor'] as num?)?.toInt() ?? (totalPendapatan - totalHpp);
     final labaBersih = (data['laba_bersih'] as num?)?.toInt() ?? 0;

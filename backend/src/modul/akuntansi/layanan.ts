@@ -860,9 +860,16 @@ export async function neracaSaldoLayanan(apotekId: number, periode: string) {
       }
     }
 
+    const cekSaldoAwal = await client.query<{ cnt: string }>(
+      `SELECT count(*)::text AS cnt FROM jurnal WHERE periode = $1 AND jenis = 'saldo_awal'`,
+      [periode],
+    );
+    const adaSaldoAwal = Number(cekSaldoAwal.rows[0]?.cnt ?? 0) > 0;
+
     return {
       periode,
       status_periode: statusPeriode,
+      ada_saldo_awal: adaSaldoAwal,
       baris,
       total_debit: totalDebit,
       total_kredit: totalKredit,
@@ -885,7 +892,7 @@ export async function labaRugiLayanan(apotekId: number, periode: string) {
        JOIN baris_jurnal bj ON bj.akun_id = a.id
        JOIN jurnal j ON j.id = bj.jurnal_id
        WHERE j.periode = $1
-         AND j.jenis <> 'penutup'
+         AND j.jenis NOT IN ('penutup', 'saldo_awal')
          AND a.tipe IN ('pendapatan', 'beban')
        GROUP BY a.kode, a.nama, a.tipe, a.saldo_normal
        ORDER BY a.kode ASC`,
