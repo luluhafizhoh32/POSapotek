@@ -464,15 +464,35 @@ class ResponsiveScaffold extends StatefulWidget {
 
 class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
   bool _ciutkan = false;
+  final Set<int> _tabDibangun = {};
+  String _peranTerakhir = '';
+
+  Widget _bangunBodyIndexedStack() {
+    if (_peranTerakhir != widget.labelPeran) {
+      _peranTerakhir = widget.labelPeran;
+      _tabDibangun.clear();
+    }
+    _tabDibangun.add(widget.indeksAktif);
+    return IndexedStack(
+      index: widget.indeksAktif,
+      children: List.generate(widget.tabs.length, (i) {
+        if (!_tabDibangun.contains(i)) {
+          return const SizedBox.shrink();
+        }
+        return widget.tabs[i].layar;
+      }),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final lebar = MediaQuery.sizeOf(context).width;
     final desktop = lebar >= 768;
+    final bodyStack = _bangunBodyIndexedStack();
 
     if (!desktop) {
       return Scaffold(
-        body: widget.tabs[widget.indeksAktif].layar,
+        body: bodyStack,
         bottomNavigationBar: Container(
           height: TokenUkuran.tinggiBilahBawah,
           decoration: const BoxDecoration(
@@ -734,7 +754,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
             ),
           ),
           Expanded(
-            child: widget.tabs[widget.indeksAktif].layar,
+            child: bodyStack,
           ),
         ],
       ),

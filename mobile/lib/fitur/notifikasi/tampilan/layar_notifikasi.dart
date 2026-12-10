@@ -9,6 +9,7 @@ import '../../../app/token.dart';
 import '../../../inti/antrean.dart';
 import '../../../inti/drift_db.dart';
 import '../../../inti/format.dart';
+import '../../../inti/draf_form.dart';
 import '../../../inti/klien_api.dart';
 import '../../../inti/mode_aplikasi.dart';
 import '../../../inti/sesi.dart';
@@ -366,6 +367,7 @@ class LayarAkun extends ConsumerWidget {
                     .hapusSemuaAntreanPengguna(pengguna.id);
               }
               ref.read(modeOfflineSesiProvider.notifier).state = false;
+              await ref.read(drafFormProvider.notifier).hapusSemuaDraf();
               await ref.read(authRepositoriProvider).keluar();
             },
           ),

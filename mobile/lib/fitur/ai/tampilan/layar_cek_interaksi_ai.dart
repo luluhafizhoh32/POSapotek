@@ -6,6 +6,7 @@ import '../../../app/komponen.dart';
 import '../../../app/komponen_v2.dart';
 import '../../../app/token.dart';
 import '../../../inti/aturan_isian.dart';
+import '../../../inti/draf_form.dart';
 import '../../../inti/format.dart';
 import '../../../inti/galat.dart';
 import '../../../inti/klien_api.dart';
@@ -66,7 +67,47 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
   @override
   void initState() {
     super.initState();
+    final draf = ref.read(drafFormProvider).cekAi;
+    if (draf.adaIsi) {
+      _pasienCtrl.text = draf.namaPasien;
+      _usiaCtrl.text = draf.usia;
+      _satuanUsia = draf.satuanUsia;
+      _dokterCtrl.text = draf.namaDokter;
+      _daftarObat.addAll(draf.daftarObat.map((m) => _ObatResep(
+            barangId: (m['barang_id'] as num?)?.toInt(),
+            nama: (m['nama'] as String?) ?? '',
+            dosis: (m['dosis'] as String?) ?? '',
+            jumlah: (m['jumlah'] as num?)?.toInt() ?? 1,
+            satuan: (m['satuan'] as String?) ?? 'strip',
+            keras: m['keras'] == true,
+            adaDiStok: m['ada_di_stok'] != false,
+            stokTersedia: (m['stok_tersedia'] as num?)?.toInt(),
+          )));
+    }
     Future.microtask(_muatRiwayat);
+  }
+
+  void _simpanDrafCekAi() {
+    ref.read(drafFormProvider.notifier).simpanCekAi(
+          DrafCekAi(
+            namaPasien: _pasienCtrl.text,
+            usia: _usiaCtrl.text,
+            satuanUsia: _satuanUsia,
+            namaDokter: _dokterCtrl.text,
+            daftarObat: _daftarObat
+                .map((o) => {
+                      'barang_id': o.barangId,
+                      'nama': o.nama,
+                      'dosis': o.dosis,
+                      'jumlah': o.jumlah,
+                      'satuan': o.satuan,
+                      'keras': o.keras,
+                      'ada_di_stok': o.adaDiStok,
+                      'stok_tersedia': o.stokTersedia,
+                    })
+                .toList(),
+          ),
+        );
   }
 
   @override
@@ -192,6 +233,7 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
           _alasanPenolakanTersimpan = hasilKeputusan.alasan;
         }
       });
+      ref.read(drafFormProvider.notifier).hapusCekAi();
       _muatRiwayat();
     }
   }
@@ -457,21 +499,33 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
                     controller: _pasienCtrl,
                     label: 'Nama Pasien',
                     placeholder: 'Masukkan nama lengkap pasien',
-                    onChanged: (_) => setState(() {}),
+                    onChanged: (_) {
+                      setState(() {});
+                      _simpanDrafCekAi();
+                    },
                   ),
                   const SizedBox(height: TokenJarak.j3),
                   IsianUsia(
                     controller: _usiaCtrl,
                     satuan: _satuanUsia,
-                    onUbahSatuan: (s) => setState(() => _satuanUsia = s),
-                    onChanged: (_) => setState(() {}),
+                    onUbahSatuan: (s) {
+                      setState(() => _satuanUsia = s);
+                      _simpanDrafCekAi();
+                    },
+                    onChanged: (_) {
+                      setState(() {});
+                      _simpanDrafCekAi();
+                    },
                   ),
                   const SizedBox(height: TokenJarak.j3),
                   IsianNamaOrang(
                     controller: _dokterCtrl,
                     label: 'Nama Dokter Penulis Resep',
                     placeholder: 'Contoh: dr. Siti Rahma, Sp.PD',
-                    onChanged: (_) => setState(() {}),
+                    onChanged: (_) {
+                      setState(() {});
+                      _simpanDrafCekAi();
+                    },
                   ),
                 ],
               ),
