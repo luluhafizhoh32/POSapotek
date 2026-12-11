@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../app/komponen.dart';
 import '../../../app/token.dart';
+import '../../../data/lokal/mesin_lokal_db.dart';
 import '../../../inti/aturan_isian.dart';
 import '../../../inti/format.dart';
 import '../../../inti/galat.dart';
@@ -25,6 +26,7 @@ class _LayarMasukState extends ConsumerState<LayarMasuk>
   final _sandiCtrl = TextEditingController();
   bool _memuat = false;
   String? _pesanGalat;
+  List<({String label, String username, String peran})> _akunDemo = const [];
   late final AnimationController _animCtrl;
   late final Animation<Offset> _geserKartu;
   late final Animation<double> _opasitasKartu;
@@ -51,7 +53,19 @@ class _LayarMasukState extends ConsumerState<LayarMasuk>
       } else {
         _animCtrl.forward();
       }
+      _muatAkunDemo();
     });
+  }
+
+  Future<void> _muatAkunDemo() async {
+    try {
+      if (!ref.read(modeAplikasiProvider).adalahLokal) return;
+      final db = ref.read(mesinLokalDbProvider);
+      final daftar = await db.ambilAkunDemoTersedia();
+      if (mounted && daftar.isNotEmpty) {
+        setState(() => _akunDemo = daftar);
+      }
+    } catch (_) {}
   }
 
   @override
@@ -220,6 +234,52 @@ class _LayarMasukState extends ConsumerState<LayarMasuk>
                     if (_bisaMasuk && !_memuat) _masuk();
                   },
                 ),
+                if (_akunDemo.isNotEmpty) ...[
+                  const SizedBox(height: TokenJarak.j3),
+                  Container(
+                    padding: const EdgeInsets.all(TokenJarak.j3),
+                    decoration: BoxDecoration(
+                      color: AppColors.primaryTint,
+                      borderRadius: BorderRadius.circular(TokenRadius.sedang),
+                      border: Border.all(
+                        color: AppColors.primary.withValues(alpha: 0.25),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Masuk Cepat Akun Demo (Sandi: Demo12345)',
+                          style: TokenTipografi.keterangan.copyWith(
+                            color: AppColors.primary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: TokenJarak.j2),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: _akunDemo.map((a) {
+                            final terpilih =
+                                _usernameCtrl.text.trim().toLowerCase() ==
+                                    a.username;
+                            return ChoiceChip(
+                              label: Text('${a.label} (${a.username})'),
+                              selected: terpilih,
+                              onSelected: (_) {
+                                setState(() {
+                                  _usernameCtrl.text = a.username;
+                                  _sandiCtrl.text = 'Demo12345';
+                                  _pesanGalat = null;
+                                });
+                              },
+                            );
+                          }).toList(),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: TokenJarak.j5),
                 // Tombol Masuk gradien hijau penuh lebar
                 DecoratedBox(

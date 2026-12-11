@@ -1,7 +1,7 @@
 name: pharmapos_mobile
 description: "Aplikasi POS & manajemen apotek"
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.0.0+2
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -36,6 +36,19 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^5.0.0
+  flutter_launcher_icons: ^0.14.3
+
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/ikon/PharmaPOS-logo-ikon-2048.png"
+  adaptive_icon_background: "#059669"
+  adaptive_icon_foreground: "assets/ikon/PharmaPOS-ikon-android-foreground.png"
+  web:
+    generate: true
+    image_path: "assets/ikon/PharmaPOS-logo-ikon-2048.png"
+    background_color: "#047857"
+    theme_color: "#047857"
 
 flutter:
   uses-material-design: true

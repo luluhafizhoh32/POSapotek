@@ -405,9 +405,9 @@ class _LayarKeuanganState extends ConsumerState<LayarKeuangan> {
                         alignment: Alignment.centerRight,
                         child: Text(
                           formatRupiah(totalDebit),
-                          style: TokenTipografi.angkaTabular(
-                                  TokenTipografi.tabel)
-                              .copyWith(fontWeight: FontWeight.w700),
+                          style:
+                              TokenTipografi.angkaTabular(TokenTipografi.tabel)
+                                  .copyWith(fontWeight: FontWeight.w700),
                         ),
                       ),
                     ),
@@ -419,9 +419,9 @@ class _LayarKeuanganState extends ConsumerState<LayarKeuangan> {
                         alignment: Alignment.centerRight,
                         child: Text(
                           formatRupiah(totalKredit),
-                          style: TokenTipografi.angkaTabular(
-                                  TokenTipografi.tabel)
-                              .copyWith(fontWeight: FontWeight.w700),
+                          style:
+                              TokenTipografi.angkaTabular(TokenTipografi.tabel)
+                                  .copyWith(fontWeight: FontWeight.w700),
                         ),
                       ),
                     ),
@@ -852,7 +852,8 @@ class _LayarSaldoAwalState extends ConsumerState<LayarSaldoAwal> {
           PilihTanggal(
             label: 'Tanggal',
             nilai: DateTime.tryParse(_tglCtrl.text) ?? DateTime.now(),
-            onPilih: (dt) => setState(() => _tglCtrl.text = formatIsoTanggal(dt)),
+            onPilih: (dt) =>
+                setState(() => _tglCtrl.text = formatIsoTanggal(dt)),
           ),
           const SizedBox(height: TokenJarak.j3),
           IsianRupiahPos(
@@ -974,7 +975,8 @@ class _LayarJurnalManualState extends ConsumerState<LayarJurnalManual> {
           PilihTanggal(
             label: 'Tanggal',
             nilai: DateTime.tryParse(_tglCtrl.text) ?? DateTime.now(),
-            onPilih: (dt) => setState(() => _tglCtrl.text = formatIsoTanggal(dt)),
+            onPilih: (dt) =>
+                setState(() => _tglCtrl.text = formatIsoTanggal(dt)),
           ),
           const SizedBox(height: TokenJarak.j3),
           DropdownButtonFormField<String>(

@@ -1,4 +1,4 @@
-package com.example.pharmapos_mobile
+package id.pharmapos.app
 
 import android.content.Intent
 import android.net.Uri

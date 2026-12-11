@@ -19,6 +19,106 @@ class LayarMulaiMode extends ConsumerStatefulWidget {
 }
 
 class _LayarMulaiModeState extends ConsumerState<LayarMulaiMode> {
+  Future<void> _cobaDemoLangsung() async {
+    String pesanProgres = 'Menyiapkan Apotek Sehat Sentosa...';
+    double progres = 0.05;
+    String? galat;
+    bool dimulai = false;
+
+    final berhasil = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setLocal) {
+            if (!dimulai) {
+              dimulai = true;
+              Future.microtask(() async {
+                try {
+                  final db = ref.read(mesinLokalDbProvider);
+                  final sudahAda = await db.sudahAdaApotek();
+                  if (!sudahAda) {
+                    await db.setupApotekLokal(
+                      namaApotek: 'Apotek Sehat Sentosa',
+                      alamat: 'Jl. Merdeka No. 10, Kota Fiktif',
+                      telepon: '021-5550100',
+                      ownerUsername: 'pemilik1',
+                      ownerNama: 'Pemilik Demo',
+                      ownerSandi: 'Demo12345',
+                      isiDataDemo: true,
+                      onProgres: (pesan, p) {
+                        if (ctx.mounted) {
+                          setLocal(() {
+                            pesanProgres = pesan;
+                            progres = p;
+                          });
+                        }
+                      },
+                    );
+                  }
+                  await ref
+                      .read(modeAplikasiProvider.notifier)
+                      .aturModeLokal();
+                  if (ctx.mounted) Navigator.pop(ctx, true);
+                } catch (e) {
+                  if (ctx.mounted) {
+                    setLocal(() => galat = 'Gagal menyiapkan data demo: $e');
+                  }
+                }
+              });
+            }
+
+            return AlertDialog(
+              title: const Text('Menyiapkan Mode Demo'),
+              content: SizedBox(
+                width: 360,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (galat == null) ...[
+                      Text(
+                        'Membuat Apotek Sehat Sentosa beserta riwayat 90 hari (30 obat, PO, penjualan FEFO, resep, opname, dan laporan akuntansi).',
+                        style: TokenTipografi.keterangan,
+                      ),
+                      const SizedBox(height: TokenJarak.j4),
+                      LinearProgressIndicator(value: progres),
+                      const SizedBox(height: TokenJarak.j2),
+                      Text(
+                        pesanProgres,
+                        style: TokenTipografi.keterangan
+                            .copyWith(fontWeight: FontWeight.w600),
+                      ),
+                    ] else ...[
+                      Text(
+                        galat!,
+                        style: TokenTipografi.keterangan
+                            .copyWith(color: AppColors.danger),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              actions: [
+                if (galat != null)
+                  TombolPos(
+                    label: 'Tutup',
+                    jenis: JenisTombol.sekunder,
+                    penuh: false,
+                    onPressed: () => Navigator.pop(ctx, false),
+                  ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    if (berhasil == true && mounted) {
+      context.go('/masuk');
+    }
+  }
+
   Future<void> _bukaWizardOffline() async {
     final formKey = GlobalKey<FormState>();
     final namaApotekCtrl = TextEditingController();
@@ -480,6 +580,15 @@ class _LayarMulaiModeState extends ConsumerState<LayarMulaiMode> {
                       ),
                     ),
                     const SizedBox(height: TokenJarak.j6),
+                    _KartuPilihanMode(
+                      ikon: LucideIcons.flaskConical,
+                      judul: 'Coba Demo (1 Ketukan)',
+                      deskripsi:
+                          'Langsung buat Apotek Sehat Sentosa berisi data 90 hari & 4 akun peran (Owner, Apoteker, Gudang, Kasir) tanpa isi formulir.',
+                      badge: 'Siap Uji',
+                      onTap: _cobaDemoLangsung,
+                    ),
+                    const SizedBox(height: TokenJarak.j3),
                     _KartuPilihanMode(
                       ikon: LucideIcons.smartphone,
                       judul: 'Pakai di Perangkat Ini (Offline)',

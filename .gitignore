@@ -10,3 +10,6 @@ backend/.env
 mobile/build/
 mobile/.flutter-plugins
 mobile/.flutter-plugins-dependencies
+
+# APK distribusi rilis lokal
+mobile/dist/

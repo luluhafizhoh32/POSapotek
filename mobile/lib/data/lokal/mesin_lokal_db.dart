@@ -336,6 +336,41 @@ class MesinLokalDb extends GeneratedDatabase {
     return (rows.first.read<int>('c')) > 0;
   }
 
+  /// Mengembalikan daftar akun demo yang aktif pada Mode Lokal.
+  /// Mengembalikan list kosong jika apotek tidak berisi data demo (mis. setelah "Hapus Data Contoh").
+  Future<List<({String label, String username, String peran})>>
+      ambilAkunDemoTersedia() async {
+    final demoStaff = await customSelect(
+      "SELECT username, peran FROM pengguna WHERE aktif = 1 AND username IN ('apoteker1', 'gudang1', 'kasir1')",
+    ).get();
+    if (demoStaff.isEmpty) return const [];
+
+    final semua = await customSelect(
+      'SELECT username, peran FROM pengguna WHERE aktif = 1 ORDER BY id ASC',
+    ).get();
+    final hasil = <({String label, String username, String peran})>[];
+    String? ownerUser;
+    for (final r in semua) {
+      if (r.read<String>('peran') == 'pemilik') {
+        ownerUser = r.read<String>('username');
+        break;
+      }
+    }
+    if (ownerUser != null && ownerUser == 'pemilik1') {
+      hasil.add((label: 'Owner', username: ownerUser, peran: 'pemilik'));
+    }
+    for (final (label, uname, peran) in const [
+      ('Apoteker', 'apoteker1', 'apa'),
+      ('Gudang', 'gudang1', 'staf_gudang'),
+      ('Kasir', 'kasir1', 'kasir'),
+    ]) {
+      if (demoStaff.any((r) => r.read<String>('username') == uname)) {
+        hasil.add((label: label, username: uname, peran: peran));
+      }
+    }
+    return hasil;
+  }
+
   Future<String> buatNomorUrut(String prefix, {DateTime? waktu}) async {
     final now = waktu ?? DateTime.now();
     final ym = '${now.year}${now.month.toString().padLeft(2, '0')}';
