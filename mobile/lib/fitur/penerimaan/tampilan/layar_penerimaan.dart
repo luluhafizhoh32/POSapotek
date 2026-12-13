@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 import '../../../app/komponen.dart';
 import '../../../app/komponen_v2.dart';
 import '../../../app/token.dart';
+import '../../../data/logika/pajak_logika.dart';
 import '../../../inti/antrean.dart';
 import '../../../inti/aturan_isian.dart';
 import '../../../inti/format.dart';
@@ -85,7 +86,11 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
   // Hasil simpan (untuk RingkasanHasil)
   List<_BarisTerima>? _hasilSimpanBaris;
   String? _hasilSimpanNomor;
+  int _hasilSimpanSubtotal = 0;
+  int _hasilSimpanPpn = 0;
   int _hasilSimpanTotal = 0;
+  bool _hasilSimpanDikapitalisasi = false;
+  bool _apotekPkp = false;
 
   @override
   void initState() {
@@ -130,6 +135,13 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
         menunggu = listPg.where((e) => e['status'] == 'menunggu').length;
       } catch (_) {}
 
+      bool apotekPkp = _apotekPkp;
+      try {
+        final resSet = await k.kirim(() => k.dio.get('/pengaturan'));
+        final dSet = resSet.data['data'] as Map<String, dynamic>;
+        apotekPkp = dSet['status_pkp'] == true;
+      } catch (_) {}
+
       if (mounted) {
         setState(() {
           _pemasok = (resP.data['data'] as List).cast<Map<String, dynamic>>();
@@ -137,6 +149,7 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
           _fefoList = fefo;
           _riwayatPenerimaan = riwayat;
           _jumlahPengajuanMenunggu = menunggu;
+          _apotekPkp = apotekPkp;
         });
       }
     } catch (_) {
@@ -308,7 +321,8 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
     DateTime tglEd = DateTime.now().add(const Duration(days: 365));
     int jumlah = 10;
     final hargaCtrl = TextEditingController();
-    int hargaBeli = 0;
+    int hargaInput = 0;
+    bool hargaTermasukPpn = false;
     String? errBarang;
     String? errBatch;
     String? errHarga;
@@ -324,6 +338,13 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
         builder: (ctx, setS) {
           final sisaHariEd = tglEd.difference(DateTime.now()).inDays;
           final dekatEd = sisaHariEd < 180;
+          final hargaBeli = hargaTermasukPpn && hargaInput > 0
+              ? hitungPpn(
+                  nominal: hargaInput,
+                  statusPkp: true,
+                  hargaTermasukPpn: true,
+                ).subtotalHargaJual
+              : hargaInput;
           final subtotal = jumlah * hargaBeli;
           final hargaJualInfo =
               (barangTerpilih?['harga_jual'] as num?)?.toInt();
@@ -449,13 +470,38 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
                     const SizedBox(height: TokenJarak.j3),
                     IsianRupiahPos(
                       controller: hargaCtrl,
-                      label: 'Harga Beli Satuan (HPP)',
+                      label: hargaTermasukPpn
+                          ? 'Harga Beli Satuan (termasuk PPN)'
+                          : 'Harga Beli Satuan (sebelum PPN)',
                       pesanSalah: errHarga,
                       onChangedNominal: (v) => setS(() {
-                        hargaBeli = v;
+                        hargaInput = v;
                         errHarga = null;
                       }),
                     ),
+                    CheckboxListTile(
+                      value: hargaTermasukPpn,
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      title: const Text(
+                        'Harga di faktur sudah termasuk PPN',
+                        style: TokenTipografi.keterangan,
+                      ),
+                      onChanged: (v) =>
+                          setS(() => hargaTermasukPpn = v ?? false),
+                    ),
+                    if (hargaTermasukPpn && hargaInput > 0)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Text(
+                          'Dikonversi ke harga sebelum PPN: ${formatRupiah(hargaBeli)} / ${barangTerpilih?['satuan'] ?? 'unit'}',
+                          style: TokenTipografi.keterangan.copyWith(
+                            color: AppColors.primary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
                     if (hargaJualInfo != null) ...[
                       const SizedBox(height: 4),
                       Text(
@@ -620,14 +666,30 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
         ),
       );
       final saved = res.data['data'] as Map<String, dynamic>;
-      final totalDisimpan = _baris.fold<int>(0, (a, b) => a + b.subtotal);
+      final subtotalDisimpan = _baris.fold<int>(0, (a, b) => a + b.subtotal);
+      final pemasokPkp = _pemasokTerpilih?['status_pkp'] != false;
+      final rincianSimpan = hitungPpnPembelian(
+        subtotalSebelumPpn: subtotalDisimpan,
+        apotekPkp: _apotekPkp,
+        pemasokPkp: pemasokPkp,
+      );
+      final totalDisimpan =
+          (saved['total'] as num?)?.toInt() ?? rincianSimpan.totalFaktur;
+      final ppnDisimpan =
+          (saved['ppn_faktur'] as num?)?.toInt() ?? rincianSimpan.ppnFaktur;
+      final dikapitalisasi = ((saved['ppn_dikapitalisasi'] as num?)?.toInt() ??
+              rincianSimpan.ppnDikapitalisasi) >
+          0;
       final barisSalinan = List<_BarisTerima>.of(_baris);
 
       if (mounted) {
         setState(() {
           _hasilSimpanBaris = barisSalinan;
           _hasilSimpanNomor = (saved['nomor'] as String?) ?? _fakturCtrl.text;
+          _hasilSimpanSubtotal = subtotalDisimpan;
+          _hasilSimpanPpn = ppnDisimpan;
           _hasilSimpanTotal = totalDisimpan;
+          _hasilSimpanDikapitalisasi = dikapitalisasi;
           _fakturCtrl.clear();
           _baris.clear();
           _fotoPath = null;
@@ -878,9 +940,58 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
                 style: TokenTipografi.tabel,
               ),
               Text(
-                'Pemasok: ${(detail['pemasok'] as Map?)?['nama'] ?? '-'} · Total: ${formatRupiah((detail['total'] as num).toInt())}',
+                'Pemasok: ${(detail['pemasok'] as Map?)?['nama'] ?? '-'}',
                 style: TokenTipografi.keterangan,
               ),
+              const SizedBox(height: TokenJarak.j3),
+              Builder(builder: (_) {
+                final totalDet = (detail!['total'] as num).toInt();
+                final subDet = (detail['subtotal_sebelum_ppn'] as num?)?.toInt() ??
+                    baris.fold<int>(
+                        0, (s, r) => s + (((r as Map)['subtotal'] as num).toInt()));
+                final ppnFakturDet = (detail['ppn_faktur'] as num?)?.toInt() ??
+                    (totalDet - subDet).clamp(0, totalDet);
+                final ppnMasukanDet =
+                    (detail['ppn_masukan'] as num?)?.toInt() ?? 0;
+                final ppnKapDet = (detail['ppn_dikapitalisasi'] as num?)?.toInt() ??
+                    (ppnFakturDet - ppnMasukanDet).clamp(0, ppnFakturDet);
+                return Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.background,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _barisFaktur(
+                        'Subtotal (sebelum PPN)',
+                        formatRupiah(subDet),
+                      ),
+                      _barisFaktur(
+                        'PPN Masukan 11% (efektif)',
+                        formatRupiah(ppnFakturDet),
+                      ),
+                      const Divider(height: 12),
+                      _barisFaktur(
+                        'Total Faktur',
+                        formatRupiah(totalDet),
+                        bold: true,
+                      ),
+                      if (ppnFakturDet > 0) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          ppnKapDet > 0
+                              ? 'Apotek Non-PKP: PPN dikapitalisasi ke harga persediaan & HPP.'
+                              : 'Apotek PKP: PPN dikreditkan ke akun PPN Masukan (1150).',
+                          style: TokenTipografi.keterangan.copyWith(fontSize: 11),
+                        ),
+                      ],
+                    ],
+                  ),
+                );
+              }),
               if (fotoBytes != null) ...[
                 const SizedBox(height: TokenJarak.j3),
                 ClipRRect(
@@ -960,8 +1071,23 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
         body: RingkasanHasil(
           judul: 'Penerimaan Barang Tersimpan',
           subjudul:
-              'Nomor $_hasilSimpanNomor · Total ${formatRupiah(_hasilSimpanTotal)}',
+              'Nomor $_hasilSimpanNomor · Total Faktur ${formatRupiah(_hasilSimpanTotal)}',
           daftarDampak: [
+            DampakHasil(
+              ikon: LucideIcons.fileText,
+              warna: AppColors.primary,
+              teks:
+                  'Subtotal (sebelum PPN): ${formatRupiah(_hasilSimpanSubtotal)} · PPN 11%: ${formatRupiah(_hasilSimpanPpn)} · Total Faktur: ${formatRupiah(_hasilSimpanTotal)}',
+            ),
+            DampakHasil(
+              ikon: LucideIcons.percent,
+              warna: AppColors.info,
+              teks: _hasilSimpanPpn <= 0
+                  ? 'Pemasok Non-PKP: tidak ada pemungutan PPN pada faktur ini.'
+                  : _hasilSimpanDikapitalisasi
+                      ? 'Apotek Non-PKP: PPN ${formatRupiah(_hasilSimpanPpn)} masuk ke harga perolehan persediaan & HPP (Utang PBF = Total Faktur).'
+                      : 'Apotek PKP: PPN ${formatRupiah(_hasilSimpanPpn)} dicatat di PPN Masukan (1150) & Utang PBF = Total Faktur.',
+            ),
             for (final b in _hasilSimpanBaris!.take(5))
               DampakHasil(
                 teks:
@@ -971,11 +1097,6 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
               DampakHasil(
                 teks: '+${_hasilSimpanBaris!.length - 5} item lainnya ditambahkan ke stok.',
               ),
-            const DampakHasil(
-              ikon: LucideIcons.receipt,
-              warna: AppColors.info,
-              teks: 'Jurnal persediaan & utang usaha PBF dicatat otomatis.',
-            ),
           ],
           labelUtama: 'Lihat Stok Gudang',
           onUtama: () => setState(() {
@@ -1471,6 +1592,36 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
     );
   }
 
+  Widget _barisFaktur(String label, String nilai, {bool bold = false}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: (bold ? TokenTipografi.dasar : TokenTipografi.keterangan)
+                  .copyWith(
+                color: AppColors.textPrimary,
+                fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            nilai,
+            style: TokenTipografi.angkaTabular(
+              bold ? TokenTipografi.seksi : TokenTipografi.keterangan,
+            ).copyWith(
+              color: bold ? AppColors.primary : AppColors.textPrimary,
+              fontWeight: bold ? FontWeight.w700 : FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _bangunTabPenerimaan() {
     final totalPenerimaan = _baris.fold<int>(0, (a, b) => a + b.subtotal);
 
@@ -1681,20 +1832,45 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
                       );
                     }),
                     const Divider(),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text('Total Faktur',
-                            style: TokenTipografi.dasar
-                                .copyWith(fontWeight: FontWeight.w700)),
-                        Text(
-                          formatRupiah(totalPenerimaan),
-                          style: TokenTipografi.angkaTabular(
-                                  TokenTipografi.seksi)
-                              .copyWith(color: AppColors.primary),
-                        ),
-                      ],
-                    ),
+                    Builder(builder: (_) {
+                      final pemasokPkp = _pemasokTerpilih?['status_pkp'] != false;
+                      final rincian = hitungPpnPembelian(
+                        subtotalSebelumPpn: totalPenerimaan,
+                        apotekPkp: _apotekPkp,
+                        pemasokPkp: pemasokPkp,
+                      );
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _barisFaktur(
+                            'Subtotal (sebelum PPN)',
+                            formatRupiah(rincian.subtotalSebelumPpn),
+                          ),
+                          _barisFaktur(
+                            'PPN Masukan 11% (efektif)',
+                            pemasokPkp
+                                ? formatRupiah(rincian.ppnFaktur)
+                                : 'Rp0 (Pemasok Non-PKP)',
+                          ),
+                          const Divider(height: 12),
+                          _barisFaktur(
+                            'Total Faktur',
+                            formatRupiah(rincian.totalFaktur),
+                            bold: true,
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            !pemasokPkp
+                                ? 'Pemasok Non-PKP: faktur tanpa PPN.'
+                                : _apotekPkp
+                                    ? 'Apotek PKP: PPN dikreditkan ke PPN Masukan (1150).'
+                                    : 'Apotek Non-PKP: PPN dikapitalisasi ke harga persediaan & HPP.',
+                            style:
+                                TokenTipografi.keterangan.copyWith(fontSize: 11),
+                          ),
+                        ],
+                      );
+                    }),
                   ],
                 ],
               ),
