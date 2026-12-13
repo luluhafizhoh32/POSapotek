@@ -102,3 +102,27 @@
 ## Kalibrasi Laba Demo 3 Bulan & Penyatuan Kartu Filter Status (2026-12-13)
 - **Kalibrasi Ekonomi Data Demo**: Ditambahkan 12 barang bernilai menengah–tinggi (`MVT-30`, `VTC-1000`, `ZNC-SYR`, `TRM-DGT`, `NTR-400`, `VBK-100`, `TLN-100`, `MSK-50`, `HSN-100`, `MCZ-10`, `TTM-15`, `PLS-10` — total 42 obat; item alkes ditempatkan di golongan `bebas` agar kompatibel dengan constraint skema golongan BPOM eksisting), 12 pasien kronis bulanan, 8 paket resep akut, dan periode simulasi dimulai tanggal 1 tiga bulan sebelum bulan berjalan (3 bulan penuh + bulan berjalan). Beban operasional tetap sesuai nominal apotek kecil (~Rp 13,38 juta/bulan termasuk penyusutan) dan dicatat sesuai tanggal bayar (sewa tgl 1, ATK tgl 5, internet tgl 10, listrik/air tgl 20, gaji tgl 25, bank/MDR akhir bulan) tanpa mencatat beban masa depan di bulan berjalan. Hasil: omzet ~Rp 65–66 juta/bulan, laba kotor ~25,7%, dan laba bersih positif **5,2%–5,4%** (~Rp 3,36–3,55 juta/bulan) di setiap bulan penuh.
 - **Penghapusan Filter Chip Dobel (`BarisKartuFilter`)**: Dibuat komponen bersama `BarisKartuFilter` & `ItemKartuFilter` di `mobile/lib/app/komponen_v2.dart` (ukuran sentuh ≥ 56 px, ripple, `Semantics`, status aktif dengan bingkai + ikon centang, baris indikator `"Menampilkan: ... · Tampilkan semua"`, ketuk ulang kartu aktif untuk reset). Diterapkan pada Pengesahan/Pengajuan (`layar_pengajuan.dart`), Stok Obat Gudang (`layar_penerimaan.dart` + dropdown Golongan), Riwayat Penjualan Kasir (`layar_riwayat_penjualan.dart` + dropdown Metode Bayar), Riwayat Resep Apoteker (`layar_cek_interaksi_ai.dart`), Defekta (`layar_near_expired.dart`), Utang PBF (`layar_utang_buku_besar.dart`), Surat Pesanan (`layar_surat_pesanan.dart`), Pengguna (`layar_pengguna.dart`), dan Notifikasi (`layar_notifikasi.dart`).
+
+
+---
+
+## Audit Layar Kosong/Error, Keranjang Kasir Pola POS & Pajak Indonesia Des 2026 (2026-12-13)
+
+1. **Penyelarasan Format Resep & Validasi Request Mode Lokal** (`4e68e1f5`):
+   - Memperbaiki layar Detail Riwayat Resep kosong akibat `generator_demo_lokal.dart` mengirim `daftar_obat`/`peringatan_ai` sebagai string polos. Sekarang seluruh resep menggunakan format objek terstruktur (`{barang_id, nama, dosis, jumlah}` & `{judul, tingkat, mekanisme, saran}`), dilengkapi migrasi otomatis `migrasikanFormatResepLama()` pada DB SQLite lama dan UI toleran Map/String di `layar_cek_interaksi_ai.dart`.
+   - Menyamakan payload `resep` penjualan ke objek `{nomor_resep, nama_dokter, nama_pasien, tanggal_resep}` dan menegakkan aturan `RESEP_WAJIB` (HTTP 400) di Mode Lokal untuk obat golongan `keras`, `prekursor`, `psikotropika`, dan `narkotika`.
+   - Menambahkan validator terpusat `validasi_request_lokal.dart` (setara skema Zod backend) serta `ErrorWidget.builder`, `FlutterError.onError`, dan `PlatformDispatcher.instance.onError` global di `main.dart`.
+
+2. **Pajak Apotek Indonesia Acuan Desember 2026** (`58c22996`):
+   - **PPN (PMK 131/2024, berlaku sejak 1 Jan 2025)**: Tarif formal 12% dengan DPP Nilai Lain = 11/12 × Harga Jual (tarif efektif 11%). Hanya dipungut dan ditampilkan di struk bila status apotek **PKP**; apotek Non-PKP tidak menampilkan PPN maupun NPWP.
+   - **PPh Final UMKM 0,5% (PP 20/2026)**: Wajib Pajak Orang Pribadi bebas pajak sampai omzet kumulatif Rp 500 juta/tahun; PT Perorangan/Badan dikenakan 0,5% dari seluruh omzet bruto (tanpa PPN). Dicatat melalui jurnal bulanan `Beban PPh Final UMKM (5310) / Utang PPh Final (2140)` dan tidak ditampilkan di struk pelanggan.
+   - Menambahkan 5 akun pajak COA (`1150` PPN Masukan, `2130` Utang PPN Keluaran, `2131` Utang PPN, `2140` Utang PPh Final, `5310` Beban PPh Final UMKM), migrasi backend `backend/migrations/0013_pajak_pkp_pph.sql`, Pengaturan Pajak & APJ/SIPA, serta layar **Laporan Pajak Bulanan**.
+   - **Kalibrasi Demo PKP**: Apotek demo diaktifkan sebagai PKP dengan harga inklusif PPN dan PPh Final PT Perorangan 0,5%, menghasilkan laba bersih bulan penuh positif **4,0%–4,8%** dari pendapatan ex-PPN tanpa mengurangi beban operasional, serta validasi otomatis `SUM(penjualan.ppn_nominal) == SUM(kredit akun 2130)`.
+
+3. **Keranjang Kasir di Bawah (Pola POS)** (`14f23704`):
+   - Layar utama Kasir fokus penuh pada pencarian/pindai dan daftar produk dengan tombol `− / +` inline pada kartu barang yang masuk keranjang serta snackbar melayang di atas bilah keranjang (`Batal`).
+   - Bilah keranjang lengket di bawah muncul otomatis saat keranjang terisi (`X barang · Y unit`, Total, tombol **Lihat Keranjang**), membuka bottom sheet pratinjau struk 1:1 lengkap dengan rincian Subtotal, DPP Nilai Lain 11/12, PPN 12% (jika PKP), tombol **Bayar Rp...**, dan **Kosongkan Keranjang**.
+
+4. **Uji Jelajah Otomatis 4 Peran** (`b3193213`):
+   - Menambahkan `mobile/test/jelajah_semua_layar_test.dart` yang menjelajahi 22 layar & alur pada data demo 3 bulan penuh (PKP) untuk keempat peran dengan verifikasi 0 `FlutterError`, 0 overflow, dan 0 HTTP 4xx/5xx.
+   - Uji jelajah ini langsung menemukan dan memperbaiki 2 overflow nyata di `LayarNearExpired` dan `LayarBukuBesar`.
