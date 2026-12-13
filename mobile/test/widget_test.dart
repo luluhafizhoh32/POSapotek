@@ -171,13 +171,15 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Ketuk barang Paracetamol 500 mg
+    // Ketuk barang Paracetamol 500 mg → muncul bilah keranjang bawah
     await tester.tap(find.text('Paracetamol 500 mg'));
     await tester.pump(const Duration(milliseconds: 350));
     await tester.pumpAndSettle();
 
-    // Ketuk Bayar
-    await tester.tap(find.text('Bayar'));
+    // Buka sheet pratinjau keranjang, lalu ketuk Bayar
+    await tester.tap(find.text('Lihat Keranjang'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Bayar Rp'));
     await tester.pumpAndSettle();
 
     // Pilih cepat Rp50.000 -> Kembalian Rp40.000
@@ -190,7 +192,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Penjualan berhasil disimpan.'), findsOneWidget);
-    expect(find.text('Nomor: PJ-202611-00001'), findsOneWidget);
+    expect(find.text('PJ-202611-00001'), findsOneWidget);
 
     await db.close();
   });
@@ -239,7 +241,10 @@ void main() {
 
     await tester.tap(find.text('Paracetamol 500 mg'));
     await tester.pump(const Duration(milliseconds: 350));
-    await tester.tap(find.text('Bayar'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lihat Keranjang'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Bayar Rp'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Uang pas'));
     await tester.pumpAndSettle();

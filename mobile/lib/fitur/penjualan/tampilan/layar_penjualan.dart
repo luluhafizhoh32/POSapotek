@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 import '../../../app/komponen.dart';
 import '../../../app/komponen_v2.dart';
 import '../../../app/token.dart';
+import '../../../data/logika/pajak_logika.dart';
 import '../../../inti/antrean.dart';
 import '../../../inti/aturan_isian.dart';
 import '../../../inti/format.dart';
@@ -76,10 +77,21 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
   bool _sedangOfflineEstimasi = false;
   String? _pesanInfo;
   HasilSimpanPenjualan? _hasilBerhasil;
+  Map<String, dynamic>? _strukTerakhir;
   bool _tertundaTerakhir = false;
   List<({String nama, int jumlah, int hargaSatuan, int subtotal})>
       _barisTertunda = const [];
   int _totalTertunda = 0;
+
+  // Pengaturan apotek & pajak (untuk pratinjau struk 1:1 di keranjang)
+  String _namaApotek = 'Apotek PharmaPOS';
+  String _kakiStruk = 'Terima kasih, semoga lekas sembuh';
+  bool _statusPkp = false;
+  String _npwp = '';
+  bool _hargaTermasukPpn = true;
+  int _tarifPpnPersen = 12;
+  int _dppPembilang = 11;
+  int _dppPenyebut = 12;
 
   @override
   void initState() {
@@ -88,8 +100,44 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
       ref.read(penjualanRepositoriProvider).segarkanCacheBarang();
       _cariBarang('');
       _muatResepSiapTebus();
+      _muatPengaturanPajak();
     });
   }
+
+  Future<void> _muatPengaturanPajak() async {
+    try {
+      final k = ref.read(klienApiProvider);
+      final res = await k.kirim(() => k.dio.get('/pengaturan'));
+      final d = res.data['data'] as Map<String, dynamic>;
+      final apotek = (d['apotek'] as Map?)?.cast<String, dynamic>() ?? const {};
+      if (!mounted) return;
+      setState(() {
+        _namaApotek = (apotek['nama'] ?? 'Apotek PharmaPOS').toString();
+        _kakiStruk = (d['kaki_struk'] ?? 'Terima kasih, semoga lekas sembuh').toString();
+        _statusPkp = d['status_pkp'] == true;
+        _npwp = (d['npwp'] ?? '').toString();
+        _hargaTermasukPpn = d['harga_termasuk_ppn'] != false;
+        _tarifPpnPersen = (d['tarif_ppn_persen'] as num?)?.toInt() ?? 12;
+        _dppPembilang = (d['dpp_pembilang'] as num?)?.toInt() ?? 11;
+        _dppPenyebut = (d['dpp_penyebut'] as num?)?.toInt() ?? 12;
+      });
+    } catch (_) {}
+  }
+
+  int get _subtotalKeranjang =>
+      _keranjang.fold<int>(0, (acc, k) => acc + k.subtotal);
+
+  int get _totalUnitKeranjang =>
+      _keranjang.fold<int>(0, (acc, k) => acc + k.jumlah);
+
+  RincianPpn get _rincianPpnKeranjang => hitungPpn(
+        nominal: _subtotalKeranjang,
+        statusPkp: _statusPkp,
+        hargaTermasukPpn: _hargaTermasukPpn,
+        tarifPpnPersen: _tarifPpnPersen,
+        dppPembilang: _dppPembilang,
+        dppPenyebut: _dppPenyebut,
+      );
 
   Future<void> _muatResepSiapTebus() async {
     try {
@@ -450,7 +498,7 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
     );
   }
 
-  void _tambahKeKeranjang(ItemBarangPos barang) {
+  void _tambahKeKeranjang(ItemBarangPos barang, {bool tampilkanSnackbar = true}) {
     final idx = _keranjang.indexWhere((k) => k.barang.id == barang.id);
     final jumlahBaru = idx >= 0 ? _keranjang[idx].jumlah + 1 : 1;
     if (barang.stokTotal > 0 && jumlahBaru > barang.stokTotal) {
@@ -469,6 +517,25 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
       }
     });
     _jadwalkanPratinjau();
+    if (tampilkanSnackbar && mounted) {
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      messenger?.hideCurrentSnackBar();
+      messenger?.showSnackBar(
+        SnackBar(
+          duration: const Duration(milliseconds: 1600),
+          behavior: SnackBarBehavior.floating,
+          margin: const EdgeInsets.fromLTRB(16, 0, 16, 84),
+          content: Text('${barang.nama} ditambahkan'),
+          action: SnackBarAction(
+            label: 'Batal',
+            onPressed: () {
+              final cur = _keranjang.indexWhere((k) => k.barang.id == barang.id);
+              if (cur >= 0) _ubahJumlah(cur, _keranjang[cur].jumlah - 1);
+            },
+          ),
+        ),
+      );
+    }
   }
 
   void _ubahJumlah(int index, int jumlahBaru) {
@@ -528,13 +595,397 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
     }
   }
 
-  int get _totalKeranjang => _keranjang.fold(0, (a, b) => a + b.subtotal);
+  int get _totalKeranjang => _rincianPpnKeranjang.totalDibayar;
 
   bool get _bisaBayar {
     if (_keranjang.isEmpty) return false;
     if (_sedangOfflineEstimasi) return true;
     return _keranjang
         .every((k) => k.statusPratinjau == null || k.statusPratinjau == 'ok');
+  }
+
+  Widget _barisStruk(String label, String nilai, {bool bold = false, Color? warna}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: TokenTipografi.keterangan.copyWith(
+                color: AppColors.textPrimary,
+                fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            nilai,
+            style: TokenTipografi.angkaTabular(TokenTipografi.keterangan).copyWith(
+              color: warna ?? AppColors.textPrimary,
+              fontWeight: bold ? FontWeight.w700 : FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _formatTeksStruk(Map<String, dynamic> struk) {
+    final ap = (struk['apotek'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final statusPkp = ap['status_pkp'] == true || struk['status_pkp_saat_transaksi'] == true;
+    final baris = (struk['baris'] as List?) ?? const [];
+    final total = (struk['total'] as num?)?.toInt() ?? 0;
+    final ppn = (struk['ppn_nominal'] as num?)?.toInt() ?? 0;
+    final dpp = (struk['dpp_nilai_lain'] as num?)?.toInt() ?? 0;
+    final subtotal = (struk['subtotal_harga_jual'] as num?)?.toInt() ?? (total - ppn);
+    final sb = StringBuffer()
+      ..writeln(ap['nama'] ?? _namaApotek)
+      ..writelnIfNotEmpty(ap['alamat']?.toString())
+      ..writelnIfNotEmpty(statusPkp ? 'NPWP: ${ap['npwp'] ?? ''}' : null)
+      ..writelnIfNotEmpty(
+        (ap['nama_apj']?.toString() ?? '').isNotEmpty
+            ? 'APJ: ${ap['nama_apj']} ${(ap['nomor_sipa']?.toString() ?? '').isNotEmpty ? '(${ap['nomor_sipa']})' : ''}'
+            : null,
+      )
+      ..writeln('--------------------------------')
+      ..writeln('No: ${struk['nomor'] ?? '-'}')
+      ..writeln('Bayar: ${struk['cara_bayar'] ?? '-'}')
+      ..writeln('--------------------------------');
+    for (final raw in baris) {
+      final b = (raw as Map).cast<String, dynamic>();
+      sb.writeln('${b['nama']}');
+      sb.writeln('  ${b['jumlah']} x ${formatRupiah((b['harga_satuan'] as num).toInt())} = ${formatRupiah((b['subtotal'] as num).toInt())}');
+    }
+    sb.writeln('--------------------------------');
+    if (statusPkp && ppn > 0) {
+      sb.writeln('Harga Jual    : ${formatRupiah(subtotal)}');
+      sb.writeln('DPP (11/12)   : ${formatRupiah(dpp)}');
+      sb.writeln('PPN 12%       : ${formatRupiah(ppn)}');
+    }
+    sb.writeln('TOTAL         : ${formatRupiah(total)}');
+    if (struk['uang_diterima'] != null) {
+      sb.writeln('Diterima      : ${formatRupiah((struk['uang_diterima'] as num).toInt())}');
+      sb.writeln('Kembalian     : ${formatRupiah((struk['kembalian'] as num?)?.toInt() ?? 0)}');
+    }
+    sb.writeln('--------------------------------');
+    sb.writeln(ap['kaki_struk'] ?? _kakiStruk);
+    return sb.toString();
+  }
+
+  Future<void> _bukaSheetKeranjang() async {
+    if (_keranjang.isEmpty) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final rincian = _rincianPpnKeranjang;
+          return SafeArea(
+            child: SizedBox(
+              height: MediaQuery.of(ctx).size.height * 0.88,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      margin: const EdgeInsets.symmetric(vertical: 10),
+                      decoration: BoxDecoration(
+                        color: AppColors.borderStrong,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      TokenJarak.j4,
+                      0,
+                      TokenJarak.j4,
+                      TokenJarak.j2,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Keranjang (${_keranjang.length} barang · $_totalUnitKeranjang unit)',
+                                style: TokenTipografi.seksi,
+                              ),
+                              Text(
+                                _statusPkp && _npwp.isNotEmpty
+                                    ? '$_namaApotek · NPWP $_npwp'
+                                    : _namaApotek,
+                                style: TokenTipografi.keterangan,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Tutup',
+                          onPressed: () => Navigator.of(ctx).pop(),
+                          icon: const Icon(LucideIcons.x),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: TokenJarak.j4),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        ActionChip(
+                          avatar: Icon(
+                            LucideIcons.fileText,
+                            size: 16,
+                            color: _resep != null
+                                ? TokenStatus.berhasilTeks
+                                : TokenAksi.utama,
+                          ),
+                          label: Text(_resep != null ? 'Resep ✓' : 'Isi Resep'),
+                          onPressed: () async {
+                            await _isiResepDialog();
+                            if (ctx.mounted) setSheetState(() {});
+                          },
+                        ),
+                        ActionChip(
+                          avatar: const Icon(
+                            LucideIcons.pauseCircle,
+                            size: 16,
+                            color: AppColors.warning,
+                          ),
+                          label: const Text('Tahan'),
+                          onPressed: () async {
+                            Navigator.of(ctx).pop();
+                            await _tahanTransaksi();
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Divider(height: 16, color: AppColors.border),
+                  Expanded(
+                    child: _keranjang.isEmpty
+                        ? const KeadaanKosong(
+                            ikon: LucideIcons.shoppingCart,
+                            judul: 'Keranjang kosong',
+                            deskripsi: 'Tambahkan obat dari daftar barang.',
+                          )
+                        : ListView.builder(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: TokenJarak.j4,
+                            ),
+                            itemCount: _keranjang.length,
+                            itemBuilder: (_, i) {
+                              final item = _keranjang[i];
+                              String? pesanBaris;
+                              if (item.statusPratinjau == 'stok_tidak_cukup') {
+                                pesanBaris =
+                                    'Stok tidak cukup (sisa ${item.stokTersedia ?? 0})';
+                              } else if (item.statusPratinjau ==
+                                  'semua_batch_kedaluwarsa') {
+                                pesanBaris = 'Semua batch kedaluwarsa';
+                              } else if (item.statusPratinjau == 'barang_nonaktif') {
+                                pesanBaris = 'Barang nonaktif';
+                              }
+                              return Dismissible(
+                                key: ValueKey('cart_${item.barang.id}'),
+                                direction: DismissDirection.endToStart,
+                                background: Container(
+                                  alignment: Alignment.centerRight,
+                                  padding: const EdgeInsets.only(right: 16),
+                                  margin: const EdgeInsets.only(bottom: TokenJarak.j2),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.dangerBg,
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: const Icon(
+                                    LucideIcons.trash2,
+                                    color: AppColors.danger,
+                                  ),
+                                ),
+                                onDismissed: (_) {
+                                  _ubahJumlah(i, 0);
+                                  if (_keranjang.isEmpty && ctx.mounted) {
+                                    Navigator.of(ctx).pop();
+                                  } else if (ctx.mounted) {
+                                    setSheetState(() {});
+                                  }
+                                },
+                                child: Container(
+                                  margin: const EdgeInsets.only(bottom: TokenJarak.j2),
+                                  padding: const EdgeInsets.all(TokenJarak.j3),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.surfaceAlt,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(color: AppColors.border),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              item.barang.nama,
+                                              style: TokenTipografi.dasar
+                                                  .copyWith(fontWeight: FontWeight.w600),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Text(
+                                            formatRupiah(item.subtotal),
+                                            style: TokenTipografi.angkaTabular(
+                                                    TokenTipografi.dasar)
+                                                .copyWith(fontWeight: FontWeight.w700),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Row(
+                                        children: [
+                                          Text(
+                                            '${formatRupiah(item.barang.hargaJual)} / ${item.barang.satuan}',
+                                            style: TokenTipografi.keterangan,
+                                          ),
+                                          const Spacer(),
+                                          IconButton(
+                                            visualDensity: VisualDensity.compact,
+                                            onPressed: () {
+                                              _ubahJumlah(i, item.jumlah - 1);
+                                              if (_keranjang.isEmpty && ctx.mounted) {
+                                                Navigator.of(ctx).pop();
+                                              } else if (ctx.mounted) {
+                                                setSheetState(() {});
+                                              }
+                                            },
+                                            icon: const Icon(LucideIcons.minus, size: 16),
+                                          ),
+                                          SizedBox(
+                                            width: 30,
+                                            child: Text(
+                                              '${item.jumlah}',
+                                              textAlign: TextAlign.center,
+                                              style: TokenTipografi.angkaTabular(
+                                                      TokenTipografi.dasar)
+                                                  .copyWith(fontWeight: FontWeight.w700),
+                                            ),
+                                          ),
+                                          IconButton(
+                                            visualDensity: VisualDensity.compact,
+                                            onPressed: () {
+                                              _ubahJumlah(i, item.jumlah + 1);
+                                              if (ctx.mounted) setSheetState(() {});
+                                            },
+                                            icon: const Icon(LucideIcons.plus, size: 16),
+                                          ),
+                                        ],
+                                      ),
+                                      if (pesanBaris != null)
+                                        Text(
+                                          pesanBaris,
+                                          style: TokenTipografi.keterangan
+                                              .copyWith(color: TokenStatus.bahayaTeks),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                  // Ringkasan Pratinjau Struk (1:1 dengan Struk Digital)
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(
+                      TokenJarak.j4,
+                      TokenJarak.j3,
+                      TokenJarak.j4,
+                      TokenJarak.j3,
+                    ),
+                    decoration: const BoxDecoration(
+                      color: AppColors.surface,
+                      border: Border(top: BorderSide(color: AppColors.border)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (_statusPkp) ...[
+                          _barisStruk(
+                            'Subtotal (Harga Jual)',
+                            formatRupiah(rincian.subtotalHargaJual),
+                          ),
+                          _barisStruk(
+                            'DPP Nilai Lain (${rincian.dppPembilang}/${rincian.dppPenyebut})',
+                            formatRupiah(rincian.dppNilaiLain),
+                          ),
+                          _barisStruk(
+                            'PPN ${rincian.tarifPpnPersen}%',
+                            formatRupiah(rincian.ppn),
+                          ),
+                          const Divider(height: 12, color: AppColors.border),
+                        ],
+                        _barisStruk(
+                          'TOTAL',
+                          formatRupiah(rincian.totalDibayar),
+                          bold: true,
+                          warna: AppColors.primary,
+                        ),
+                        if (_statusPkp && _hargaTermasukPpn)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Text(
+                              'Harga sudah termasuk PPN (PMK 131/2024)',
+                              style: TokenTipografi.keterangan.copyWith(fontSize: 11),
+                            ),
+                          ),
+                        const SizedBox(height: TokenJarak.j3),
+                        TombolPos(
+                          label: 'Bayar ${formatRupiah(rincian.totalDibayar)}',
+                          ikon: LucideIcons.wallet,
+                          onPressed: _bisaBayar
+                              ? () {
+                                  Navigator.of(ctx).pop();
+                                  _bukaPanelPembayaran();
+                                }
+                              : null,
+                        ),
+                        const SizedBox(height: 6),
+                        TextButton(
+                          onPressed: () {
+                            setState(() {
+                              _keranjang.clear();
+                              _resep = null;
+                              _resepTerverifikasiId = null;
+                            });
+                            Navigator.of(ctx).pop();
+                          },
+                          child: Text(
+                            'Kosongkan Keranjang',
+                            style: TokenTipografi.keterangan
+                                .copyWith(color: AppColors.danger),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
   }
 
   Future<void> _isiResepDialog() async {
@@ -664,8 +1115,16 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
     } else if (hasil.penjualan != null) {
       final resepId = _resepTerverifikasiId;
       final penjualanId = hasil.penjualan!.id;
+      Map<String, dynamic>? strukData;
+      try {
+        final k = ref.read(klienApiProvider);
+        final resStruk = await k.kirim(() => k.dio.get('/penjualan/$penjualanId/struk'));
+        strukData = (resStruk.data['data'] as Map?)?.cast<String, dynamic>();
+      } catch (_) {}
+      if (!mounted) return;
       setState(() {
         _hasilBerhasil = hasil.penjualan;
+        _strukTerakhir = strukData;
         _tertundaTerakhir = false;
         _keranjang.clear();
         _resep = null;
@@ -685,6 +1144,111 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
       }
       _muatResepSiapTebus();
     }
+  }
+
+  Widget _bangunKartuStrukDigital() {
+    final s = _strukTerakhir;
+    final ap = (s?['apotek'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final statusPkp =
+        ap['status_pkp'] == true || s?['status_pkp_saat_transaksi'] == true;
+    final total =
+        (s?['total'] as num?)?.toInt() ?? _hasilBerhasil?.total ?? 0;
+    final ppn = (s?['ppn_nominal'] as num?)?.toInt() ?? 0;
+    final dpp = (s?['dpp_nilai_lain'] as num?)?.toInt() ?? 0;
+    final subtotal =
+        (s?['subtotal_harga_jual'] as num?)?.toInt() ?? (total - ppn);
+    final baris = (s?['baris'] as List?) ?? const [];
+    final resep = (s?['resep'] as Map?)?.cast<String, dynamic>();
+    final kembalian =
+        (s?['kembalian'] as num?)?.toInt() ?? _hasilBerhasil?.kembalian;
+
+    return Container(
+      padding: const EdgeInsets.all(TokenJarak.j4),
+      decoration: BoxDecoration(
+        color: TokenLatar.halaman,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            (ap['nama'] ?? _namaApotek).toString(),
+            textAlign: TextAlign.center,
+            style: TokenTipografi.dasar.copyWith(fontWeight: FontWeight.w700),
+          ),
+          if ((ap['alamat'] ?? '').toString().isNotEmpty)
+            Text(
+              ap['alamat'].toString(),
+              textAlign: TextAlign.center,
+              style: TokenTipografi.keterangan,
+            ),
+          if (statusPkp && (ap['npwp'] ?? '').toString().isNotEmpty)
+            Text(
+              'NPWP: ${ap['npwp']}',
+              textAlign: TextAlign.center,
+              style: TokenTipografi.keterangan,
+            ),
+          if ((ap['nama_apj'] ?? '').toString().isNotEmpty)
+            Text(
+              'APJ: ${ap['nama_apj']}${(ap['nomor_sipa'] ?? '').toString().isNotEmpty ? ' · SIPA ${ap['nomor_sipa']}' : ''}',
+              textAlign: TextAlign.center,
+              style: TokenTipografi.keterangan.copyWith(fontSize: 11),
+            ),
+          const Divider(height: 16, color: AppColors.border),
+          _barisStruk('Nomor Struk', _hasilBerhasil?.nomor ?? (s?['nomor'] ?? '-').toString()),
+          if (s?['cara_bayar'] != null)
+            _barisStruk('Metode Bayar', s!['cara_bayar'].toString().toUpperCase()),
+          if (resep != null)
+            _barisStruk(
+              'Resep Dokter',
+              '${resep['nomor_resep'] ?? '-'} (${resep['nama_pasien'] ?? '-'})',
+            ),
+          if (baris.isNotEmpty) ...[
+            const Divider(height: 14, color: AppColors.border),
+            for (final raw in baris)
+              _barisStruk(
+                '${(raw as Map)['nama']} (${raw['jumlah']}×)',
+                formatRupiah((raw['subtotal'] as num).toInt()),
+              ),
+          ],
+          const Divider(height: 14, color: AppColors.border),
+          if (statusPkp && ppn > 0) ...[
+            _barisStruk('Subtotal (Harga Jual)', formatRupiah(subtotal)),
+            _barisStruk(
+              'DPP Nilai Lain (${ap['dpp_pembilang'] ?? 11}/${ap['dpp_penyebut'] ?? 12})',
+              formatRupiah(dpp),
+            ),
+            _barisStruk('PPN ${ap['tarif_ppn_persen'] ?? 12}%', formatRupiah(ppn)),
+            const Divider(height: 12, color: AppColors.border),
+          ],
+          _barisStruk(
+            'TOTAL',
+            formatRupiah(total),
+            bold: true,
+            warna: TokenAksi.utama,
+          ),
+          if (s?['uang_diterima'] != null)
+            _barisStruk(
+              'Uang Diterima',
+              formatRupiah((s!['uang_diterima'] as num).toInt()),
+            ),
+          if (kembalian != null)
+            _barisStruk(
+              'Kembalian',
+              formatRupiah(kembalian),
+              bold: true,
+              warna: TokenStatus.berhasilTeks,
+            ),
+          const SizedBox(height: 6),
+          Text(
+            (ap['kaki_struk'] ?? _kakiStruk).toString(),
+            textAlign: TextAlign.center,
+            style: TokenTipografi.keterangan.copyWith(fontSize: 11),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -820,53 +1384,48 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
                     ),
                   ),
                   const SizedBox(height: TokenJarak.j4),
-                  Container(
-                    padding: const EdgeInsets.all(TokenJarak.j3),
-                    decoration: BoxDecoration(
-                      color: TokenLatar.halaman,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Nomor: ${_hasilBerhasil!.nomor}',
-                            style: TokenTipografi.dasar
-                                .copyWith(fontWeight: FontWeight.w600)),
-                        const SizedBox(height: TokenJarak.j1),
-                        Text(
-                          'Total: ${formatRupiah(_hasilBerhasil!.total)}',
-                          style:
-                              TokenTipografi.angkaTabular(TokenTipografi.judul)
-                                  .copyWith(color: TokenAksi.utama),
+                  _bangunKartuStrukDigital(),
+                  const SizedBox(height: TokenJarak.j4),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TombolPos(
+                          label: printerMac == null
+                              ? 'Cetak (Belum ada printer)'
+                              : 'Cetak Struk',
+                          ikon: LucideIcons.printer,
+                          onPressed: printerMac == null
+                              ? null
+                              : () async {
+                                  final struk = await ref
+                                      .read(penjualanRepositoriProvider)
+                                      .ambilStruk(_hasilBerhasil!.id);
+                                  await ref
+                                      .read(pencetakProvider)
+                                      .cetakStruk(struk, printerMac);
+                                },
                         ),
-                        if (_hasilBerhasil!.kembalian != null) ...[
-                          const SizedBox(height: TokenJarak.j1),
-                          Text(
-                            'Kembalian: ${formatRupiah(_hasilBerhasil!.kembalian!)}',
-                            style: TokenTipografi.angkaTabular(
-                                    TokenTipografi.seksi)
-                                .copyWith(color: TokenStatus.berhasilTeks),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: TokenJarak.j5),
-                  TombolPos(
-                    label: printerMac == null
-                        ? 'Printer belum dipilih'
-                        : 'Cetak Struk',
-                    ikon: LucideIcons.printer,
-                    onPressed: printerMac == null
-                        ? null
-                        : () async {
-                            final struk = await ref
-                                .read(penjualanRepositoriProvider)
-                                .ambilStruk(_hasilBerhasil!.id);
-                            await ref
-                                .read(pencetakProvider)
-                                .cetakStruk(struk, printerMac);
+                      ),
+                      if (_strukTerakhir != null) ...[
+                        const SizedBox(width: TokenJarak.j2),
+                        OutlinedButton.icon(
+                          onPressed: () async {
+                            await Clipboard.setData(
+                              ClipboardData(text: _formatTeksStruk(_strukTerakhir!)),
+                            );
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Teks struk disalin, siap dibagikan.'),
+                                ),
+                              );
+                            }
                           },
+                          icon: const Icon(LucideIcons.share2, size: 16),
+                          label: const Text('Bagikan'),
+                        ),
+                      ],
+                    ],
                   ),
                 ],
                 const SizedBox(height: TokenJarak.j3),
@@ -876,6 +1435,7 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
                   onPressed: () {
                     setState(() {
                       _hasilBerhasil = null;
+                      _strukTerakhir = null;
                       _tertundaTerakhir = false;
                     });
                   },
@@ -1016,147 +1576,13 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
             ),
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.symmetric(horizontal: TokenJarak.j3),
+              padding: EdgeInsets.fromLTRB(
+                TokenJarak.j3,
+                0,
+                TokenJarak.j3,
+                _keranjang.isNotEmpty ? 84 : TokenJarak.j4,
+              ),
               children: [
-                if (_keranjang.isNotEmpty) ...[
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text('Keranjang (${_keranjang.length})',
-                          style: TokenTipografi.seksi),
-                      Wrap(
-                        spacing: 6,
-                        children: [
-                          ActionChip(
-                            avatar: Icon(
-                              LucideIcons.fileText,
-                              size: 16,
-                              color: _resep != null
-                                  ? TokenStatus.berhasilTeks
-                                  : TokenAksi.utama,
-                            ),
-                            label: Text(_resep != null ? 'Resep ✓' : 'Resep'),
-                            onPressed: _isiResepDialog,
-                          ),
-                          ActionChip(
-                            avatar: const Icon(
-                              LucideIcons.pauseCircle,
-                              size: 16,
-                              color: AppColors.warning,
-                            ),
-                            label: const Text('Tahan'),
-                            onPressed: _tahanTransaksi,
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: TokenJarak.j2),
-                  ...List.generate(_keranjang.length, (i) {
-                    final item = _keranjang[i];
-                    String? pesanBaris;
-                    if (item.statusPratinjau == 'stok_tidak_cukup') {
-                      pesanBaris =
-                          'Stok tidak cukup (sisa ${item.stokTersedia ?? 0})';
-                    } else if (item.statusPratinjau ==
-                        'semua_batch_kedaluwarsa') {
-                      pesanBaris = 'Semua batch kedaluwarsa';
-                    } else if (item.statusPratinjau == 'barang_nonaktif') {
-                      pesanBaris = 'Barang nonaktif';
-                    }
-
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: TokenJarak.j2),
-                      padding: const EdgeInsets.all(TokenJarak.j3),
-                      decoration: BoxDecoration(
-                        color: TokenLatar.latar,
-                        borderRadius: BorderRadius.circular(TokenRadius.sedang),
-                        border: Border.all(color: WarnaMentah.utama200),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x0D064E3B),
-                            blurRadius: 8,
-                            offset: Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  item.barang.nama,
-                                  style: TokenTipografi.dasar
-                                      .copyWith(fontWeight: FontWeight.w600),
-                                ),
-                              ),
-                              Text(
-                                formatRupiah(item.subtotal),
-                                style: TokenTipografi.angkaTabular(
-                                        TokenTipografi.dasar)
-                                    .copyWith(fontWeight: FontWeight.w600),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: TokenJarak.j1),
-                          Row(
-                            children: [
-                              SizedBox(
-                                width: TokenUkuran.targetSentuhMin,
-                                height: TokenUkuran.targetSentuhMin,
-                                child: IconButton(
-                                  onPressed: () =>
-                                      _ubahJumlah(i, item.jumlah - 1),
-                                  icon: const Icon(LucideIcons.minus),
-                                ),
-                              ),
-                              SizedBox(
-                                width: 56,
-                                child: Text(
-                                  '${item.jumlah}',
-                                  textAlign: TextAlign.center,
-                                  style: TokenTipografi.angkaTabular(
-                                      TokenTipografi.dasar),
-                                ),
-                              ),
-                              SizedBox(
-                                width: TokenUkuran.targetSentuhMin,
-                                height: TokenUkuran.targetSentuhMin,
-                                child: IconButton(
-                                  onPressed: () =>
-                                      _ubahJumlah(i, item.jumlah + 1),
-                                  icon: const Icon(LucideIcons.plus),
-                                ),
-                              ),
-                              const Spacer(),
-                              TextButton(
-                                onPressed: () => _ubahJumlah(i, 0),
-                                child: Text(
-                                  'Hapus',
-                                  style: TokenTipografi.tabel
-                                      .copyWith(color: TokenStatus.bahayaTeks),
-                                ),
-                              ),
-                            ],
-                          ),
-                          if (pesanBaris != null)
-                            Padding(
-                              padding:
-                                  const EdgeInsets.only(top: TokenJarak.j1),
-                              child: Text(
-                                pesanBaris,
-                                style: TokenTipografi.keterangan
-                                    .copyWith(color: TokenStatus.bahayaTeks),
-                              ),
-                            ),
-                        ],
-                      ),
-                    );
-                  }),
-                  const SizedBox(height: TokenJarak.j4),
-                ],
                 Text('Daftar Barang', style: TokenTipografi.seksi),
                 const SizedBox(height: TokenJarak.j2),
                 SingleChildScrollView(
@@ -1195,8 +1621,12 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
                   return b.golongan != 'bebas' &&
                       b.golongan != 'bebas_terbatas' &&
                       b.golongan != 'keras';
-                }).map(
-                  (b) => Padding(
+                }).map((b) {
+                  final idxKeranjang =
+                      _keranjang.indexWhere((k) => k.barang.id == b.id);
+                  final qtyDiKeranjang =
+                      idxKeranjang >= 0 ? _keranjang[idxKeranjang].jumlah : 0;
+                  return Padding(
                     padding: const EdgeInsets.only(bottom: TokenJarak.j2),
                     child: Material(
                       color: TokenLatar.latar,
@@ -1210,7 +1640,12 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
                           padding: const EdgeInsets.all(TokenJarak.j3),
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: TokenGaris.pemisah),
+                            border: Border.all(
+                              color: qtyDiKeranjang > 0
+                                  ? AppColors.primary
+                                  : TokenGaris.pemisah,
+                              width: qtyDiKeranjang > 0 ? 1.5 : 1,
+                            ),
                             boxShadow: const [
                               BoxShadow(
                                 color: Color(0x0A064E3B),
@@ -1299,19 +1734,84 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
                                     ),
                                   ),
                                   const SizedBox(height: 4),
-                                  Container(
-                                    width: 30,
-                                    height: 30,
-                                    decoration: BoxDecoration(
-                                      color: TokenAksi.utama,
-                                      borderRadius: BorderRadius.circular(8),
+                                  if (qtyDiKeranjang > 0)
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        InkWell(
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                          onTap: () => _ubahJumlah(
+                                            idxKeranjang,
+                                            qtyDiKeranjang - 1,
+                                          ),
+                                          child: Container(
+                                            width: 28,
+                                            height: 28,
+                                            decoration: BoxDecoration(
+                                              color: AppColors.surfaceAlt,
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                              border: Border.all(
+                                                color: AppColors.borderStrong,
+                                              ),
+                                            ),
+                                            child: const Icon(
+                                              LucideIcons.minus,
+                                              size: 14,
+                                            ),
+                                          ),
+                                        ),
+                                        SizedBox(
+                                          width: 26,
+                                          child: Text(
+                                            '$qtyDiKeranjang',
+                                            textAlign: TextAlign.center,
+                                            style: TokenTipografi.angkaTabular(
+                                                    TokenTipografi.tabel)
+                                                .copyWith(
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ),
+                                        InkWell(
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                          onTap: () => _tambahKeKeranjang(
+                                            b,
+                                            tampilkanSnackbar: false,
+                                          ),
+                                          child: Container(
+                                            width: 28,
+                                            height: 28,
+                                            decoration: BoxDecoration(
+                                              color: TokenAksi.utama,
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                            ),
+                                            child: const Icon(
+                                              LucideIcons.plus,
+                                              size: 14,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    )
+                                  else
+                                    Container(
+                                      width: 30,
+                                      height: 30,
+                                      decoration: BoxDecoration(
+                                        color: TokenAksi.utama,
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: const Icon(
+                                        LucideIcons.plus,
+                                        size: 16,
+                                        color: Colors.white,
+                                      ),
                                     ),
-                                    child: const Icon(
-                                      LucideIcons.plus,
-                                      size: 16,
-                                      color: Colors.white,
-                                    ),
-                                  ),
                                 ],
                               ),
                             ],
@@ -1319,43 +1819,114 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
                         ),
                       ),
                     ),
-                  ),
-                ),
+                  );
+                }),
               ],
             ),
           ),
-          Container(
-            padding: const EdgeInsets.all(TokenJarak.j3),
-            decoration: const BoxDecoration(
-              color: TokenLatar.latar,
-              border: Border(top: BorderSide(color: TokenGaris.pemisah)),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+          if (_keranjang.isNotEmpty)
+            Material(
+              color: AppColors.surface,
+              elevation: 8,
+              child: InkWell(
+                onTap: _bukaSheetKeranjang,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: TokenJarak.j4,
+                    vertical: TokenJarak.j3,
+                  ),
+                  decoration: const BoxDecoration(
+                    border: Border(top: BorderSide(color: AppColors.border)),
+                  ),
+                  child: Row(
                     children: [
-                      const Text('Total', style: TokenTipografi.keterangan),
-                      Text(
-                        formatRupiah(_totalKeranjang),
-                        style:
-                            TokenTipografi.angkaTabular(TokenTipografi.judul),
+                      Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: AppColors.primaryTint,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Icon(
+                              LucideIcons.shoppingCart,
+                              color: AppColors.primary,
+                              size: 20,
+                            ),
+                          ),
+                          Positioned(
+                            right: -5,
+                            top: -5,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5,
+                                vertical: 1,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.primary,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                '$_totalUnitKeranjang',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(width: TokenJarak.j3),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '${_keranjang.length} barang · $_totalUnitKeranjang unit',
+                              style: TokenTipografi.keterangan,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              formatRupiah(_totalKeranjang),
+                              style: TokenTipografi.angkaTabular(
+                                      TokenTipografi.seksi)
+                                  .copyWith(
+                                color: AppColors.primary,
+                                fontWeight: FontWeight.w700,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: TokenJarak.j2),
+                      FilledButton(
+                        onPressed: _bukaSheetKeranjang,
+                        child: const Text('Lihat Keranjang'),
                       ),
                     ],
                   ),
                 ),
-                TombolPos(
-                  label: 'Bayar',
-                  penuh: false,
-                  onPressed: _bisaBayar ? _bukaPanelPembayaran : null,
-                ),
-              ],
+              ),
             ),
-          ),
         ],
       ),
     );
+  }
+}
+
+extension _StringBufferPosExt on StringBuffer {
+  void writelnIfNotEmpty(String? teks) {
+    if (teks != null && teks.trim().isNotEmpty) {
+      writeln(teks.trim());
+    }
   }
 }
 
