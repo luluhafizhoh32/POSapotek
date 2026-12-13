@@ -19,6 +19,7 @@ class LayarPengguna extends ConsumerStatefulWidget {
 class _LayarPenggunaState extends ConsumerState<LayarPengguna> {
   List<Map<String, dynamic>> _daftar = [];
   bool _memuat = true;
+  String? _filterAktif;
 
   @override
   void initState() {
@@ -136,12 +137,45 @@ class _LayarPenggunaState extends ConsumerState<LayarPengguna> {
           ? const SkeletonLoader()
           : PageContainer(
               maxWidth: 820,
-              child: ListView.separated(
-                itemCount: _daftar.length,
-                separatorBuilder: (_, __) =>
-                    const SizedBox(height: TokenJarak.j2),
-                itemBuilder: (ctx, i) {
-                  final u = _daftar[i];
+              child: Column(
+                children: [
+                  BarisKartuFilter(
+                    nilaiAktif: _filterAktif,
+                    totalSemua: _daftar.length,
+                    onPilih: (v) => setState(() => _filterAktif = v),
+                    item: [
+                      ItemKartuFilter(
+                        nilai: 'aktif',
+                        label: 'Aktif',
+                        jumlah: _daftar.where((u) => u['aktif'] == true).length,
+                        warna: AppColors.success,
+                        latar: AppColors.successBg,
+                      ),
+                      ItemKartuFilter(
+                        nilai: 'nonaktif',
+                        label: 'Nonaktif',
+                        jumlah: _daftar.where((u) => u['aktif'] != true).length,
+                        warna: AppColors.danger,
+                        latar: AppColors.dangerBg,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: TokenJarak.j3),
+                  Expanded(
+                    child: Builder(
+                      builder: (ctx) {
+                        final tersaring = _filterAktif == null
+                            ? _daftar
+                            : _daftar.where((u) {
+                                final a = u['aktif'] == true;
+                                return _filterAktif == 'aktif' ? a : !a;
+                              }).toList();
+                        return ListView.separated(
+                          itemCount: tersaring.length,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: TokenJarak.j2),
+                          itemBuilder: (ctx, i) {
+                            final u = tersaring[i];
                   final id = (u['id'] as num).toInt();
                   final aktif = u['aktif'] as bool;
                   final peran = u['peran'] as String;
@@ -248,6 +282,11 @@ class _LayarPenggunaState extends ConsumerState<LayarPengguna> {
                     ),
                   );
                 },
+              );
+                      },
+                    ),
+                  ),
+                ],
               ),
             ),
     );

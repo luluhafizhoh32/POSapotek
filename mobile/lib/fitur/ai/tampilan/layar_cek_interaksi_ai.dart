@@ -703,27 +703,42 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
                     ),
                   ),
                   const SizedBox(height: TokenJarak.j2),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        ('semua', 'Semua'),
-                        ('siap_ditebus', 'Siap Ditebus'),
-                        ('ditebus', 'Sudah Ditebus'),
-                        ('ditolak', 'Ditolak'),
-                      ].map((f) {
-                        return Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: ChoiceChip(
-                            label: Text(f.$2),
-                            selected: _filterStatusRiwayat == f.$1,
-                            selectedColor: AppColors.primaryTint,
-                            onSelected: (_) =>
-                                setState(() => _filterStatusRiwayat = f.$1),
-                          ),
-                        );
-                      }).toList(),
-                    ),
+                  BarisKartuFilter(
+                    nilaiAktif: _filterStatusRiwayat == 'semua'
+                        ? null
+                        : _filterStatusRiwayat,
+                    totalSemua: _riwayat.length,
+                    onPilih: (v) =>
+                        setState(() => _filterStatusRiwayat = v ?? 'semua'),
+                    item: [
+                      ItemKartuFilter(
+                        nilai: 'siap_ditebus',
+                        label: 'Siap Ditebus',
+                        jumlah: _riwayat
+                            .where((r) => '${r['status']}' == 'siap_ditebus')
+                            .length,
+                        warna: AppColors.info,
+                        latar: AppColors.infoBg,
+                      ),
+                      ItemKartuFilter(
+                        nilai: 'ditebus',
+                        label: 'Ditebus',
+                        jumlah: _riwayat
+                            .where((r) => '${r['status']}' == 'ditebus')
+                            .length,
+                        warna: AppColors.success,
+                        latar: AppColors.successBg,
+                      ),
+                      ItemKartuFilter(
+                        nilai: 'ditolak',
+                        label: 'Ditolak',
+                        jumlah: _riwayat
+                            .where((r) => '${r['status']}' == 'ditolak')
+                            .length,
+                        warna: AppColors.danger,
+                        latar: AppColors.dangerBg,
+                      ),
+                    ],
                   ),
                   const SizedBox(height: TokenJarak.j3),
                   if (tersaring.isEmpty)

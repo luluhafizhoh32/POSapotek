@@ -17,6 +17,7 @@ class LayarUtangPemasok extends ConsumerStatefulWidget {
 class _LayarUtangPemasokState extends ConsumerState<LayarUtangPemasok> {
   Map<String, dynamic>? _data;
   bool _memuat = true;
+  String? _filterStatus;
   String? _galat;
 
   @override
@@ -103,7 +104,33 @@ class _LayarUtangPemasokState extends ConsumerState<LayarUtangPemasok> {
                       nilai: formatRupiah(totalSisa),
                       catatan: '${daftar.length} faktur tercatat',
                     ),
-                    const SizedBox(height: TokenJarak.j4),
+                    const SizedBox(height: TokenJarak.j3),
+                    BarisKartuFilter(
+                      nilaiAktif: _filterStatus,
+                      totalSemua: daftar.length,
+                      onPilih: (v) => setState(() => _filterStatus = v),
+                      item: [
+                        ItemKartuFilter(
+                          nilai: 'belum_lunas',
+                          label: 'Belum Lunas',
+                          jumlah: daftar
+                              .where((u) => '${u['status']}' != 'lunas')
+                              .length,
+                          warna: AppColors.warning,
+                          latar: AppColors.warningBg,
+                        ),
+                        ItemKartuFilter(
+                          nilai: 'lunas',
+                          label: 'Lunas',
+                          jumlah: daftar
+                              .where((u) => '${u['status']}' == 'lunas')
+                              .length,
+                          warna: AppColors.success,
+                          latar: AppColors.successBg,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: TokenJarak.j3),
                     if (daftar.isEmpty)
                       const EmptyState(
                         ikon: LucideIcons.receipt,
@@ -112,7 +139,11 @@ class _LayarUtangPemasokState extends ConsumerState<LayarUtangPemasok> {
                             'Faktur pembelian tempo dari PBF akan muncul di sini.',
                       )
                     else
-                      ...daftar.map((u) {
+                      ...daftar.where((u) {
+                        if (_filterStatus == null) return true;
+                        final lunas = '${u['status']}' == 'lunas';
+                        return _filterStatus == 'lunas' ? lunas : !lunas;
+                      }).map((u) {
                         final status = u['status'] as String;
                         return Container(
                           margin: const EdgeInsets.only(bottom: TokenJarak.j3),

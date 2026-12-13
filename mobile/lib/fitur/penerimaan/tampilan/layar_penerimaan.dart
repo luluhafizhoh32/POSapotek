@@ -1237,26 +1237,66 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
             ),
           ),
           const SizedBox(height: TokenJarak.j2),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                ('semua', 'Semua (${_barang.length})'),
-                ('menipis', 'Stok Menipis ($stokMenipisCount)'),
-                ('keras', 'Obat Keras'),
-                ('bebas', 'Obat Bebas'),
-              ].map((f) {
-                return Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text(f.$2),
-                    selected: _filterStok == f.$1,
-                    selectedColor: AppColors.primaryTint,
-                    onSelected: (_) => setState(() => _filterStok = f.$1),
+          Row(
+            children: [
+              Expanded(
+                child: DropdownButtonFormField<String>(
+                  isExpanded: true,
+                  initialValue: (_filterStok == 'keras' || _filterStok == 'bebas')
+                      ? _filterStok
+                      : 'semua',
+                  decoration: const InputDecoration(
+                    labelText: 'Filter Golongan',
+                    isDense: true,
+                    contentPadding:
+                        EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                   ),
-                );
-              }).toList(),
-            ),
+                  items: const [
+                    DropdownMenuItem(value: 'semua', child: Text('Semua Golongan')),
+                    DropdownMenuItem(value: 'bebas', child: Text('Obat Bebas')),
+                    DropdownMenuItem(value: 'keras', child: Text('Obat Keras')),
+                  ],
+                  onChanged: (v) => setState(() => _filterStok = v ?? 'semua'),
+                ),
+              ),
+              if (_filterStok == 'menipis') ...[
+                const SizedBox(width: TokenJarak.j2),
+                TextButton.icon(
+                  onPressed: () => setState(() => _filterStok = 'semua'),
+                  icon: const Icon(LucideIcons.x, size: 14),
+                  label: const Text('Reset Menipis'),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: TokenJarak.j2),
+          Wrap(
+            spacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                _filterStok == 'menipis'
+                    ? 'Menampilkan: Stok Menipis ($stokMenipisCount)'
+                    : _filterStok == 'keras'
+                        ? 'Menampilkan: Obat Keras'
+                        : _filterStok == 'bebas'
+                            ? 'Menampilkan: Obat Bebas'
+                            : 'Menampilkan semua (${_barang.length})',
+                style: TokenTipografi.keterangan
+                    .copyWith(fontWeight: FontWeight.w600),
+              ),
+              if (_filterStok != 'semua')
+                InkWell(
+                  onTap: () => setState(() => _filterStok = 'semua'),
+                  child: Text(
+                    '· Tampilkan semua',
+                    style: TokenTipografi.keterangan.copyWith(
+                      color: AppColors.primary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+            ],
           ),
           const SizedBox(height: TokenJarak.j3),
           if (tersaring.isEmpty)

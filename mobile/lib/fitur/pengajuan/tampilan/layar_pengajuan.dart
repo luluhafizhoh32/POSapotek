@@ -102,74 +102,36 @@ class _LayarDaftarPengajuanState extends ConsumerState<LayarDaftarPengajuan> {
                 maxWidth: 880,
                 child: ListView(
                   children: [
-                    // Ringkasan 3 kartu status
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _KartuRingkasanStatus(
-                            label: 'Menunggu',
-                            jumlah: jumlahMenunggu,
-                            warna: AppColors.warning,
-                            latar: AppColors.warningBg,
-                            aktif: _filterStatus == 'menunggu',
-                            onTap: () => setState(() => _filterStatus =
-                                _filterStatus == 'menunggu'
-                                    ? 'semua'
-                                    : 'menunggu'),
-                          ),
+                    // Ringkasan 3 kartu status sekaligus filter (tanpa chip dobel)
+                    BarisKartuFilter(
+                      nilaiAktif:
+                          _filterStatus == 'semua' ? null : _filterStatus,
+                      totalSemua: _daftar.length,
+                      onPilih: (v) =>
+                          setState(() => _filterStatus = v ?? 'semua'),
+                      item: [
+                        ItemKartuFilter(
+                          nilai: 'menunggu',
+                          label: 'Menunggu',
+                          jumlah: jumlahMenunggu,
+                          warna: AppColors.warning,
+                          latar: AppColors.warningBg,
                         ),
-                        const SizedBox(width: TokenJarak.j2),
-                        Expanded(
-                          child: _KartuRingkasanStatus(
-                            label: 'Disahkan',
-                            jumlah: jumlahDisahkan,
-                            warna: AppColors.success,
-                            latar: AppColors.successBg,
-                            aktif: _filterStatus == 'disahkan',
-                            onTap: () => setState(() => _filterStatus =
-                                _filterStatus == 'disahkan'
-                                    ? 'semua'
-                                    : 'disahkan'),
-                          ),
+                        ItemKartuFilter(
+                          nilai: 'disahkan',
+                          label: 'Disahkan',
+                          jumlah: jumlahDisahkan,
+                          warna: AppColors.success,
+                          latar: AppColors.successBg,
                         ),
-                        const SizedBox(width: TokenJarak.j2),
-                        Expanded(
-                          child: _KartuRingkasanStatus(
-                            label: 'Ditolak',
-                            jumlah: jumlahDitolak,
-                            warna: AppColors.danger,
-                            latar: AppColors.dangerBg,
-                            aktif: _filterStatus == 'ditolak',
-                            onTap: () => setState(() => _filterStatus =
-                                _filterStatus == 'ditolak'
-                                    ? 'semua'
-                                    : 'ditolak'),
-                          ),
+                        ItemKartuFilter(
+                          nilai: 'ditolak',
+                          label: 'Ditolak',
+                          jumlah: jumlahDitolak,
+                          warna: AppColors.danger,
+                          latar: AppColors.dangerBg,
                         ),
                       ],
-                    ),
-                    const SizedBox(height: TokenJarak.j3),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          ('semua', 'Semua (${_daftar.length})'),
-                          ('menunggu', 'Menunggu ($jumlahMenunggu)'),
-                          ('disahkan', 'Disahkan ($jumlahDisahkan)'),
-                          ('ditolak', 'Ditolak ($jumlahDitolak)'),
-                        ].map((f) {
-                          return Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: ChoiceChip(
-                              label: Text(f.$2),
-                              selected: _filterStatus == f.$1,
-                              selectedColor: AppColors.primaryTint,
-                              onSelected: (_) =>
-                                  setState(() => _filterStatus = f.$1),
-                            ),
-                          );
-                        }).toList(),
-                      ),
                     ),
                     const SizedBox(height: TokenJarak.j3),
                     if (tersaring.isEmpty)
@@ -258,67 +220,6 @@ class _LayarDaftarPengajuanState extends ConsumerState<LayarDaftarPengajuan> {
                   ],
                 ),
               ),
-      ),
-    );
-  }
-}
-
-class _KartuRingkasanStatus extends StatelessWidget {
-  final String label;
-  final int jumlah;
-  final Color warna;
-  final Color latar;
-  final bool aktif;
-  final VoidCallback onTap;
-
-  const _KartuRingkasanStatus({
-    required this.label,
-    required this.jumlah,
-    required this.warna,
-    required this.latar,
-    required this.aktif,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: aktif ? latar : AppColors.surface,
-      borderRadius: BorderRadius.circular(TokenRadius.sedang),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(TokenRadius.sedang),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(TokenRadius.sedang),
-            border: Border.all(
-              color: aktif ? warna : AppColors.border,
-              width: aktif ? 1.5 : 1,
-            ),
-            boxShadow: AppShadows.card,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '$jumlah',
-                style: TokenTipografi.angkaTabular(TokenTipografi.judul)
-                    .copyWith(color: warna),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TokenTipografi.keterangan.copyWith(
-                  color: AppColors.textSecondary,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }

@@ -332,27 +332,59 @@ class _LayarRiwayatPenjualanState extends ConsumerState<LayarRiwayatPenjualan> {
                 ),
               ),
               const SizedBox(height: TokenJarak.j2),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
+              Row(
                 children: [
-                  for (final f in const [
-                    ('semua', 'Semua'),
-                    ('tunai', 'Tunai'),
-                    ('qris', 'QRIS'),
-                    ('debit', 'Debit'),
-                    ('transfer', 'Transfer'),
-                  ])
-                    ChoiceChip(
-                      label: Text(f.$2),
-                      selected: _filterCara == f.$1,
-                      onSelected: (_) {
-                        setState(() => _filterCara = f.$1);
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      isExpanded: true,
+                      initialValue: _filterCara,
+                      decoration: const InputDecoration(
+                        labelText: 'Metode Bayar',
+                        isDense: true,
+                        contentPadding:
+                            EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      ),
+                      items: const [
+                        DropdownMenuItem(value: 'semua', child: Text('Semua Metode')),
+                        DropdownMenuItem(value: 'tunai', child: Text('Tunai')),
+                        DropdownMenuItem(value: 'qris', child: Text('QRIS')),
+                        DropdownMenuItem(value: 'debit', child: Text('Debit')),
+                        DropdownMenuItem(value: 'transfer', child: Text('Transfer')),
+                      ],
+                      onChanged: (v) {
+                        setState(() => _filterCara = v ?? 'semua');
                         _muat(reset: true);
                       },
                     ),
+                  ),
                 ],
               ),
+              if (_filterCara != 'semua') ...[
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    Text(
+                      'Menampilkan: ${_filterCara.toUpperCase()} (${tersaring.length})',
+                      style: TokenTipografi.keterangan
+                          .copyWith(fontWeight: FontWeight.w600),
+                    ),
+                    InkWell(
+                      onTap: () {
+                        setState(() => _filterCara = 'semua');
+                        _muat(reset: true);
+                      },
+                      child: Text(
+                        '· Tampilkan semua',
+                        style: TokenTipografi.keterangan.copyWith(
+                          color: AppColors.primary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
               const SizedBox(height: TokenJarak.j3),
               // 3. Daftar transaksi atau KeadaanKosong
               if (_memuat)

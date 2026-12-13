@@ -761,3 +761,192 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
     );
   }
 }
+
+
+/// Definisi satu kartu filter status pada [BarisKartuFilter].
+class ItemKartuFilter {
+  final String nilai;
+  final String label;
+  final int jumlah;
+  final Color warna;
+  final Color latar;
+  final IconData? ikon;
+
+  const ItemKartuFilter({
+    required this.nilai,
+    required this.label,
+    required this.jumlah,
+    required this.warna,
+    required this.latar,
+    this.ikon,
+  });
+}
+
+/// Baris kartu ringkasan status yang sekaligus berfungsi sebagai filter daftar.
+/// Mengetuk kartu aktif kembali akan mereset filter (tampilkan semua).
+class BarisKartuFilter extends StatelessWidget {
+  final List<ItemKartuFilter> item;
+  final String? nilaiAktif;
+  final int totalSemua;
+  final ValueChanged<String?> onPilih;
+  final bool tampilRingkasanBaris;
+
+  const BarisKartuFilter({
+    super.key,
+    required this.item,
+    required this.nilaiAktif,
+    required this.totalSemua,
+    required this.onPilih,
+    this.tampilRingkasanBaris = true,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final aktifItem = nilaiAktif == null
+        ? null
+        : item.cast<ItemKartuFilter?>().firstWhere(
+              (e) => e?.nilai == nilaiAktif,
+              orElse: () => null,
+            );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            for (int i = 0; i < item.length; i++) ...[
+              if (i > 0) const SizedBox(width: TokenJarak.j2),
+              Expanded(
+                child: _KartuFilterTunggal(
+                  data: item[i],
+                  aktif: nilaiAktif == item[i].nilai,
+                  onTap: () => onPilih(
+                    nilaiAktif == item[i].nilai ? null : item[i].nilai,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+        if (tampilRingkasanBaris) ...[
+          const SizedBox(height: TokenJarak.j2),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                aktifItem != null
+                    ? 'Menampilkan: ${aktifItem.label} (${aktifItem.jumlah})'
+                    : 'Menampilkan semua ($totalSemua)',
+                style: TokenTipografi.keterangan.copyWith(
+                  color: AppColors.textSecondary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              if (aktifItem != null)
+                InkWell(
+                  borderRadius: BorderRadius.circular(TokenRadius.kecil),
+                  onTap: () => onPilih(null),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 6, vertical: 2),
+                    child: Text(
+                      '· Tampilkan semua',
+                      style: TokenTipografi.keterangan.copyWith(
+                        color: AppColors.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _KartuFilterTunggal extends StatelessWidget {
+  final ItemKartuFilter data;
+  final bool aktif;
+  final VoidCallback onTap;
+
+  const _KartuFilterTunggal({
+    required this.data,
+    required this.aktif,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: aktif,
+      label:
+          'Filter ${data.label}, ${data.jumlah} item, ${aktif ? "aktif" : "tidak aktif"}',
+      child: Material(
+        color: aktif ? data.latar : AppColors.surface,
+        borderRadius: BorderRadius.circular(TokenRadius.sedang),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(TokenRadius.sedang),
+          onTap: onTap,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 56),
+            padding: const EdgeInsets.symmetric(
+              horizontal: TokenJarak.j2,
+              vertical: TokenJarak.j2,
+            ),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(TokenRadius.sedang),
+              border: Border.all(
+                color: aktif ? data.warna : AppColors.border,
+                width: aktif ? 1.8 : 1,
+              ),
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          '${data.jumlah}',
+                          style: TokenTipografi.angkaTabular(
+                                  TokenTipografi.seksi)
+                              .copyWith(
+                            color: data.warna,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (aktif)
+                      Icon(LucideIcons.checkCircle2,
+                          size: 14, color: data.warna),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  data.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TokenTipografi.keterangan.copyWith(
+                    color: aktif ? data.warna : AppColors.textSecondary,
+                    fontWeight: aktif ? FontWeight.w700 : FontWeight.w500,
+                    fontSize: 11,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

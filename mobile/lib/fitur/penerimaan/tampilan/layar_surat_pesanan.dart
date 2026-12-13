@@ -19,6 +19,7 @@ class _LayarSuratPesananState extends ConsumerState<LayarSuratPesanan> {
   List<Map<String, dynamic>> _daftar = [];
   bool _memuat = true;
   String? _galat;
+  String? _filterStatus;
 
   @override
   void initState() {
@@ -79,22 +80,82 @@ class _LayarSuratPesananState extends ConsumerState<LayarSuratPesanan> {
                     )
                   : RefreshIndicator(
                       onRefresh: _muat,
-                      child: ListView.separated(
-                        padding: const EdgeInsets.all(TokenJarak.j4),
-                        itemCount: _daftar.length,
-                        separatorBuilder: (_, __) =>
-                            const SizedBox(height: TokenJarak.j3),
-                        itemBuilder: (ctx, i) {
-                          final sp = _daftar[i];
-                          final status = sp['status'] as String;
-                          final varian = switch (status) {
-                            'ditandatangani' || 'terpenuhi' =>
-                              VarianStatus.success,
-                            'dibagikan' => VarianStatus.info,
-                            'menunggu_ttd' => VarianStatus.warning,
-                            _ => VarianStatus.neutral,
-                          };
-                          return Container(
+                      child: Builder(
+                        builder: (ctx) {
+                          final menunggu = _daftar
+                              .where((s) => '${s['status']}' == 'menunggu_ttd')
+                              .length;
+                          final disetujui = _daftar
+                              .where((s) =>
+                                  '${s['status']}' == 'disetujui' ||
+                                  '${s['status']}' == 'ditandatangani')
+                              .length;
+                          final dikirim = _daftar
+                              .where((s) =>
+                                  '${s['status']}' == 'dikirim' ||
+                                  '${s['status']}' == 'dibagikan')
+                              .length;
+                          final tersaring = _filterStatus == null
+                              ? _daftar
+                              : _daftar.where((s) {
+                                  final st = '${s['status']}';
+                                  if (_filterStatus == 'menunggu_ttd') {
+                                    return st == 'menunggu_ttd';
+                                  }
+                                  if (_filterStatus == 'disetujui') {
+                                    return st == 'disetujui' ||
+                                        st == 'ditandatangani';
+                                  }
+                                  return st == 'dikirim' || st == 'dibagikan';
+                                }).toList();
+                          return ListView(
+                            padding: const EdgeInsets.all(TokenJarak.j4),
+                            children: [
+                              BarisKartuFilter(
+                                nilaiAktif: _filterStatus,
+                                totalSemua: _daftar.length,
+                                onPilih: (v) =>
+                                    setState(() => _filterStatus = v),
+                                item: [
+                                  ItemKartuFilter(
+                                    nilai: 'menunggu_ttd',
+                                    label: 'Menunggu TTD',
+                                    jumlah: menunggu,
+                                    warna: AppColors.warning,
+                                    latar: AppColors.warningBg,
+                                  ),
+                                  ItemKartuFilter(
+                                    nilai: 'disetujui',
+                                    label: 'Disetujui',
+                                    jumlah: disetujui,
+                                    warna: AppColors.success,
+                                    latar: AppColors.successBg,
+                                  ),
+                                  ItemKartuFilter(
+                                    nilai: 'dikirim',
+                                    label: 'Dikirim',
+                                    jumlah: dikirim,
+                                    warna: AppColors.info,
+                                    latar: AppColors.infoBg,
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: TokenJarak.j3),
+                              ...tersaring.map((sp) {
+                                final status = sp['status'] as String;
+                                final varian = switch (status) {
+                                  'ditandatangani' ||
+                                  'disetujui' ||
+                                  'terpenuhi' =>
+                                    VarianStatus.success,
+                                  'dibagikan' || 'dikirim' => VarianStatus.info,
+                                  'menunggu_ttd' => VarianStatus.warning,
+                                  _ => VarianStatus.neutral,
+                                };
+                                return Padding(
+                                  padding: const EdgeInsets.only(
+                                      bottom: TokenJarak.j3),
+                                  child: Container(
                             padding: const EdgeInsets.all(TokenJarak.j4),
                             decoration: BoxDecoration(
                               color: AppColors.surface,
@@ -146,6 +207,10 @@ class _LayarSuratPesananState extends ConsumerState<LayarSuratPesanan> {
                                 ),
                               ],
                             ),
+                          ),
+                        );
+                      }),
+                            ],
                           );
                         },
                       ),

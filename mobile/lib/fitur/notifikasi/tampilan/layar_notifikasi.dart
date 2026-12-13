@@ -26,6 +26,7 @@ class LayarNotifikasi extends ConsumerStatefulWidget {
 class _LayarNotifikasiState extends ConsumerState<LayarNotifikasi> {
   List<Map<String, dynamic>> _daftar = [];
   bool _memuat = true;
+  String? _filterStatus;
 
   @override
   void initState() {
@@ -56,6 +57,15 @@ class _LayarNotifikasiState extends ConsumerState<LayarNotifikasi> {
 
   @override
   Widget build(BuildContext context) {
+    final belumCount = _daftar.where((n) => n['dibaca_pada'] == null && n['dibaca'] != 1).length;
+    final sudahCount = _daftar.length - belumCount;
+    final tersaring = _filterStatus == null
+        ? _daftar
+        : _daftar.where((n) {
+            final belum = n['dibaca_pada'] == null && n['dibaca'] != 1;
+            return _filterStatus == 'belum' ? belum : !belum;
+          }).toList();
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Notifikasi'),
@@ -74,13 +84,38 @@ class _LayarNotifikasiState extends ConsumerState<LayarNotifikasi> {
                 )
               : PageContainer(
                   maxWidth: 760,
-                  child: ListView.separated(
-                    itemCount: _daftar.length,
-                    separatorBuilder: (_, __) =>
-                        const SizedBox(height: TokenJarak.j2),
-                    itemBuilder: (ctx, i) {
-                      final n = _daftar[i];
-                      final belumBaca = n['dibaca_pada'] == null;
+                  child: Column(
+                    children: [
+                      BarisKartuFilter(
+                        nilaiAktif: _filterStatus,
+                        totalSemua: _daftar.length,
+                        onPilih: (v) => setState(() => _filterStatus = v),
+                        item: [
+                          ItemKartuFilter(
+                            nilai: 'belum',
+                            label: 'Belum Dibaca',
+                            jumlah: belumCount,
+                            warna: AppColors.primary,
+                            latar: AppColors.primaryTint,
+                          ),
+                          ItemKartuFilter(
+                            nilai: 'sudah',
+                            label: 'Sudah Dibaca',
+                            jumlah: sudahCount,
+                            warna: AppColors.textSecondary,
+                            latar: AppColors.surfaceAlt,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: TokenJarak.j3),
+                      Expanded(
+                        child: ListView.separated(
+                          itemCount: tersaring.length,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: TokenJarak.j2),
+                          itemBuilder: (ctx, i) {
+                            final n = tersaring[i];
+                            final belumBaca = n['dibaca_pada'] == null && n['dibaca'] != 1;
                       return InkWell(
                         borderRadius: BorderRadius.circular(TokenRadius.besar),
                         onTap: () async {
@@ -147,6 +182,9 @@ class _LayarNotifikasiState extends ConsumerState<LayarNotifikasi> {
                         ),
                       );
                     },
+                        ),
+                      ),
+                    ],
                   ),
                 ),
     );

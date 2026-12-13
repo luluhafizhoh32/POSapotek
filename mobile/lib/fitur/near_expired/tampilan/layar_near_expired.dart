@@ -206,6 +206,7 @@ class _LayarDefektaState extends ConsumerState<LayarDefekta> {
   List<Map<String, dynamic>> _daftar = [];
   bool _memuat = true;
   String? _galat;
+  String? _filterStatus;
 
   @override
   void initState() {
@@ -276,6 +277,16 @@ class _LayarDefektaState extends ConsumerState<LayarDefekta> {
 
   @override
   Widget build(BuildContext context) {
+    final habisCount =
+        _daftar.where((d) => ((d['stok_total'] ?? 0) as num).toInt() == 0).length;
+    final menipisCount = _daftar.length - habisCount;
+    final tersaring = _filterStatus == null
+        ? _daftar
+        : _daftar.where((d) {
+            final habis = ((d['stok_total'] ?? 0) as num).toInt() == 0;
+            return _filterStatus == 'habis' ? habis : !habis;
+          }).toList();
+
     return Scaffold(
       appBar: AppBar(title: const Text('Defekta (Stok Menipis & Habis)')),
       body: RefreshIndicator(
@@ -299,35 +310,36 @@ class _LayarDefektaState extends ConsumerState<LayarDefekta> {
                     : ListView(
                         padding: const EdgeInsets.all(TokenJarak.j4),
                         children: [
-                          Container(
-                            padding: const EdgeInsets.all(TokenJarak.j3),
-                            margin: const EdgeInsets.only(bottom: TokenJarak.j3),
-                            decoration: BoxDecoration(
-                              color: AppColors.warningBg,
-                              borderRadius:
-                                  BorderRadius.circular(TokenRadius.sedang),
-                              border: Border.all(
-                                color: AppColors.warning.withValues(alpha: 0.3),
+                          BarisKartuFilter(
+                            nilaiAktif: _filterStatus,
+                            totalSemua: _daftar.length,
+                            onPilih: (v) => setState(() => _filterStatus = v),
+                            item: [
+                              ItemKartuFilter(
+                                nilai: 'habis',
+                                label: 'Habis',
+                                jumlah: habisCount,
+                                warna: AppColors.danger,
+                                latar: AppColors.dangerBg,
                               ),
-                            ),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Icon(LucideIcons.alertTriangle,
-                                    size: 16, color: AppColors.warning),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    'Menampilkan ${_daftar.length} barang yang stoknya habis atau kurang dari stok minimum. Ketuk barang untuk melihat saran pemesanan.',
-                                    style: TokenTipografi.keterangan.copyWith(
-                                      color: AppColors.textPrimary,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
+                              ItemKartuFilter(
+                                nilai: 'menipis',
+                                label: 'Menipis',
+                                jumlah: menipisCount,
+                                warna: AppColors.warning,
+                                latar: AppColors.warningBg,
+                              ),
+                            ],
                           ),
-                          ..._daftar.map((d) {
+                          const SizedBox(height: TokenJarak.j3),
+                          if (tersaring.isEmpty)
+                            const KeadaanKosong(
+                              ikon: LucideIcons.packageCheck,
+                              judul: 'Tidak ada barang pada kategori ini',
+                              deskripsi: 'Ketuk "Tampilkan semua" untuk melihat seluruh defekta.',
+                            )
+                          else
+                          ...tersaring.map((d) {
                             final stok = ((d['stok_total'] ?? 0) as num).toInt();
                             final minStok =
                                 ((d['stok_minimum'] ?? 0) as num).toInt();
