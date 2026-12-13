@@ -292,7 +292,13 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
                   style: TokenTipografi.subjudul),
               const SizedBox(height: TokenJarak.j2),
               ...obat.map((raw) {
-                final o = raw as Map<String, dynamic>;
+                final Map<String, dynamic> o = raw is Map
+                    ? Map<String, dynamic>.from(raw)
+                    : {
+                        'nama': raw?.toString() ?? '-',
+                        'dosis': 'Sesuai anjuran dokter',
+                        'jumlah': '1',
+                      };
                 return Container(
                   margin: const EdgeInsets.only(bottom: 8),
                   padding: const EdgeInsets.all(12),
@@ -305,26 +311,34 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '${o['nama']}',
+                        '${o['nama'] ?? '-'}',
                         style: TokenTipografi.dasar
                             .copyWith(fontWeight: FontWeight.w600),
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        '${o['dosis'] ?? '-'} · Jumlah: ${o['jumlah'] ?? '1'}',
+                        '${o['dosis'] ?? 'Sesuai anjuran dokter'} · Jumlah: ${o['jumlah'] ?? '1'}',
                         style: TokenTipografi.keterangan,
                       ),
                     ],
                   ),
                 );
               }),
+              if (r['catatan_klinis'] != null &&
+                  '${r['catatan_klinis']}'.trim().isNotEmpty) ...[
+                const SizedBox(height: TokenJarak.j2),
+                Text('Catatan Klinis: ${r['catatan_klinis']}',
+                    style: TokenTipografi.keterangan),
+              ],
               if (peringatan.isNotEmpty) ...[
                 const SizedBox(height: TokenJarak.j3),
                 Text('Catatan Interaksi AI (${peringatan.length})',
                     style: TokenTipografi.subjudul),
                 const SizedBox(height: TokenJarak.j2),
                 ...peringatan.map((raw) {
-                  final p = raw as Map<String, dynamic>;
+                  final Map<String, dynamic> p = raw is Map
+                      ? Map<String, dynamic>.from(raw)
+                      : {'judul': raw?.toString() ?? 'Peringatan Interaksi'};
                   return Container(
                     margin: const EdgeInsets.only(bottom: 8),
                     padding: const EdgeInsets.all(12),
@@ -340,10 +354,17 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
                           style: TokenTipografi.tabel
                               .copyWith(fontWeight: FontWeight.w700),
                         ),
-                        if (p['saran'] != null) ...[
+                        if (p['mekanisme'] != null &&
+                            '${p['mekanisme']}'.isNotEmpty) ...[
                           const SizedBox(height: 4),
-                          Text('${p['saran']}',
+                          Text('${p['mekanisme']}',
                               style: TokenTipografi.keterangan),
+                        ],
+                        if (p['saran'] != null && '${p['saran']}'.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text('Saran: ${p['saran']}',
+                              style: TokenTipografi.keterangan
+                                  .copyWith(fontWeight: FontWeight.w600)),
                         ],
                       ],
                     ),

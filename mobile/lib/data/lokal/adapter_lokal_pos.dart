@@ -6,6 +6,7 @@ import '../logika/akuntansi_logika.dart';
 import '../logika/fefo_logika.dart';
 import '../logika/interaksi_logika.dart';
 import '../logika/sandi_lokal.dart';
+import '../logika/validasi_request_lokal.dart';
 import 'generator_demo_lokal.dart';
 import 'mesin_lokal_db.dart';
 
@@ -565,6 +566,8 @@ class AdapterLokalPos implements HttpClientAdapter {
       }
 
       return _galat(404, 'TIDAK_DITEMUKAN', 'Endpoint lokal belum tersedia: $method $path');
+    } on GalatValidasiLokal catch (e) {
+      return _galat(400, e.kode, e.pesan);
     } catch (e) {
       return _galat(400, 'VALIDASI_GAGAL', e.toString());
     }
@@ -1090,6 +1093,14 @@ class AdapterLokalPos implements HttpClientAdapter {
         'bank_edc': p.readNullable<String>('bank_edc'),
         'resep_nomor': p.readNullable<String>('resep_nomor'),
         'resep_pasien': p.readNullable<String>('resep_pasien'),
+        'resep_dokter': p.readNullable<String>('resep_dokter'),
+        if (p.readNullable<String>('resep_nomor') != null &&
+            p.readNullable<String>('resep_nomor')!.isNotEmpty)
+          'resep': {
+            'nomor_resep': p.readNullable<String>('resep_nomor'),
+            'nama_pasien': p.readNullable<String>('resep_pasien'),
+            'nama_dokter': p.readNullable<String>('resep_dokter'),
+          },
         'baris': baris,
       }
     });
@@ -1178,11 +1189,13 @@ class AdapterLokalPos implements HttpClientAdapter {
     int apotekId,
     int kasirId,
     String kunci,
-    Map<String, dynamic> body,
+    Map<String, dynamic> bodyMentah,
   ) async {
-    final baris = ((body['baris'] as List?) ?? const []).cast<Map<String, dynamic>>();
-    final caraBayar = (body['cara_bayar'] ?? 'tunai').toString();
-    final uangDiterima = (body['uang_diterima'] as num?)?.toInt();
+    final body = validasiPayloadPenjualan(bodyMentah);
+    final baris = (body['baris'] as List).cast<Map<String, dynamic>>();
+    final caraBayar = body['cara_bayar'] as String;
+    final uangDiterima = body['uang_diterima'] as int?;
+    final resep = body['resep'] as Map<String, dynamic>?;
     final hariIni = _hariIni();
     final nowIso = _sekarang().toIso8601String();
 
@@ -1194,9 +1207,25 @@ class AdapterLokalPos implements HttpClientAdapter {
       for (final item in baris) {
         final brgId = (item['barang_id'] as num).toInt();
         final qty = (item['jumlah'] as num).toInt();
-        final brg = (await db.customSelect('SELECT harga_jual FROM barang WHERE id = ? AND apotek_id = ?',
-                variables: [Variable.withInt(brgId), Variable.withInt(apotekId)]).get())
-            .first;
+        final brgRows = await db.customSelect(
+          'SELECT nama, harga_jual, golongan FROM barang WHERE id = ? AND apotek_id = ?',
+          variables: [Variable.withInt(brgId), Variable.withInt(apotekId)],
+        ).get();
+        if (brgRows.isEmpty) {
+          throw const GalatValidasiLokal('Barang tidak ditemukan.');
+        }
+        final brg = brgRows.first;
+        final gol = brg.read<String>('golongan');
+        if ((gol == 'keras' ||
+                gol == 'prekursor' ||
+                gol == 'psikotropika' ||
+                gol == 'narkotika') &&
+            resep == null) {
+          throw GalatValidasiLokal(
+            'Obat golongan $gol (${brg.read<String>('nama')}) wajib menyertakan data resep dokter.',
+            kode: 'RESEP_WAJIB',
+          );
+        }
         final btRows = await db.customSelect(
           'SELECT * FROM batch_barang WHERE barang_id = ? AND apotek_id = ?',
           variables: [Variable.withInt(brgId), Variable.withInt(apotekId)],
@@ -1233,8 +1262,8 @@ class AdapterLokalPos implements HttpClientAdapter {
       final nomor = await db.buatNomorUrut('PJ', waktu: _sekarang());
       final penId = await db.customInsert(
         '''INSERT INTO penjualan
-           (uuid, apotek_id, nomor, kunci_idempoten, waktu, kasir_id, cara_bayar, total, total_hpp, uang_diterima, kembalian, referensi_pembayaran, bank_edc, resep_nomor, resep_pasien)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+           (uuid, apotek_id, nomor, kunci_idempoten, waktu, kasir_id, cara_bayar, total, total_hpp, uang_diterima, kembalian, referensi_pembayaran, bank_edc, resep_nomor, resep_pasien, resep_dokter)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
         variables: [
           Variable.withString(_uuid.v4()),
           Variable.withInt(apotekId),
@@ -1253,12 +1282,15 @@ class AdapterLokalPos implements HttpClientAdapter {
           body['bank_edc'] == null
               ? const Variable<String>(null)
               : Variable.withString('${body['bank_edc']}'),
-          body['resep_nomor'] == null
+          resep == null
               ? const Variable<String>(null)
-              : Variable.withString('${body['resep_nomor']}'),
-          body['resep_pasien'] == null
+              : Variable.withString('${resep['nomor_resep']}'),
+          resep == null
               ? const Variable<String>(null)
-              : Variable.withString('${body['resep_pasien']}'),
+              : Variable.withString('${resep['nama_pasien']}'),
+          resep == null
+              ? const Variable<String>(null)
+              : Variable.withString('${resep['nama_dokter']}'),
         ],
       );
 
@@ -1815,8 +1847,9 @@ class AdapterLokalPos implements HttpClientAdapter {
   }
 
   Future<ResponseBody> _handleSimpanResep(
-      int apotekId, int userId, Map<String, dynamic> body,
+      int apotekId, int userId, Map<String, dynamic> bodyMentah,
       {required bool ditolak}) async {
+    final body = validasiPayloadResep(bodyMentah, ditolak: ditolak);
     final noResep = await db.buatNomorUrut('RSP', waktu: _sekarang());
     final nowIso = _sekarang().toIso8601String();
     final id = await db.customInsert(
@@ -1831,8 +1864,8 @@ class AdapterLokalPos implements HttpClientAdapter {
         Variable.withString('${body['nama_pasien']}'),
         body['usia_pasien'] == null ? const Variable<int>(null) : Variable.withInt((body['usia_pasien'] as num).toInt()),
         Variable.withString('${body['satuan_usia'] ?? 'tahun'}'),
-        Variable.withString(jsonEncode(body['daftar_obat'] ?? const [])),
-        Variable.withString(jsonEncode(body['peringatan_ai'] ?? const [])),
+        Variable.withString(jsonEncode(body['daftar_obat'])),
+        Variable.withString(jsonEncode(body['peringatan_ai'])),
         body['catatan_klinis'] == null ? const Variable<String>(null) : Variable.withString('${body['catatan_klinis']}'),
         Variable.withString(ditolak ? 'ditolak' : 'siap_ditebus'),
         body['alasan_penolakan'] == null ? const Variable<String>(null) : Variable.withString('${body['alasan_penolakan']}'),

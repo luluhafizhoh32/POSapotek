@@ -130,7 +130,8 @@ class MesinLokalDb extends GeneratedDatabase {
         referensi_pembayaran TEXT,
         bank_edc TEXT,
         resep_nomor TEXT,
-        resep_pasien TEXT
+        resep_pasien TEXT,
+        resep_dokter TEXT
       )''',
       '''CREATE TABLE IF NOT EXISTS baris_penjualan (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -340,11 +341,64 @@ class MesinLokalDb extends GeneratedDatabase {
     for (final alter in const [
       'ALTER TABLE penjualan ADD COLUMN resep_nomor TEXT',
       'ALTER TABLE penjualan ADD COLUMN resep_pasien TEXT',
+      'ALTER TABLE penjualan ADD COLUMN resep_dokter TEXT',
     ]) {
       try {
         await customStatement(alter);
       } catch (_) {}
     }
+    await migrasikanFormatResepLama();
+  }
+
+  /// Migrasi data resep lama yang elemen daftar_obat/peringatan_ai masih berupa teks polos
+  /// menjadi objek terstruktur sesuai format backend.
+  Future<void> migrasikanFormatResepLama() async {
+    try {
+      final rows = await customSelect(
+        'SELECT id, daftar_obat_json, peringatan_ai_json FROM resep_terverifikasi',
+      ).get();
+      for (final r in rows) {
+        final id = r.read<int>('id');
+        bool berubah = false;
+        final obatRaw = jsonDecode(r.read<String>('daftar_obat_json'));
+        final obatBaru = <Map<String, dynamic>>[];
+        if (obatRaw is List) {
+          for (final item in obatRaw) {
+            if (item is Map) {
+              obatBaru.add(Map<String, dynamic>.from(item));
+            } else {
+              berubah = true;
+              obatBaru.add({
+                'nama': item?.toString() ?? '-',
+                'dosis': 'Sesuai anjuran dokter',
+                'jumlah': '1',
+              });
+            }
+          }
+        }
+        final perRaw = jsonDecode(r.read<String>('peringatan_ai_json'));
+        final perBaru = <Map<String, dynamic>>[];
+        if (perRaw is List) {
+          for (final p in perRaw) {
+            if (p is Map) {
+              perBaru.add(Map<String, dynamic>.from(p));
+            } else {
+              berubah = true;
+              perBaru.add({
+                'judul': p?.toString() ?? 'Peringatan Interaksi',
+                'tingkat': 'sedang',
+              });
+            }
+          }
+        }
+        if (berubah) {
+          await customStatement(
+            'UPDATE resep_terverifikasi SET daftar_obat_json = ?, peringatan_ai_json = ? WHERE id = ?',
+            [jsonEncode(obatBaru), jsonEncode(perBaru), id],
+          );
+        }
+      }
+    } catch (_) {}
   }
 
   /// Apakah apotek lokal sudah pernah diinisialisasi.

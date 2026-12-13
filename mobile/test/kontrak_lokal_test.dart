@@ -139,7 +139,9 @@ void main() {
     final rsp = await dio.post('/resep-terverifikasi', data: {
       'nama_dokter': 'dr. Uji',
       'nama_pasien': 'Tn. Uji',
-      'daftar_obat': ['Obat Uji Jam'],
+      'daftar_obat': [
+        {'nama': 'Obat Uji Jam', 'dosis': '3x1', 'jumlah': '1'},
+      ],
     });
     final rspId = (rsp.data['data'] as Map)['id'] as int;
     await dio.post('/resep-terverifikasi/$rspId/tebus', data: {'penjualan_id': 1});
@@ -272,6 +274,83 @@ void main() {
           .data['data'] as Map<String, dynamic>;
       final insight = (await dio.get('/ai/insight')).data['data'] as Map<String, dynamic>;
       expect((insight['ringkasan'] as Map)['laba_bulan_ini'], equals(lr['laba_bersih']));
+    });
+
+    test('Validasi lokal: resep string ditolak 400, obat keras tanpa resep ditolak RESEP_WAJIB', () async {
+      // 1. daftar_obat berupa string biasa harus ditolak 400 VALIDASI_GAGAL
+      final badResep = await dio.post('/resep-terverifikasi', data: {
+        'nama_dokter': 'dr. Uji',
+        'nama_pasien': 'Tn. Uji',
+        'daftar_obat': ['Parasetamol 500mg'],
+      });
+      expect(badResep.statusCode, equals(400));
+      expect(((badResep.data as Map)['galat'] as Map)['kode'], equals('VALIDASI_GAGAL'));
+
+      // 2. daftar_obat objek valid diterima 201
+      final okResep = await dio.post('/resep-terverifikasi', data: {
+        'nama_dokter': 'dr. Uji',
+        'nama_pasien': 'Tn. Uji',
+        'daftar_obat': [
+          {'nama': 'Parasetamol 500mg', 'dosis': '3x1', 'jumlah': '1 strip'},
+        ],
+        'peringatan_ai': [
+          {'judul': 'Aman', 'tingkat': 'rendah', 'mekanisme': '-', 'saran': 'Minum sesudah makan'},
+        ],
+      });
+      expect(okResep.statusCode, equals(201));
+
+      // 3. Buat obat golongan keras + stok
+      final brgKeras = await dio.post('/barang', data: {
+        'kode': 'KRS-VAL-01',
+        'nama': 'Amoksisilin Uji Validasi',
+        'kategori': 'generik',
+        'golongan': 'keras',
+        'satuan': 'strip',
+        'harga_beli_referensi': 5000,
+        'harga_jual': 9000,
+        'stok_minimum': 2,
+        'stok_awal': {
+          'nomor_batch': 'BKRS-01',
+          'tanggal_kedaluwarsa': '2028-12-31',
+          'jumlah': 10,
+          'harga_beli': 5000,
+        },
+      });
+      expect(brgKeras.statusCode, equals(201));
+      final brgKerasId = (brgKeras.data['data'] as Map)['id'] as int;
+
+      // 4. Penjualan obat keras tanpa resep ditolak 400 RESEP_WAJIB
+      final noResep = await dio.post('/penjualan', data: {
+        'metode_pembayaran': 'tunai',
+        'jumlah_bayar': 10000,
+        'baris': [
+          {'barang_id': brgKerasId, 'jumlah': 1, 'harga_satuan': 9000},
+        ],
+      });
+      expect(noResep.statusCode, equals(400));
+      expect(((noResep.data as Map)['galat'] as Map)['kode'], equals('RESEP_WAJIB'));
+
+      // 5. Penjualan obat keras DENGAN objek resep berhasil 201 & detail memuat resep
+      final withResep = await dio.post('/penjualan', data: {
+        'metode_pembayaran': 'tunai',
+        'jumlah_bayar': 10000,
+        'baris': [
+          {'barang_id': brgKerasId, 'jumlah': 1, 'harga_satuan': 9000},
+        ],
+        'resep': {
+          'nomor_resep': 'RSP-VAL-001',
+          'nama_dokter': 'dr. Dewi',
+          'nama_pasien': 'Ibu Ani',
+          'tanggal_resep': '2026-12-13',
+        },
+      });
+      expect(withResep.statusCode, equals(201));
+      final pId = (withResep.data['data'] as Map)['id'] as int;
+      final det = await dio.get('/penjualan/$pId');
+      expect(det.statusCode, equals(200));
+      final detData = det.data['data'] as Map<String, dynamic>;
+      expect((detData['resep'] as Map)['nomor_resep'], equals('RSP-VAL-001'));
+      expect((detData['resep'] as Map)['nama_dokter'], equals('dr. Dewi'));
     });
   });
 }

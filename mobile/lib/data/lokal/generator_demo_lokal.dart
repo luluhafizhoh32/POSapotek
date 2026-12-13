@@ -561,29 +561,45 @@ class GeneratorDemoLokal {
           final obatKodes = (pk['obat'] as List).cast<String>();
           final jmls = (pk['jumlah'] as List).cast<int>();
           final barisJual = <Map<String, dynamic>>[];
-          final namaObat = <String>[];
+          final daftarObatObj = <Map<String, dynamic>>[];
           bool cukup = true;
           for (int i = 0; i < obatKodes.length; i++) {
-            final bid = obatIdByKode[obatKodes[i]]!;
+            final kodeOb = obatKodes[i];
+            final bid = obatIdByKode[kodeOb]!;
             if (await stokTersedia(bid, tglIso) < jmls[i]) {
               cukup = false;
               break;
             }
             barisJual.add({'barang_id': bid, 'jumlah': jmls[i]});
-            namaObat.add(obatByKode[obatKodes[i]]!['nama'] as String);
+            daftarObatObj.add({
+              'barang_id': bid,
+              'nama': obatByKode[kodeOb]!['nama'],
+              'dosis': kodeOb.startsWith('SMV') ? '1x1 malam sebelum tidur' : '1x1 pagi sesudah makan',
+              'jumlah': '${jmls[i]} ${obatByKode[kodeOb]!['satuan']}',
+            });
           }
           if (!cukup) continue;
 
+          final namaDokter = dokterList[rng.nextInt(dokterList.length)];
           final resRsp = await _cekOk(
             await dioApa.post('/resep-terverifikasi', data: {
-              'nama_dokter': dokterList[rng.nextInt(dokterList.length)],
+              'nama_dokter': namaDokter,
               'nama_pasien': pk['nama'],
               'usia_pasien': pk['usia'],
               'satuan_usia': 'tahun',
-              'daftar_obat': namaObat,
+              'daftar_obat': daftarObatObj,
               'peringatan_ai': obatKodes.contains('SMV-20') && obatKodes.contains('AML-5')
-                  ? ['Simvastatin + Amlodipin (sedang): pantau nyeri otot']
-                  : const <String>[],
+                  ? [
+                      {
+                        'judul': 'Simvastatin + Amlodipin',
+                        'tingkat': 'sedang',
+                        'mekanisme':
+                            'Amlodipin meningkatkan paparan sistemik simvastatin sehingga meningkatkan risiko nyeri otot (miopati).',
+                        'saran':
+                            'Konfirmasi ke dokter penulis resep terkait pemakaian bersamaan, serta edukasi pasien untuk melapor bila muncul nyeri otot atau kram.',
+                      }
+                    ]
+                  : const <Map<String, dynamic>>[],
               'catatan_klinis': pk['catatan'],
             }),
             'resep kronis',
@@ -595,8 +611,12 @@ class GeneratorDemoLokal {
               'cara_bayar': bayar.cara,
               if (bayar.ref != null) 'referensi_pembayaran': bayar.ref,
               if (bayar.bankEdc != null) 'bank_edc': bayar.bankEdc,
-              'resep_nomor': resRsp['nomor_resep'],
-              'resep_pasien': pk['nama'],
+              'resep': {
+                'nomor_resep': resRsp['nomor_resep'],
+                'nama_dokter': namaDokter,
+                'nama_pasien': pk['nama'],
+                'tanggal_resep': tglIso,
+              },
               'baris': barisJual,
             }),
             'tebus resep kronis',
@@ -620,28 +640,35 @@ class GeneratorDemoLokal {
           waktuSimulasi = buatWaktuTransaksi(tgl, adalahHariIni, rIdx + 2, 48);
 
           final barisJual = <Map<String, dynamic>>[];
-          final namaObat = <String>[];
+          final daftarObatObj = <Map<String, dynamic>>[];
           bool cukup = true;
           for (int i = 0; i < paket.$1.length; i++) {
-            final bid = obatIdByKode[paket.$1[i]]!;
+            final kodeOb = paket.$1[i];
+            final bid = obatIdByKode[kodeOb]!;
             if (await stokTersedia(bid, tglIso) < paket.$2[i]) {
               cukup = false;
               break;
             }
             barisJual.add({'barang_id': bid, 'jumlah': paket.$2[i]});
-            namaObat.add(obatByKode[paket.$1[i]]!['nama'] as String);
+            daftarObatObj.add({
+              'barang_id': bid,
+              'nama': obatByKode[kodeOb]!['nama'],
+              'dosis': i == 0 ? '3x1 sesudah makan, habiskan' : '3x1 bila perlu sesudah makan',
+              'jumlah': '${paket.$2[i]} ${obatByKode[kodeOb]!['satuan']}',
+            });
           }
           if (!cukup) continue;
 
+          final namaDokter = adalahAnak
+              ? dokterList.last
+              : dokterList[rng.nextInt(dokterList.length - 1)];
           final resRsp = await _cekOk(
             await dioApa.post('/resep-terverifikasi', data: {
-              'nama_dokter': adalahAnak
-                  ? dokterList.last
-                  : dokterList[rng.nextInt(dokterList.length - 1)],
+              'nama_dokter': namaDokter,
               'nama_pasien': pasien['nama'],
               'usia_pasien': pasien['usia'],
               'satuan_usia': 'tahun',
-              'daftar_obat': namaObat,
+              'daftar_obat': daftarObatObj,
               'catatan_klinis': paket.$3,
             }),
             'resep akut',
@@ -653,8 +680,12 @@ class GeneratorDemoLokal {
               'cara_bayar': bayar.cara,
               if (bayar.ref != null) 'referensi_pembayaran': bayar.ref,
               if (bayar.bankEdc != null) 'bank_edc': bayar.bankEdc,
-              'resep_nomor': resRsp['nomor_resep'],
-              'resep_pasien': pasien['nama'],
+              'resep': {
+                'nomor_resep': resRsp['nomor_resep'],
+                'nama_dokter': namaDokter,
+                'nama_pasien': pasien['nama'],
+                'tanggal_resep': tglIso,
+              },
               'baris': barisJual,
             }),
             'tebus resep akut',
@@ -677,8 +708,30 @@ class GeneratorDemoLokal {
               'nama_pasien': d == 35 ? 'Tn. Rahmat Hidayat' : 'Ny. Kartini Wijaya',
               'usia_pasien': 61,
               'satuan_usia': 'tahun',
-              'daftar_obat': ['Simvastatin 20 mg', 'Klaritromisin 500 mg'],
-              'peringatan_ai': ['Simvastatin + Klaritromisin (tinggi): risiko miopati/rabdomiolisis'],
+              'daftar_obat': [
+                {
+                  'barang_id': obatIdByKode['SMV-20'],
+                  'nama': 'Simvastatin 20 mg',
+                  'dosis': '1x1 malam sebelum tidur',
+                  'jumlah': '3 strip',
+                },
+                {
+                  'barang_id': obatIdByKode['KLR-500'],
+                  'nama': 'Klaritromisin 500 mg',
+                  'dosis': '2x1 selama 5 hari',
+                  'jumlah': '1 strip',
+                },
+              ],
+              'peringatan_ai': [
+                {
+                  'judul': 'Simvastatin + Klaritromisin',
+                  'tingkat': 'tinggi',
+                  'mekanisme':
+                      'Klaritromisin menghambat enzim CYP3A4 sehingga kadar statin meningkat tajam dan memicu risiko miopati serta rabdomiolisis.',
+                  'saran':
+                      'Konfirmasi ke dokter penulis resep sebelum diserahkan (pertimbangkan penundaan statin sementara atau penggantian antibiotik).',
+                }
+              ],
               'alasan_penolakan':
                   'Interaksi obat berisiko tinggi (Simvastatin + Klaritromisin), perlu konfirmasi dokter untuk penggantian antibiotik.',
             }),
