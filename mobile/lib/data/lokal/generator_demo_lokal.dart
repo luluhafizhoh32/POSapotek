@@ -7,6 +7,30 @@ import 'package:flutter/services.dart';
 import 'adapter_lokal_pos.dart';
 import 'mesin_lokal_db.dart';
 
+class BarisLabaRugiBulan {
+  final String periode;
+  final bool bulanPenuh;
+  final int omzet;
+  final int hpp;
+  final int labaKotor;
+  final double persenLabaKotor;
+  final int beban;
+  final int labaBersih;
+  final double persenLabaBersih;
+
+  const BarisLabaRugiBulan({
+    required this.periode,
+    required this.bulanPenuh,
+    required this.omzet,
+    required this.hpp,
+    required this.labaKotor,
+    required this.persenLabaKotor,
+    required this.beban,
+    required this.labaBersih,
+    required this.persenLabaBersih,
+  });
+}
+
 class RingkasanDemoHasil {
   final int jumlahBarang;
   final int jumlahTransaksi;
@@ -17,10 +41,12 @@ class RingkasanDemoHasil {
   final int omzetHarianMin;
   final int omzetHarianRata;
   final int omzetHarianMaks;
+  final int rataNilaiTransaksi;
   final int trxHarian30Min;
   final int trxHarian30Rata;
   final int trxHarian30Maks;
   final Map<String, int> komposisiBayar;
+  final List<BarisLabaRugiBulan> tabelLabaRugi;
   final Map<String, int> labaPerBulan;
   final int labaBulanIni;
   final int jumlahUtangAktif;
@@ -40,10 +66,12 @@ class RingkasanDemoHasil {
     required this.omzetHarianMin,
     required this.omzetHarianRata,
     required this.omzetHarianMaks,
+    required this.rataNilaiTransaksi,
     required this.trxHarian30Min,
     required this.trxHarian30Rata,
     required this.trxHarian30Maks,
     required this.komposisiBayar,
+    required this.tabelLabaRugi,
     required this.labaPerBulan,
     required this.labaBulanIni,
     required this.jumlahUtangAktif,
@@ -56,27 +84,35 @@ class RingkasanDemoHasil {
 
   String ringkasanSingkatUi() {
     final detik = (durasiMs / 1000).toStringAsFixed(1);
-    return 'Data demo 90 hari siap dalam $detik detik:\n'
+    return 'Data demo 3 bulan terakhir siap dalam $detik detik:\n'
         '• $jumlahBarang obat · $jumlahTransaksi transaksi · $jumlahResep resep ($jumlahPasienKronis pasien kronis)\n'
-        '• Omzet harian rata-rata Rp ${_rp(omzetHarianRata)} (total Rp ${_rp(omzetTotal)})\n'
+        '• Omzet rata-rata Rp ${_rp(omzetHarianRata)}/hari (rata-rata Rp ${_rp(rataNilaiTransaksi)}/trx)\n'
         '• Defekta: $jumlahDefekta · Near-Expired: $jumlahNearExpired · Utang PBF aktif: $jumlahUtangAktif';
   }
 
   String laporanKualitasTeks() {
     final buf = StringBuffer();
-    buf.writeln('=== LAPORAN KUALITAS DATA DEMO 90 HARI ===');
+    buf.writeln('=== LAPORAN KUALITAS DATA DEMO (3 BULAN TERAKHIR) ===');
     buf.writeln('Durasi generate        : ${(durasiMs / 1000).toStringAsFixed(2)} detik');
     buf.writeln('Katalog obat           : $jumlahBarang obat');
-    buf.writeln('Total transaksi (90h)  : $jumlahTransaksi transaksi');
+    buf.writeln('Total transaksi        : $jumlahTransaksi transaksi (rata-rata Rp ${_rp(rataNilaiTransaksi)}/trx)');
     buf.writeln('Trx/hari (30h terakhir): min $trxHarian30Min / rata $trxHarian30Rata / maks $trxHarian30Maks');
-    buf.writeln('Omzet total (90h)      : Rp ${_rp(omzetTotal)}');
+    buf.writeln('Omzet total            : Rp ${_rp(omzetTotal)}');
     buf.writeln('Omzet harian           : min Rp ${_rp(omzetHarianMin)} / rata Rp ${_rp(omzetHarianRata)} / maks Rp ${_rp(omzetHarianMaks)}');
     buf.writeln('Resep                  : $jumlahResep total ($jumlahResepDitolak ditolak interaksi tinggi, $jumlahPasienKronis pasien kronis)');
     buf.writeln('Komposisi metode bayar : ${komposisiBayar.entries.map((e) => '${e.key}=${e.value}%').join(', ')}');
-    buf.writeln('Laba bersih per bulan  : ${labaPerBulan.entries.map((e) => '${e.key}: Rp ${_rp(e.value)}').join(' | ')}');
     buf.writeln('Utang PBF aktif        : $jumlahUtangAktif faktur (Rp ${_rp(totalUtangAktif)})');
     buf.writeln('Defekta / Near-Expired : $jumlahDefekta barang / $jumlahNearExpired batch');
     buf.writeln('AI Demand Forecast     : $jumlahForecast barang');
+    buf.writeln('');
+    buf.writeln('--- TABEL LABA RUGI PER BULAN ---');
+    buf.writeln('Periode   | Status   | Omzet          | HPP            | LK%   | Beban          | Laba Bersih    | LB%');
+    for (final b in tabelLabaRugi) {
+      final st = b.bulanPenuh ? 'Penuh   ' : 'Berjalan';
+      buf.writeln(
+        '${b.periode}   | $st | Rp ${_rp(b.omzet).padLeft(11)} | Rp ${_rp(b.hpp).padLeft(11)} | ${b.persenLabaKotor.toStringAsFixed(1).padLeft(4)}% | Rp ${_rp(b.beban).padLeft(11)} | Rp ${_rp(b.labaBersih).padLeft(11)} | ${b.persenLabaBersih.toStringAsFixed(1).padLeft(4)}%',
+      );
+    }
     return buf.toString();
   }
 
@@ -101,6 +137,7 @@ class RingkasanDemoHasil {
         'omzet_harian_min': omzetHarianMin,
         'omzet_harian_rata': omzetHarianRata,
         'omzet_harian_maks': omzetHarianMaks,
+        'rata_nilai_transaksi': rataNilaiTransaksi,
         'trx_harian_30_min': trxHarian30Min,
         'trx_harian_30_rata': trxHarian30Rata,
         'trx_harian_30_maks': trxHarian30Maks,
@@ -116,8 +153,7 @@ class RingkasanDemoHasil {
       };
 }
 
-/// Generator data demo 90 hari yang realistis, deterministik (`Random(2026)`),
-/// dan seluruh transaksinya berjalan melalui logika bisnis `AdapterLokalPos`.
+/// Generator data demo 3 bulan penuh + bulan berjalan yang realistis dan deterministik (`Random(2026)`).
 class GeneratorDemoLokal {
   final MesinLokalDb db;
 
@@ -142,7 +178,6 @@ class GeneratorDemoLokal {
     }
   }
 
-  /// Menghapus data demo lama (jika ada) lalu mengisi skenario 90 hari sampai saat ini.
   Future<RingkasanDemoHasil> jalankan({
     required int apotekId,
     DateTime? tanggalAcuan,
@@ -151,7 +186,9 @@ class GeneratorDemoLokal {
     final sw = Stopwatch()..start();
     final acuan = tanggalAcuan ?? DateTime.now();
     final hariAkhir = DateTime(acuan.year, acuan.month, acuan.day);
-    final hariAwal = hariAkhir.subtract(const Duration(days: 89));
+    // Mulai pada tanggal 1, tiga bulan sebelum bulan berjalan (3 bulan penuh + bulan berjalan)
+    final hariAwal = DateTime(acuan.year, acuan.month - 3, 1);
+    final totalHari = hariAkhir.difference(hariAwal).inDays + 1;
 
     final skenario = await muatSkenarioJson();
     final seed = (skenario['seed_acak'] as num?)?.toInt() ?? 2026;
@@ -183,7 +220,7 @@ class GeneratorDemoLokal {
     final dioApa = await buatDioPeran('apa');
     final dioKasir = await buatDioPeran('kasir');
 
-    // 1. Saldo awal, pemasok, katalog 30 obat, aset tetap & anggaran (dalam 1 transaksi awal)
+    // 1. Saldo awal, pemasok, katalog 42 obat, aset tetap & anggaran
     final pemasokByKode = <String, int>{};
     final obatList = (skenario['obat'] as List).cast<Map<String, dynamic>>();
     final obatByKode = <String, Map<String, dynamic>>{};
@@ -193,8 +230,8 @@ class GeneratorDemoLokal {
     await db.transaction(() async {
       await _cekOk(
         await dioOwner.post('/saldo-awal', data: {
-          'kas': 55000000,
-          'bank': 95000000,
+          'kas': 65000000,
+          'bank': 120000000,
           'utang': 0,
         }),
         'saldo-awal',
@@ -235,7 +272,6 @@ class GeneratorDemoLokal {
         obatByKode[kode] = {...o, 'id': id};
       }
 
-      // Aset tetap & anggaran bulan berjalan
       for (final a in ((skenario['aset_tetap'] as List?) ?? const [])) {
         final m = a as Map<String, dynamic>;
         await _cekOk(
@@ -260,23 +296,33 @@ class GeneratorDemoLokal {
       }
     });
 
-    onProgres?.call('Membuat riwayat transaksi 90 hari...', 0.12);
+    onProgres?.call('Membuat riwayat transaksi 3 bulan terakhir...', 0.12);
 
-    final otcFast = obatList
-        .where((o) =>
-            (o['golongan'] == 'bebas' || o['golongan'] == 'bebas_terbatas') &&
-            o['kecepatan'] == 'fast')
+    // Kelompokkan OTC sesuai kalibrasi (murah 45%, menengah 35%, premium 20%)
+    final otcMurah = obatList
+        .where((o) => (o['golongan'] == 'bebas' || o['golongan'] == 'bebas_terbatas') && o['kelompok'] == 'murah')
         .toList();
-    final otcSedang = obatList
-        .where((o) =>
-            (o['golongan'] == 'bebas' || o['golongan'] == 'bebas_terbatas') &&
-            o['kecepatan'] != 'fast')
+    final otcMenengah = obatList
+        .where((o) => (o['golongan'] == 'bebas' || o['golongan'] == 'bebas_terbatas') && o['kelompok'] == 'menengah')
         .toList();
-    final otcHujan = obatList
-        .where((o) =>
-            (o['golongan'] == 'bebas' || o['golongan'] == 'bebas_terbatas') &&
-            o['musiman'] == 'hujan')
+    final otcPremium = obatList
+        .where((o) => (o['golongan'] == 'bebas' || o['golongan'] == 'bebas_terbatas') && o['kelompok'] == 'premium')
         .toList();
+
+    Map<String, dynamic> pilihDariKelompok(List<Map<String, dynamic>> pool, bool musimHujan) {
+      if (!musimHujan) return pool[rng.nextInt(pool.length)];
+      // Bobot +30% untuk item musiman hujan di dalam kelompok yang sama
+      double totalBobot = 0;
+      for (final o in pool) {
+        totalBobot += (o['musiman'] == 'hujan') ? 1.3 : 1.0;
+      }
+      double target = rng.nextDouble() * totalBobot;
+      for (final o in pool) {
+        target -= (o['musiman'] == 'hujan') ? 1.3 : 1.0;
+        if (target <= 0) return o;
+      }
+      return pool.last;
+    }
 
     final dokterList = (skenario['dokter'] as List).cast<String>();
     final pasienFiktif =
@@ -295,10 +341,9 @@ class GeneratorDemoLokal {
     final expiredEd =
         hariAwal.add(const Duration(days: 55)).toIso8601String().substring(0, 10);
 
-    // 3 barang yang sengaja dibiarkan defekta di 18 hari terakhir
     const biarDefekta = {'ALP-100', 'BTD-30', 'KLR-500'};
-    // 2 hari sepi sengaja dalam 30 hari terakhir (mis. hujan deras / libur lokal)
-    const hariSepi = {19, 47, 73, 83};
+    // 2 hari sepi per bulan (tanggal 13 & 26 di bulan penuh; tidak lebih dari 3 hari/bulan)
+    bool adalahHariSepi(DateTime tgl) => (tgl.day == 13 && tgl.month != hariAkhir.month) || tgl.day == 26;
 
     int totalTrx = 0;
     int totalResep = 0;
@@ -350,46 +395,56 @@ class GeneratorDemoLokal {
       }
     }
 
-    DateTime buatWaktuTransaksi(DateTime tgl, bool adalahHariIni, int idx, int totalHari) {
+    DateTime buatWaktuTransaksi(DateTime tgl, bool adalahHariIni, int idx, int totalHariIni) {
       if (adalahHariIni) {
-        // Jangan pernah melewati waktu acuan saat ini!
         final batasMenit = (acuan.hour * 60 + acuan.minute - 2).clamp(15, 20 * 60 + 55);
         final mulaiMenit = batasMenit > 8 * 60 + 30 ? 8 * 60 : 5;
         final rentang = (batasMenit - mulaiMenit).clamp(10, 1200);
-        final m = mulaiMenit + ((idx * rentang) ~/ totalHari.clamp(1, 100));
+        final m = mulaiMenit + ((idx * rentang) ~/ totalHariIni.clamp(1, 200));
         return DateTime(tgl.year, tgl.month, tgl.day, m ~/ 60, m % 60, rng.nextInt(55));
       }
-      // Pola puncak realistis: 35% pagi (08-10), 25% siang (11-15), 40% sore-malam (16-20)
       final p = rng.nextDouble();
       int jam;
       if (p < 0.35) {
-        jam = 8 + rng.nextInt(3); // 08-10
+        jam = 8 + rng.nextInt(3);
       } else if (p < 0.60) {
-        jam = 11 + rng.nextInt(5); // 11-15
+        jam = 11 + rng.nextInt(5);
       } else {
-        jam = 16 + rng.nextInt(5); // 16-20
+        jam = 16 + rng.nextInt(5);
       }
       return DateTime(tgl.year, tgl.month, tgl.day, jam, rng.nextInt(60), rng.nextInt(55));
     }
 
-    // 4. Loop simulasi 90 hari — dibungkus 1 transaksi SQLite per hari agar < 20 detik!
-    for (int d = 0; d < 90; d++) {
+    const paketResepAkut = [
+      (['AMX-500', 'PCT-500', 'VITC-500'], [2, 1, 1], 'Antibiotik 3x1 selama 5 hari + antipiretik + vitamin C'),
+      (['CFD-500', 'ASM-500'], [2, 1], 'Cefadroxil 2x1 habis 5 hari + analgesik setelah makan'),
+      (['OMP-20', 'ANT-DOEN', 'PRMG-12'], [2, 1, 1], 'Terapi dispepsia: Omeprazole 1x1 sebelum makan pagi'),
+      (['ASM-500', 'VBK-100'], [1, 1], 'Analgesik nyeri otot/sendi + suplemen vitamin B kompleks'),
+      (['DMC-PSE', 'VTC-1000'], [1, 1], 'Resep flu dengan prekursor pseudoefedrin + vitamin C 1000 mg'),
+      (['AMX-500', 'SNM-SYR', 'ZNC-SYR'], [1, 1, 1], 'Resep anak: dosis sesuai berat badan (konsultasi dokter anak)'),
+      (['CIP-500', 'PCT-500'], [2, 1], 'Ciprofloxacin 2x1 selama 5 hari, beri jeda 2 jam dari antasida'),
+      (['LOR-10', 'MCZ-10'], [1, 1], 'Antihistamin 1x1 + krim antijamur oles 2x sehari'),
+    ];
+
+    // 4. Loop simulasi dari tanggal 1 (3 bulan lalu) sampai hari ini — 1 transaksi SQLite per hari
+    for (int d = 0; d < totalHari; d++) {
       final tgl = hariAwal.add(Duration(days: d));
       final tglIso = _isoTanggal(tgl);
-      final adalahHariIni = d == 89;
+      final adalahHariIni = d == totalHari - 1;
       final adalahMusimHujan = tgl.month >= 11 || tgl.month <= 3;
+      final sepi = adalahHariSepi(tgl);
       periodeTerlihat.add(_isoBulan(tgl));
 
-      if (d % 9 == 0) {
-        final pct = 0.14 + (d / 90.0) * 0.78;
-        onProgres?.call('Membuat riwayat transaksi 90 hari... ${(pct * 100).round()}%', pct);
+      if (d % 10 == 0) {
+        final pct = 0.14 + (d / totalHari) * 0.78;
+        onProgres?.call('Membuat riwayat transaksi 3 bulan... ${(pct * 100).round()}%', pct);
       }
 
       int omzetHari = 0;
       int trxHari = 0;
 
       await db.transaction(() async {
-        // 4a. PO Penerimaan otomatis (2-3x/minggu saat stok menipis, + batch exp & near-expired)
+        // 4a. PO Penerimaan otomatis (3x/minggu saat stok menipis, + batch exp & near-expired)
         if (d == 2) {
           waktuSimulasi = DateTime(tgl.year, tgl.month, tgl.day, 8, 30);
           await _cekOk(
@@ -409,7 +464,7 @@ class GeneratorDemoLokal {
             }),
             'penerimaan batch exp',
           );
-        } else if (d == 82) {
+        } else if (d == totalHari - 7) {
           waktuSimulasi = DateTime(tgl.year, tgl.month, tgl.day, 8, 45);
           await _cekOk(
             await dioGudang.post('/penerimaan', data: {
@@ -435,21 +490,24 @@ class GeneratorDemoLokal {
             }),
             'penerimaan near-exp',
           );
-        } else if (d > 3 && d < 88 && (tgl.weekday == DateTime.monday || tgl.weekday == DateTime.thursday || tgl.weekday == DateTime.saturday)) {
+        } else if (d > 2 &&
+            !adalahHariIni &&
+            (tgl.weekday == DateTime.monday ||
+                tgl.weekday == DateTime.wednesday ||
+                tgl.weekday == DateTime.friday)) {
           waktuSimulasi = DateTime(tgl.year, tgl.month, tgl.day, 8, 15);
-          // Kelompokkan per pemasok utama untuk obat yang stoknya mulai turun
           final perPemasok = <String, List<Map<String, dynamic>>>{};
           final edBaru = DateTime(tgl.year + 2, ((tgl.month + (d % 6)) % 12) + 1, 20)
               .toIso8601String()
               .substring(0, 10);
           for (final o in obatList) {
             final kode = o['kode'] as String;
-            if (d >= 72 && biarDefekta.contains(kode)) continue;
+            if (d >= totalHari - 18 && biarDefekta.contains(kode)) continue;
             final bid = obatIdByKode[kode]!;
             final s = await stokTersedia(bid, tglIso);
             final minS = (o['stok_minimum'] as num).toInt();
             if (s < minS * 3) {
-              final qtyPesan = (minS * 4) - s + 20;
+              final qtyPesan = (minS * 5) - s + 30;
               final pbfKode = o['pemasok_kode'] as String;
               perPemasok.putIfAbsent(pbfKode, () => []).add({
                 'barang_id': bid,
@@ -484,9 +542,9 @@ class GeneratorDemoLokal {
           }
         }
 
-        // 4b. Lunasi utang PBF yang sudah jatuh tempo (sisakan beberapa utang terbaru aktif)
+        // 4b. Lunasi utang PBF yang jatuh tempo (sisakan beberapa utang terbaru aktif)
         for (final u in List.of(utangTertundaIds)) {
-          if (!u.jatuhTempo.isAfter(tgl) && d < 84) {
+          if (!u.jatuhTempo.isAfter(tgl) && d < totalHari - 6) {
             waktuSimulasi = DateTime(tgl.year, tgl.month, tgl.day, 9, 10);
             await _cekOk(
               await dioOwner.post('/utang-pemasok/${u.id}/bayar', data: {'cara_bayar': 'transfer'}),
@@ -496,10 +554,10 @@ class GeneratorDemoLokal {
           }
         }
 
-        // 4c. Resep kronis bulanan (10 pasien di tanggal berbeda setiap bulan)
+        // 4c. Resep kronis bulanan (12 pasien di tanggal berbeda setiap bulan)
         for (final pk in pasienKronis) {
           if ((pk['hari_tebus'] as num).toInt() != tgl.day) continue;
-          waktuSimulasi = buatWaktuTransaksi(tgl, adalahHariIni, 1, 20);
+          waktuSimulasi = buatWaktuTransaksi(tgl, adalahHariIni, 1, 45);
           final obatKodes = (pk['obat'] as List).cast<String>();
           final jmls = (pk['jumlah'] as List).cast<int>();
           final barisJual = <Map<String, dynamic>>[];
@@ -552,22 +610,14 @@ class GeneratorDemoLokal {
           omzetHari += tot;
         }
 
-        // 4d. Resep akut harian (2-5 resep per hari, bervariasi)
-        final jmlResepAkut = hariSepi.contains(d) ? 2 : (2 + rng.nextInt(4));
-        const paketResepAkut = [
-          (['AMX-500', 'PCT-500'], [2, 1], 'Antibiotik 3x1 selama 5 hari + antipiretik bila demam'),
-          (['CFD-500', 'ASM-500'], [2, 1], 'Cefadroxil 2x1 habis 5 hari + analgesik setelah makan'),
-          (['OMP-20', 'ANT-DOEN'], [2, 1], 'Terapi dispepsia: Omeprazole 1x1 sebelum makan pagi'),
-          (['ASM-500', 'VITC-500'], [1, 1], 'Analgesik nyeri otot/sendi + suplemen daya tahan'),
-          (['DMC-PSE', 'VITC-500'], [1, 1], 'Resep flu dengan prekursor pseudoefedrin, 3x1 sesudah makan'),
-          (['AMX-500', 'SNM-SYR'], [1, 1], 'Resep anak: dosis sesuai berat badan (konsultasi dokter anak)'),
-        ];
+        // 4d. Resep akut harian (4-7 per hari; hari sepi 2-3)
+        final jmlResepAkut = sepi ? (2 + rng.nextInt(2)) : (4 + rng.nextInt(4));
         for (int rIdx = 0; rIdx < jmlResepAkut; rIdx++) {
           final paket = paketResepAkut[rng.nextInt(paketResepAkut.length)];
           final adalahAnak = paket.$1.contains('SNM-SYR');
           final pasienPool = adalahAnak ? pasienAnak : pasienDewasa;
           final pasien = pasienPool[rng.nextInt(pasienPool.length)];
-          waktuSimulasi = buatWaktuTransaksi(tgl, adalahHariIni, rIdx + 2, 25);
+          waktuSimulasi = buatWaktuTransaksi(tgl, adalahHariIni, rIdx + 2, 48);
 
           final barisJual = <Map<String, dynamic>>[];
           final namaObat = <String>[];
@@ -585,7 +635,9 @@ class GeneratorDemoLokal {
 
           final resRsp = await _cekOk(
             await dioApa.post('/resep-terverifikasi', data: {
-              'nama_dokter': adalahAnak ? dokterList.last : dokterList[rng.nextInt(dokterList.length - 1)],
+              'nama_dokter': adalahAnak
+                  ? dokterList.last
+                  : dokterList[rng.nextInt(dokterList.length - 1)],
               'nama_pasien': pasien['nama'],
               'usia_pasien': pasien['usia'],
               'satuan_usia': 'tahun',
@@ -617,12 +669,12 @@ class GeneratorDemoLokal {
         }
 
         // 2 Resep DITOLAK karena interaksi risiko tinggi (Simvastatin + Klaritromisin)
-        if (d == 32 || d == 78) {
-          waktuSimulasi = buatWaktuTransaksi(tgl, adalahHariIni, 10, 20);
+        if (d == 35 || d == totalHari - 12) {
+          waktuSimulasi = buatWaktuTransaksi(tgl, adalahHariIni, 15, 48);
           await _cekOk(
             await dioApa.post('/resep-terverifikasi/tolak', data: {
               'nama_dokter': dokterList[1],
-              'nama_pasien': d == 32 ? 'Tn. Rahmat Hidayat' : 'Ny. Kartini Wijaya',
+              'nama_pasien': d == 35 ? 'Tn. Rahmat Hidayat' : 'Ny. Kartini Wijaya',
               'usia_pasien': 61,
               'satuan_usia': 'tahun',
               'daftar_obat': ['Simvastatin 20 mg', 'Klaritromisin 500 mg'],
@@ -636,50 +688,46 @@ class GeneratorDemoLokal {
           totalResepDitolak++;
         }
 
-        // 4e. Penjualan OTC harian realistis
+        // 4e. Penjualan OTC harian terkalibrasi (target total ~48-52 trx/hari, omzet ~Rp 2,2-2,5 jt/hari)
         final isWeekend = tgl.weekday == DateTime.saturday || tgl.weekday == DateTime.sunday;
         final isAwalBulan = tgl.day <= 5;
-        final targetOtc = hariSepi.contains(d)
-            ? (10 + rng.nextInt(4)) // total 12-16 trx di hari sepi
+        final targetOtc = sepi
+            ? (16 + rng.nextInt(6)) // total ~18-25 trx
             : (isWeekend || isAwalBulan)
-                ? (30 + rng.nextInt(11)) // total 34-45 trx
-                : (22 + rng.nextInt(11)); // total 25-36 trx
+                ? (44 + rng.nextInt(10)) // total ~49-58 trx
+                : (34 + rng.nextInt(10)); // total ~39-48 trx
 
         for (int t = 0; t < targetOtc; t++) {
           waktuSimulasi = buatWaktuTransaksi(tgl, adalahHariIni, t, targetOtc);
 
-          // Komposisi basket: 55% 1 item, 30% 2 item, 15% 3-4 item
+          // Komposisi keranjang: 50% 1 item, 32% 2 item, 18% 3-4 item
           final rb = rng.nextDouble();
-          final jumlahItem = rb < 0.55 ? 1 : (rb < 0.85 ? 2 : (3 + rng.nextInt(2)));
+          final jumlahItem = rb < 0.50 ? 1 : (rb < 0.82 ? 2 : (3 + rng.nextInt(2)));
           final dipilih = <int, int>{};
 
           for (int k = 0; k < jumlahItem; k++) {
-            final rp = rng.nextDouble();
-            final List<Map<String, dynamic>> pool;
-            if (adalahMusimHujan && rp < 0.30 && otcHujan.isNotEmpty) {
-              pool = otcHujan;
-            } else if (rp < 0.65) {
-              pool = otcFast;
-            } else {
-              pool = otcSedang;
-            }
-            final o = pool[rng.nextInt(pool.length)];
+            // Pilihan kelompok: 45% murah, 35% menengah, 20% premium
+            final rk = rng.nextDouble();
+            final pool = rk < 0.45
+                ? otcMurah
+                : (rk < 0.80 ? otcMenengah : otcPremium);
+            final o = pilihDariKelompok(pool, adalahMusimHujan);
             final kode = o['kode'] as String;
-            if (d >= 72 && biarDefekta.contains(kode)) continue;
+            if (d >= totalHari - 18 && biarDefekta.contains(kode)) continue;
             final bid = obatIdByKode[kode]!;
             final s = await stokTersedia(bid, tglIso);
             final sudah = dipilih[bid] ?? 0;
 
             int qty;
-            if (o['satuan'] == 'sachet') {
-              // Sachet (Tolak Angin / Oralit): 3-5 sachet, sesekali 12 sachet untuk acara
-              qty = rng.nextDouble() < 0.05 ? 12 : (3 + rng.nextInt(3));
-            } else if (o['satuan'] == 'botol') {
-              qty = rng.nextDouble() < 0.78 ? 1 : 2;
-            } else {
-              // Umumnya 1-2 strip, kadang 3
+            final sat = o['satuan'] as String;
+            if (sat == 'sachet') {
+              qty = 3 + rng.nextInt(3); // 3-5 sachet
+            } else if (sat == 'strip') {
               final rq = rng.nextDouble();
-              qty = rq < 0.55 ? 1 : (rq < 0.88 ? 2 : 3);
+              qty = rq < 0.50 ? 1 : (rq < 0.85 ? 2 : 3);
+            } else {
+              // botol / box / tube / pcs / kaleng: 85% 1 unit, 15% 2 unit
+              qty = rng.nextDouble() < 0.85 ? 1 : 2;
             }
             if (s - sudah >= qty) {
               dipilih[bid] = sudah + qty;
@@ -706,10 +754,10 @@ class GeneratorDemoLokal {
           omzetHari += tot;
         }
 
-        // 4f. Opname bulanan (selisih kecil 1-2 unit; yang terakhir dibiarkan menunggu)
-        if (d == 28 || d == 58 || d == 85) {
+        // 4f. Opname bulanan (selisih kecil 1-2 unit; terakhir dibiarkan menunggu)
+        if (tgl.day == 28 && !adalahHariIni) {
           waktuSimulasi = DateTime(tgl.year, tgl.month, tgl.day, 19, 15);
-          final targetKode = d == 28 ? 'PCT-500' : (d == 58 ? 'VITC-500' : 'ANT-DOEN');
+          final targetKode = d < 35 ? 'PCT-500' : (d < 65 ? 'VITC-500' : 'ANT-DOEN');
           final bRows = await db.customSelect(
             'SELECT id, stok FROM batch_barang WHERE apotek_id = ? AND barang_id = ? AND stok >= 5 ORDER BY tanggal_kedaluwarsa ASC LIMIT 1',
             variables: [Variable.withInt(apotekId), Variable.withInt(obatIdByKode[targetKode]!)],
@@ -730,7 +778,7 @@ class GeneratorDemoLokal {
               'opname bulanan',
             );
             final pgj = opRes['pengajuan_pengurangan'] as Map<String, dynamic>?;
-            if (pgj != null && d < 85) {
+            if (pgj != null && d < totalHari - 20) {
               waktuSimulasi = DateTime(tgl.year, tgl.month, tgl.day, 19, 45);
               await _cekOk(
                 await dioApa.post('/pengajuan-pengurangan/${pgj['id']}/putuskan', data: {
@@ -775,33 +823,38 @@ class GeneratorDemoLokal {
           }
         }
 
-        // 4g. Beban operasional rinci + penyusutan aset tetap + tutup periode 2 bulan pertama
+        // 4g. Beban operasional sesuai tanggal bayar (Sewa tgl 1, ATK tgl 5, Internet tgl 10, Listrik tgl 20, Gaji tgl 25, Bank/MDR akhir bulan)
         final besok = tgl.add(const Duration(days: 1));
         final akhirBulanIni = besok.month != tgl.month;
-        if (tgl.day == 27 || (adalahHariIni && tgl.day < 27)) {
+        for (final beb in bebanBulanan) {
+          final tglBayar = (beb['tanggal_bayar'] as num).toInt();
+          final cocokTanggal = (tglBayar == 31) ? akhirBulanIni : (tgl.day == tglBayar);
+          if (!cocokTanggal) continue;
+          // Di bulan berjalan, hanya catat beban yang tanggalnya sudah lewat / hari ini (otomatis karena loop berhenti di hariAkhir!)
           waktuSimulasi = adalahHariIni
               ? DateTime(tgl.year, tgl.month, tgl.day, acuan.hour, (acuan.minute - 1).clamp(0, 59))
-              : DateTime(tgl.year, tgl.month, tgl.day, 17, 30);
-          for (final beb in bebanBulanan) {
-            final jml = (beb['jumlah'] as num).toInt();
-            await _cekOk(
-              await dioOwner.post('/jurnal-manual', data: {
-                'jenis': 'beban',
-                'keterangan': '${beb['keterangan']} (${_isoBulan(tgl)})',
-                'baris': [
-                  {'akun_kode': beb['akun_kode'], 'debit': jml, 'kredit': 0},
-                  {'akun_kode': '1120', 'debit': 0, 'kredit': jml},
-                ],
-              }),
-              'beban bulanan',
-            );
-          }
+              : DateTime(tgl.year, tgl.month, tgl.day, 17, 0);
+          final jml = (beb['jumlah'] as num).toInt();
+          await _cekOk(
+            await dioOwner.post('/jurnal-manual', data: {
+              'jenis': 'beban',
+              'keterangan': '${beb['keterangan']} (${_isoBulan(tgl)})',
+              'baris': [
+                {'akun_kode': beb['akun_kode'], 'debit': jml, 'kredit': 0},
+                {'akun_kode': '1120', 'debit': 0, 'kredit': jml},
+              ],
+            }),
+            'beban ${beb['keterangan']}',
+          );
+        }
+
+        // Penyusutan aset tetap & tutup periode untuk bulan penuh
+        if (akhirBulanIni && _isoBulan(tgl) != _isoBulan(hariAkhir)) {
+          waktuSimulasi = DateTime(tgl.year, tgl.month, tgl.day, 21, 15);
           await _cekOk(
             await dioOwner.post('/aset-tetap/susutkan', data: {'periode': _isoBulan(tgl)}),
             'penyusutan aset',
           );
-        }
-        if (akhirBulanIni && _isoBulan(tgl) != _isoBulan(hariAkhir)) {
           waktuSimulasi = DateTime(tgl.year, tgl.month, tgl.day, 21, 30);
           await _cekOk(
             await dioOwner.post('/periode/${_isoBulan(tgl)}/tutup'),
@@ -816,7 +869,7 @@ class GeneratorDemoLokal {
 
     onProgres?.call('Menyiapkan defekta, surat pesanan, dan validasi...', 0.93);
 
-    // 5. Pastikan 2-3 barang menjadi defekta & buat 2 Surat Pesanan (tanggal simulasi <= acuan)
+    // 5. Pastikan 3 barang defekta & 2 Surat Pesanan
     waktuSimulasi = acuan.subtract(const Duration(minutes: 1));
     await db.transaction(() async {
       for (final kodeDef in const ['ALP-100', 'KLR-500', 'BTD-30']) {
@@ -875,10 +928,9 @@ class GeneratorDemoLokal {
       );
     });
 
-    // Setel jam adapter ke waktu acuan agar validasi menghitung 30 hari terakhir akurat
     waktuSimulasi = acuan;
 
-    // 6. VALIDASI OTOMATIS WAJIB (gagal keras jika ada pelanggaran!)
+    // 6. VALIDASI OTOMATIS WAJIB (termasuk kalibrasi laba bersih 3-12% per bulan penuh!)
     final val = await validasiDataDemo(
       apotekId: apotekId,
       dioOwner: dioOwner,
@@ -886,16 +938,19 @@ class GeneratorDemoLokal {
       waktuAcuan: acuan,
       periodeTerlihat: periodeTerlihat.toList()..sort(),
       trxPerHari: trxPerHari,
+      omzetTotal: totalOmzet,
+      totalTrx: totalTrx,
     );
 
     sw.stop();
     onProgres?.call('Selesai!', 1.0);
 
-    final trx30 = trxPerHari.sublist(60);
+    final trx30 = trxPerHari.sublist(max(0, trxPerHari.length - 30));
     final omzetNonNol = omzetPerHari.where((v) => v > 0).toList();
     final omzetMin = omzetNonNol.isEmpty ? 0 : omzetNonNol.reduce(min);
     final omzetMaks = omzetNonNol.isEmpty ? 0 : omzetNonNol.reduce(max);
     final omzetRata = omzetPerHari.isEmpty ? 0 : (totalOmzet ~/ omzetPerHari.length);
+    final rataTrx = totalTrx == 0 ? 0 : (totalOmzet ~/ totalTrx);
 
     return RingkasanDemoHasil(
       jumlahBarang: obatList.length,
@@ -907,10 +962,12 @@ class GeneratorDemoLokal {
       omzetHarianMin: omzetMin,
       omzetHarianRata: omzetRata,
       omzetHarianMaks: omzetMaks,
+      rataNilaiTransaksi: rataTrx,
       trxHarian30Min: trx30.reduce(min),
       trxHarian30Rata: trx30.reduce((a, b) => a + b) ~/ trx30.length,
       trxHarian30Maks: trx30.reduce(max),
       komposisiBayar: val.komposisiBayar,
+      tabelLabaRugi: val.tabelLabaRugi,
       labaPerBulan: val.labaPerBulan,
       labaBulanIni: val.labaBulanIni,
       jumlahUtangAktif: val.utangAktif,
@@ -925,6 +982,7 @@ class GeneratorDemoLokal {
   Future<
       ({
         int labaBulanIni,
+        List<BarisLabaRugiBulan> tabelLabaRugi,
         Map<String, int> labaPerBulan,
         Map<String, int> komposisiBayar,
         int utangAktif,
@@ -939,6 +997,8 @@ class GeneratorDemoLokal {
     required DateTime waktuAcuan,
     required List<String> periodeTerlihat,
     required List<int> trxPerHari,
+    required int omzetTotal,
+    required int totalTrx,
   }) async {
     final periodeKini = _isoBulan(waktuAcuan);
     final awalIso = _isoTanggal(hariAwal);
@@ -949,27 +1009,27 @@ class GeneratorDemoLokal {
       'SELECT COUNT(*) AS c FROM batch_barang WHERE apotek_id = ? AND stok < 0',
       variables: [Variable.withInt(apotekId)],
     ).get()).first.read<int>('c');
-    if (negStok > 0) throw StateError('Validasi demo gagal: ditemukan $negStok batch dengan stok negatif.');
+    if (negStok > 0) throw StateError('Validasi demo gagal: ditemukan $negStok batch stok negatif.');
 
-    // 2. Harga jual selalu > harga beli di setiap batch
+    // 2. Harga jual selalu > harga beli
     final hargaSalah = (await db.customSelect(
       '''SELECT COUNT(*) AS c FROM batch_barang bb
          JOIN barang b ON b.id = bb.barang_id
          WHERE bb.apotek_id = ? AND b.harga_jual <= bb.harga_beli''',
       variables: [Variable.withInt(apotekId)],
     ).get()).first.read<int>('c');
-    if (hargaSalah > 0) throw StateError('Validasi demo gagal: ada $hargaSalah batch dengan harga jual <= harga beli.');
+    if (hargaSalah > 0) throw StateError('Validasi demo gagal: ada $hargaSalah batch harga jual <= beli.');
 
-    // 3. ED tidak lebih awal dari tanggal terima faktur
+    // 3. ED >= tanggal faktur
     final edSalah = (await db.customSelect(
       '''SELECT COUNT(*) AS c FROM baris_penerimaan bp
          JOIN penerimaan p ON p.id = bp.penerimaan_id
          WHERE p.apotek_id = ? AND bp.tanggal_kedaluwarsa < p.tanggal_faktur''',
       variables: [Variable.withInt(apotekId)],
     ).get()).first.read<int>('c');
-    if (edSalah > 0) throw StateError('Validasi demo gagal: ada $edSalah batch dengan ED < tanggal faktur.');
+    if (edSalah > 0) throw StateError('Validasi demo gagal: ada $edSalah batch ED < tanggal faktur.');
 
-    // 4. Obat keras/prekursor/psikotropika/narkotika tidak pernah terjual tanpa resep
+    // 4. Obat keras/prekursor hanya lewat resep
     final kerasTanpaResep = (await db.customSelect(
       '''SELECT COUNT(*) AS c FROM baris_penjualan bp
          JOIN penjualan p ON p.id = bp.penjualan_id
@@ -980,17 +1040,16 @@ class GeneratorDemoLokal {
       variables: [Variable.withInt(apotekId)],
     ).get()).first.read<int>('c');
     if (kerasTanpaResep > 0) {
-      throw StateError('Validasi demo gagal: ada $kerasTanpaResep baris penjualan obat keras/prekursor tanpa resep.');
+      throw StateError('Validasi demo gagal: ada $kerasTanpaResep penjualan obat keras tanpa resep.');
     }
 
-    // 5. Tidak ada waktu transaksi di masa depan, & semua timestamp dalam rentang 90 hari
+    // 5. Tidak ada waktu transaksi di masa depan, semua timestamp dalam rentang simulasi
     final masaDepan = (await db.customSelect(
       'SELECT COUNT(*) AS c FROM penjualan WHERE apotek_id = ? AND waktu > ?',
       variables: [Variable.withInt(apotekId), Variable.withString(acuanIso)],
     ).get()).first.read<int>('c');
-    if (masaDepan > 0) {
-      throw StateError('Validasi demo gagal: ada $masaDepan transaksi dengan waktu di masa depan.');
-    }
+    if (masaDepan > 0) throw StateError('Validasi demo gagal: ada $masaDepan transaksi di masa depan.');
+
     final resepDiLuar = (await db.customSelect(
       '''SELECT COUNT(*) AS c FROM resep_terverifikasi
          WHERE apotek_id = ?
@@ -1005,16 +1064,27 @@ class GeneratorDemoLokal {
       ],
     ).get()).first.read<int>('c');
     if (resepDiLuar > 0) {
-      throw StateError('Validasi demo gagal: ada $resepDiLuar resep dengan waktu di luar rentang 90 hari.');
+      throw StateError('Validasi demo gagal: ada $resepDiLuar resep di luar rentang simulasi.');
     }
 
-    // 6. Setiap hari dalam 30 hari terakhir punya minimal 10 transaksi (maks 3 hari sepi)
-    final hariKurang10 = trxPerHari.sublist(60).where((c) => c < 10).length;
+    // 6. Setiap hari dalam 30 hari terakhir punya >= 10 transaksi (maks 3 hari sepi)
+    final trx30 = trxPerHari.sublist(max(0, trxPerHari.length - 30));
+    final hariKurang10 = trx30.where((c) => c < 10).length;
     if (hariKurang10 > 3) {
-      throw StateError('Validasi demo gagal: ada $hariKurang10 hari dalam 30 hari terakhir dengan < 10 transaksi.');
+      throw StateError('Validasi demo gagal: ada $hariKurang10 hari di 30h terakhir dengan < 10 trx.');
     }
 
-    // 7. Neraca saldo seimbang & kas tidak negatif
+    // 7. Rata-rata omzet harian Rp 1,8-3,0 juta & rata-rata transaksi Rp 35-55 ribu
+    final omzetRataHarian = omzetTotal ~/ trxPerHari.length;
+    final rataTrx = totalTrx == 0 ? 0 : (omzetTotal ~/ totalTrx);
+    if (omzetRataHarian < 1800000 || omzetRataHarian > 3200000) {
+      throw StateError('Validasi demo gagal: omzet rata-rata harian Rp $omzetRataHarian di luar target Rp 1,8-3,2 jt.');
+    }
+    if (rataTrx < 35000 || rataTrx > 55000) {
+      throw StateError('Validasi demo gagal: rata-rata nilai transaksi Rp $rataTrx di luar target Rp 35-55 rb.');
+    }
+
+    // 8. Neraca saldo seimbang & kas tidak negatif
     final ns = await _cekOk(
       await dioOwner.get('/laporan-keuangan/neraca-saldo', queryParameters: {'periode': periodeKini}),
       'validasi neraca saldo',
@@ -1028,35 +1098,72 @@ class GeneratorDemoLokal {
       throw StateError('Validasi demo gagal: saldo kas (1110) negatif.');
     }
 
-    // 8. Angka kartu beranda == angka halaman tujuan, forecast == 6, 4 metode bayar aktif
+    // 9. Kartu beranda == laporan, forecast == 6, 4 metode bayar aktif
     final ringkasan = await _cekOk(await dioOwner.get('/ringkasan'), 'validasi ringkasan');
-    final defRes = await dioOwner.get('/laporan/defekta');
-    final defList = (defRes.data['data'] as List);
+    final defList = ((await dioOwner.get('/laporan/defekta')).data['data'] as List);
     if (ringkasan['defekta_barang'] != defList.length) {
       throw StateError('Validasi demo gagal: kartu defekta != daftar defekta.');
     }
 
-    final lr = await _cekOk(
-      await dioOwner.get('/laporan-keuangan/laba-rugi', queryParameters: {'periode': periodeKini}),
-      'validasi laba rugi',
-    );
     final insight = await _cekOk(await dioOwner.get('/ai/insight'), 'validasi insight');
-    final labaKartu = ((insight['ringkasan'] as Map)['laba_bulan_ini'] as num).toInt();
-    final labaLaporan = (lr['laba_bersih'] as num).toInt();
-    if (labaKartu != labaLaporan) {
-      throw StateError('Validasi demo gagal: kartu Laba Bulan Ini ($labaKartu) != Laba Rugi ($labaLaporan).');
-    }
-
     final forecast = (insight['forecast'] as List);
     if (forecast.length != 6) {
-      throw StateError('Validasi demo gagal: forecast harus berisi 6 barang, ditemukan ${forecast.length}.');
+      throw StateError('Validasi demo gagal: forecast harus 6 barang, ditemukan ${forecast.length}.');
     }
     final dist = (insight['distribusi_pembayaran'] as List).cast<Map<String, dynamic>>();
     for (final kodeMetode in const ['tunai', 'qris', 'debit', 'transfer']) {
       final item = dist.firstWhere((d) => d['kode'] == kodeMetode, orElse: () => <String, dynamic>{});
       if (((item['jumlah'] as num?)?.toInt() ?? 0) <= 0) {
-        throw StateError('Validasi demo gagal: metode pembayaran $kodeMetode tidak memiliki transaksi bulan ini.');
+        throw StateError('Validasi demo gagal: metode $kodeMetode tidak memiliki transaksi bulan ini.');
       }
+    }
+
+    // 10. Validasi Laba Rugi per bulan penuh: laba kotor 22-30% & laba bersih 3-12% (positif!)
+    final tabelLr = <BarisLabaRugiBulan>[];
+    final labaPerBulan = <String, int>{};
+    int labaBulanIni = 0;
+
+    for (final p in periodeTerlihat) {
+      final lrP = await _cekOk(
+        await dioOwner.get('/laporan-keuangan/laba-rugi', queryParameters: {'periode': p}),
+        'laba rugi $p',
+      );
+      final omz = (lrP['total_pendapatan'] as num).toInt();
+      final hpp = (lrP['total_hpp'] as num).toInt();
+      final lk = (lrP['laba_kotor'] as num).toInt();
+      final bebOps = (lrP['total_beban_operasional'] as num).toInt();
+      final lb = (lrP['laba_bersih'] as num).toInt();
+      final lkPct = omz > 0 ? (lk * 100.0) / omz : 0.0;
+      final lbPct = omz > 0 ? (lb * 100.0) / omz : 0.0;
+      final adalahBulanPenuh = p != periodeKini;
+
+      if (adalahBulanPenuh) {
+        if (lkPct < 22.0 || lkPct > 30.0) {
+          throw StateError('Validasi demo gagal: laba kotor $p = ${lkPct.toStringAsFixed(1)}% (target 22-30%).');
+        }
+        if (lb <= 0 || lbPct < 3.0 || lbPct > 12.0) {
+          throw StateError('Validasi demo gagal: laba bersih $p = Rp $lb (${lbPct.toStringAsFixed(1)}%, target 3-12% positif).');
+        }
+      } else {
+        labaBulanIni = lb;
+        final labaKartu = ((insight['ringkasan'] as Map)['laba_bulan_ini'] as num).toInt();
+        if (labaKartu != lb) {
+          throw StateError('Validasi demo gagal: kartu Laba Bulan Ini ($labaKartu) != Laba Rugi ($lb).');
+        }
+      }
+
+      tabelLr.add(BarisLabaRugiBulan(
+        periode: p,
+        bulanPenuh: adalahBulanPenuh,
+        omzet: omz,
+        hpp: hpp,
+        labaKotor: lk,
+        persenLabaKotor: lkPct,
+        beban: bebOps,
+        labaBersih: lb,
+        persenLabaBersih: lbPct,
+      ));
+      labaPerBulan[p] = lb;
     }
 
     final komposisiBayar = <String, int>{
@@ -1065,22 +1172,14 @@ class GeneratorDemoLokal {
           d['label'] as String: (d['persen'] as num).toInt(),
     };
 
-    final labaPerBulan = <String, int>{};
-    for (final p in periodeTerlihat) {
-      final lrP = await _cekOk(
-        await dioOwner.get('/laporan-keuangan/laba-rugi', queryParameters: {'periode': p}),
-        'laba rugi $p',
-      );
-      labaPerBulan[p] = (lrP['laba_bersih'] as num).toInt();
-    }
-
     final uRow = (await db.customSelect(
       "SELECT COUNT(*) AS c, COALESCE(SUM(total - terbayar), 0) AS sisa FROM utang_pemasok WHERE apotek_id = ? AND status <> 'lunas'",
       variables: [Variable.withInt(apotekId)],
     ).get()).first;
 
     return (
-      labaBulanIni: labaLaporan,
+      labaBulanIni: labaBulanIni,
+      tabelLabaRugi: tabelLr,
       labaPerBulan: labaPerBulan,
       komposisiBayar: komposisiBayar,
       utangAktif: uRow.read<int>('c'),

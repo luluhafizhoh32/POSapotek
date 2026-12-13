@@ -78,7 +78,7 @@ class _LayarMulaiModeState extends ConsumerState<LayarMulaiMode> {
                   children: [
                     if (galat == null) ...[
                       Text(
-                        'Membuat Apotek Sehat Sentosa beserta riwayat 90 hari (30 obat, PO, penjualan FEFO, resep, opname, dan laporan akuntansi).',
+                        'Membuat Apotek Sehat Sentosa beserta riwayat 3 bulan terakhir (42 obat, PO, penjualan FEFO, resep, opname, dan laporan akuntansi).',
                         style: TokenTipografi.keterangan,
                       ),
                       const SizedBox(height: TokenJarak.j4),
@@ -584,7 +584,7 @@ class _LayarMulaiModeState extends ConsumerState<LayarMulaiMode> {
                       ikon: LucideIcons.flaskConical,
                       judul: 'Coba Demo (1 Ketukan)',
                       deskripsi:
-                          'Langsung buat Apotek Sehat Sentosa berisi data 90 hari & 4 akun peran (Owner, Apoteker, Gudang, Kasir) tanpa isi formulir.',
+                          'Langsung buat Apotek Sehat Sentosa berisi data 3 bulan terakhir & 4 akun peran (Owner, Apoteker, Gudang, Kasir) tanpa isi formulir.',
                       badge: 'Siap Uji',
                       onTap: _cobaDemoLangsung,
                     ),

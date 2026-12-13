@@ -523,19 +523,19 @@ class _KartuModeLokalPengaturanState
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
-          title: const Text('Isi Ulang Data Demo 90 Hari?'),
+          title: const Text('Isi Ulang Data Demo (3 Bulan)?'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Data demo lama akan dihapus lalu dibuat ulang untuk 90 hari ke belakang sampai hari ini (30 obat, PO, penjualan, resep, opname, beban, dan tutup periode).',
+                'Data demo lama akan dihapus lalu dibuat ulang untuk 3 bulan terakhir sampai hari ini (42 obat, PO, penjualan, resep, opname, beban, dan tutup periode).',
               ),
               if (sedang) ...[
                 const SizedBox(height: TokenJarak.j3),
                 const LinearProgressIndicator(),
                 const SizedBox(height: 6),
-                Text('Membuat riwayat transaksi 90 hari...',
+                Text('Membuat riwayat transaksi 3 bulan terakhir...',
                     style: TokenTipografi.keterangan),
               ],
               if (galat != null) ...[
@@ -594,7 +594,7 @@ class _KartuModeLokalPengaturanState
               .toStringAsFixed(1);
       await tampilkanDialogPos<void>(
         context: context,
-        judul: 'Data Demo 90 Hari Siap ($detik dtk)',
+        judul: 'Data Demo 3 Bulan Siap ($detik dtk)',
         isi: Text(
           '• ${selesai['jumlah_barang'] ?? 30} obat · ${selesai['jumlah_transaksi'] ?? 0} transaksi · ${selesai['jumlah_resep'] ?? 0} resep (${selesai['jumlah_pasien_kronis'] ?? 10} pasien kronis)\n'
           '• Defekta: ${selesai['jumlah_defekta'] ?? 0} · Near-Expired: ${selesai['jumlah_near_expired'] ?? 0}\n'
@@ -724,7 +724,7 @@ class _KartuModeLokalPengaturanState
               if (modeState.adalahLokal) ...[
                 const SizedBox(height: TokenJarak.j2),
                 TombolPos(
-                  label: 'Isi Ulang Data Demo (90 Hari)',
+                  label: 'Isi Ulang Data Demo (3 Bulan)',
                   ikon: LucideIcons.flaskConical,
                   jenis: JenisTombol.sekunder,
                   onPressed: _isiUlangDataDemo,

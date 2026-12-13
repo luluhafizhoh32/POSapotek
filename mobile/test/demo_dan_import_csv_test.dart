@@ -24,8 +24,10 @@ void main() {
     );
 
     final progresLog = <double>[];
+    final acuanTetap = DateTime(2026, 12, 13, 18, 0);
     final hasil = await GeneratorDemoLokal(db).jalankan(
       apotekId: aId,
+      tanggalAcuan: acuanTetap,
       onProgres: (_, p) => progresLog.add(p),
     );
 
@@ -35,16 +37,22 @@ void main() {
 
     expect(progresLog.isNotEmpty, isTrue);
     expect(progresLog.last, equals(1.0));
-    expect(hasil.jumlahBarang, equals(30));
-    expect(hasil.jumlahTransaksi, greaterThan(1500));
-    expect(hasil.jumlahResep, greaterThan(180));
+    expect(hasil.jumlahBarang, equals(42));
+    expect(hasil.jumlahTransaksi, greaterThan(4000));
+    expect(hasil.jumlahResep, greaterThan(400));
     expect(hasil.jumlahResepDitolak, equals(2));
-    expect(hasil.jumlahPasienKronis, equals(10));
+    expect(hasil.jumlahPasienKronis, equals(12));
     expect(hasil.jumlahForecast, equals(6));
-    expect(hasil.omzetTotal, greaterThan(0));
+    expect(hasil.omzetHarianRata, inInclusiveRange(1800000, 3200000));
+    expect(hasil.rataNilaiTransaksi, inInclusiveRange(35000, 55000));
     expect(hasil.jumlahDefekta, greaterThan(0));
     expect(hasil.jumlahNearExpired, greaterThan(0));
     expect(hasil.komposisiBayar.keys, containsAll(['Tunai', 'QRIS', 'Debit', 'Transfer']));
+    // 3 bulan penuh (Sep, Okt, Nov) wajib untung positif 3-12%
+    for (final b in hasil.tabelLabaRugi.where((x) => x.bulanPenuh)) {
+      expect(b.labaBersih, greaterThan(0), reason: 'Bulan ${b.periode} harus untung');
+      expect(b.persenLabaBersih, inInclusiveRange(3.0, 12.0));
+    }
     expect(hasil.durasiMs, lessThan(60000));
 
     // Verifikasi seluruh laporan operasional & keuangan terisi
