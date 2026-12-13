@@ -316,6 +316,23 @@ class MesinLokalDb extends GeneratedDatabase {
         kunci TEXT PRIMARY KEY,
         nilai INTEGER NOT NULL DEFAULT 0
       )''',
+      '''CREATE TABLE IF NOT EXISTS aset_tetap (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        apotek_id INTEGER NOT NULL,
+        kode TEXT NOT NULL,
+        nama TEXT NOT NULL,
+        nilai_perolehan INTEGER NOT NULL,
+        umur_manfaat_bulan INTEGER NOT NULL DEFAULT 60,
+        akumulasi_penyusutan INTEGER NOT NULL DEFAULT 0,
+        tanggal_perolehan TEXT NOT NULL
+      )''',
+      '''CREATE TABLE IF NOT EXISTS anggaran (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        apotek_id INTEGER NOT NULL,
+        periode TEXT NOT NULL,
+        akun_kode TEXT NOT NULL,
+        nominal_anggaran INTEGER NOT NULL
+      )''',
     ];
     for (final sql in ddl) {
       await customStatement(sql);
@@ -481,9 +498,12 @@ class MesinLokalDb extends GeneratedDatabase {
         ('5110', 'Harga Pokok Penjualan (HPP)', 'beban', 'debit'),
         ('5120', 'Kerugian Pengurangan Stok', 'beban', 'debit'),
         ('5130', 'Beban Penyusutan', 'beban', 'debit'),
-        ('5210', 'Beban Gaji & Operasional', 'beban', 'debit'),
-        ('5220', 'Beban Listrik, Air & Sewa', 'beban', 'debit'),
-        ('5240', 'Beban Lain-lain', 'beban', 'debit'),
+        ('5210', 'Beban Gaji & Tunjangan', 'beban', 'debit'),
+        ('5220', 'Beban Sewa Tempat', 'beban', 'debit'),
+        ('5230', 'Beban Listrik, Air & Internet', 'beban', 'debit'),
+        ('5240', 'Beban Perlengkapan & ATK', 'beban', 'debit'),
+        ('5250', 'Beban Administrasi Bank & MDR', 'beban', 'debit'),
+        ('5290', 'Beban Operasional Lain-lain', 'beban', 'debit'),
       ];
       for (final ak in akunStandar) {
         await customInsert(
@@ -579,6 +599,8 @@ class MesinLokalDb extends GeneratedDatabase {
         'barang',
         'pemasok',
         'notifikasi',
+        'aset_tetap',
+        'anggaran',
       ];
       for (final t in tabelHapus) {
         await customStatement('DELETE FROM $t WHERE apotek_id = ?', [apotekId]);

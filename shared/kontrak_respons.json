@@ -1,0 +1,222 @@
+{
+  "versi": 1,
+  "deskripsi": "Kontrak struktur & tipe respons REST API PharmaPOS yang wajib dipenuhi secara identik oleh Backend (Mode Server) dan AdapterLokalPos (Mode Lokal).",
+  "endpoints": {
+    "GET /ringkasan": {
+      "tipe": "object",
+      "field": {
+        "omzet_hari_ini": "number",
+        "jumlah_transaksi_hari_ini": "number",
+        "pengajuan_menunggu": "number",
+        "near_expired_batch": "number",
+        "defekta_barang": "number"
+      }
+    },
+    "GET /ai/insight": {
+      "tipe": "object",
+      "field": {
+        "ringkasan": {
+          "tipe": "object",
+          "field": {
+            "omzet_hari_ini": "number",
+            "transaksi_hari_ini": "number",
+            "omzet_bulan_ini": "number",
+            "laba_bulan_ini": "number"
+          }
+        },
+        "tren_7_hari": {
+          "tipe": "array",
+          "elemen": {
+            "tanggal": "string",
+            "label": "string",
+            "omzet": "number",
+            "transaksi": "number"
+          }
+        },
+        "distribusi_pembayaran": {
+          "tipe": "array",
+          "elemen": {
+            "kode": "string",
+            "label": "string",
+            "jumlah": "number",
+            "total": "number",
+            "persen": "number"
+          }
+        },
+        "forecast": {
+          "tipe": "array",
+          "elemen": {
+            "barang_id": "number",
+            "nama": "string",
+            "satuan": "string",
+            "stok_saat_ini": "number",
+            "terjual_30_hari": "number",
+            "rata_harian": "number",
+            "prediksi_minggu_depan": "number",
+            "rekomendasi": "string"
+          }
+        }
+      }
+    },
+    "GET /laporan-keuangan/neraca-saldo": {
+      "tipe": "object",
+      "field": {
+        "periode": "string",
+        "status_periode": "string",
+        "seimbang": "boolean",
+        "total_debit": "number",
+        "total_kredit": "number",
+        "baris": {
+          "tipe": "array",
+          "elemen": {
+            "akun_kode": "string",
+            "akun_nama": "string",
+            "debit": "number",
+            "kredit": "number"
+          }
+        }
+      }
+    },
+    "GET /laporan-keuangan/laba-rugi": {
+      "tipe": "object",
+      "field": {
+        "periode": "string",
+        "status_periode": "string",
+        "total_pendapatan": "number",
+        "total_beban": "number",
+        "laba_bersih": "number",
+        "pendapatan": {
+          "tipe": "array",
+          "elemen": {
+            "akun_kode": "string",
+            "akun_nama": "string",
+            "jumlah": "number"
+          }
+        },
+        "beban": {
+          "tipe": "array",
+          "elemen": {
+            "akun_kode": "string",
+            "akun_nama": "string",
+            "jumlah": "number"
+          }
+        }
+      }
+    },
+    "GET /laporan/defekta": {
+      "tipe": "array",
+      "elemen": {
+        "barang_id": "number",
+        "kode": "string",
+        "nama": "string",
+        "satuan": "string",
+        "stok_total": "number",
+        "stok_minimum": "number",
+        "jumlah_kurang": "number"
+      }
+    },
+    "GET /laporan/omzet": {
+      "tipe": "object",
+      "field": {
+        "baris": {
+          "tipe": "array",
+          "elemen": {
+            "periode": "string",
+            "jumlah_transaksi": "number",
+            "omzet": "number",
+            "hpp": "number",
+            "laba_kotor": "number"
+          }
+        },
+        "total": {
+          "tipe": "object",
+          "field": {
+            "jumlah_transaksi": "number",
+            "omzet": "number",
+            "hpp": "number",
+            "laba_kotor": "number"
+          }
+        }
+      }
+    },
+    "GET /laporan/margin-kategori": {
+      "tipe": "array",
+      "elemen": {
+        "kategori": "string",
+        "penjualan": "number",
+        "hpp": "number",
+        "laba_kotor": "number",
+        "persen_margin": "number"
+      }
+    },
+    "GET /laporan/fast-slow": {
+      "tipe": "object",
+      "field": {
+        "fast": {
+          "tipe": "array",
+          "elemen": {
+            "barang_id": "number",
+            "kode": "string",
+            "nama": "string",
+            "satuan": "string",
+            "jumlah_terjual": "number",
+            "stok_total": "number"
+          }
+        },
+        "slow": {
+          "tipe": "array",
+          "elemen": {
+            "barang_id": "number",
+            "kode": "string",
+            "nama": "string",
+            "satuan": "string",
+            "jumlah_terjual": "number",
+            "stok_total": "number"
+          }
+        },
+        "jumlah_sedang": "number"
+      }
+    },
+    "GET /laporan/golongan-khusus": {
+      "tipe": "object",
+      "field": {
+        "periode": "string",
+        "catatan": "string",
+        "baris": {
+          "tipe": "array",
+          "elemen": {
+            "kode": "string",
+            "nama": "string",
+            "golongan": "string",
+            "satuan": "string",
+            "stok_awal": "number",
+            "masuk": "number",
+            "keluar_penjualan": "number",
+            "keluar_pengurangan": "number",
+            "stok_akhir": "number"
+          }
+        }
+      }
+    },
+    "GET /anggaran": {
+      "tipe": "array",
+      "elemen": {
+        "akun_kode": "string",
+        "akun_nama": "string",
+        "nominal_anggaran": "number",
+        "realisasi": "number",
+        "melampaui": "boolean"
+      }
+    },
+    "GET /aset-tetap": {
+      "tipe": "array",
+      "elemen": {
+        "kode": "string",
+        "nama": "string",
+        "nilai_perolehan": "number",
+        "umur_manfaat_bulan": "number",
+        "nilai_buku": "number"
+      }
+    }
+  }
+}

@@ -56,3 +56,4 @@ flutter:
     - assets/shared/aturan_interaksi.json
     - assets/shared/konstanta.json
     - assets/shared/skenario_demo.json
+    - assets/shared/kontrak_respons.json

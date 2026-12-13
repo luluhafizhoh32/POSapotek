@@ -94,9 +94,13 @@ class AdapterLokalPos implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     try {
-      final path = options.path.replaceFirst(RegExp(r'^/api/v1'), '');
+      final uri = options.uri;
+      final path = uri.path.replaceFirst(RegExp(r'^/api/v1'), '');
       final method = options.method.toUpperCase();
-      final query = options.queryParameters;
+      final query = <String, dynamic>{
+        ...uri.queryParameters,
+        ...options.queryParameters,
+      };
 
       // 1. AUTH (tanpa token untuk masuk)
       if (method == 'POST' && path == '/auth/masuk') {
@@ -310,7 +314,7 @@ class AdapterLokalPos implements HttpClientAdapter {
         final body = _bodyMap(options.data);
         await db.customStatement(
           "UPDATE resep_terverifikasi SET status = 'ditebus', ditebus_pada = ?, penjualan_id = ? WHERE id = ? AND apotek_id = ?",
-          [DateTime.now().toIso8601String(), body['penjualan_id'], id, apotekId],
+          [_sekarang().toIso8601String(), body['penjualan_id'], id, apotekId],
         );
         return _json({'data': {'id': id, 'status': 'ditebus'}});
       }
@@ -341,7 +345,7 @@ class AdapterLokalPos implements HttpClientAdapter {
         final periode = (_bodyMap(options.data)['periode'] ?? _hariIni().substring(0, 7)).toString();
         await db.customStatement(
           "INSERT OR REPLACE INTO periode_akuntansi (periode, apotek_id, status, ditutup_pada) VALUES (?, ?, 'ditutup', ?)",
-          [periode, apotekId, DateTime.now().toIso8601String()],
+          [periode, apotekId, _sekarang().toIso8601String()],
         );
         return _json({'data': {'periode': periode, 'status': 'ditutup'}});
       }
@@ -450,7 +454,7 @@ class AdapterLokalPos implements HttpClientAdapter {
         final p = mPerTutup.group(1)!;
         await db.customStatement(
           "INSERT OR REPLACE INTO periode_akuntansi (periode, apotek_id, status, ditutup_pada) VALUES (?, ?, 'ditutup', ?)",
-          [p, apotekId, DateTime.now().toIso8601String()],
+          [p, apotekId, _sekarang().toIso8601String()],
         );
         return _json({'data': {'periode': p, 'status': 'ditutup'}});
       }
@@ -498,13 +502,24 @@ class AdapterLokalPos implements HttpClientAdapter {
             apotekId, userId, int.parse(mUtangBayar.group(1)!), _bodyMap(options.data));
       }
       if (method == 'GET' && path == '/aset-tetap') {
-        return _json({'data': <dynamic>[]});
+        return await _handleDaftarAsetTetap(apotekId);
+      }
+      if (method == 'POST' && path == '/aset-tetap') {
+        return await _handleBuatAsetTetap(apotekId, _bodyMap(options.data));
       }
       if (method == 'POST' &&
-          (path == '/aset-tetap' ||
-              path == '/aset-tetap/susutkan' ||
+          (path == '/aset-tetap/susutkan' ||
               RegExp(r'^/aset-tetap/\d+/susutkan$').hasMatch(path))) {
-        return _json({'data': {'status': 'berhasil'}}, 201);
+        return await _handleSusutkanAset(apotekId, userId, _bodyMap(options.data));
+      }
+      if (method == 'GET' && path == '/anggaran') {
+        return await _handleDaftarAnggaran(
+          apotekId,
+          query['periode']?.toString() ?? _hariIni().substring(0, 7),
+        );
+      }
+      if (method == 'POST' && path == '/anggaran') {
+        return await _handleSimpanAnggaran(apotekId, _bodyMap(options.data));
       }
       if (method == 'POST' && path == '/pembayaran-nontunai') {
         final b = _bodyMap(options.data);
@@ -549,10 +564,6 @@ class AdapterLokalPos implements HttpClientAdapter {
         });
       }
 
-      // Fallback aman untuk laporan sekunder (omzet, margin, utang, surat pesanan, dll)
-      if (method == 'GET') {
-        return _json({'data': <dynamic>[], 'meta': {'total': 0}});
-      }
       return _galat(404, 'TIDAK_DITEMUKAN', 'Endpoint lokal belum tersedia: $method $path');
     } catch (e) {
       return _galat(400, 'VALIDASI_GAGAL', e.toString());
@@ -784,7 +795,7 @@ class AdapterLokalPos implements HttpClientAdapter {
   }
 
   Future<ResponseBody> _handleBatchFefo(int apotekId) async {
-    final hariIni = DateTime.now();
+    final hariIni = _sekarang();
     final rows = await db.customSelect(
       '''SELECT bb.id AS batch_id, bb.barang_id, b.kode, b.nama, b.satuan, b.golongan,
                 bb.nomor_batch, bb.tanggal_kedaluwarsa, bb.stok, bb.harga_beli
@@ -857,7 +868,7 @@ class AdapterLokalPos implements HttpClientAdapter {
 
   Future<int> _hitungNearExpiredCount(int apotekId) async {
     final batasHari = await _ambilBatasNearExpired(apotekId);
-    final batasTgl = DateTime.now()
+    final batasTgl = _sekarang()
         .add(Duration(days: batasHari))
         .toIso8601String()
         .substring(0, 10);
@@ -1660,7 +1671,7 @@ class AdapterLokalPos implements HttpClientAdapter {
 
   Future<ResponseBody> _handleBuatPengajuan(int apotekId, int userId, Map<String, dynamic> body) async {
     final baris = ((body['baris'] as List?) ?? const []).cast<Map<String, dynamic>>();
-    final noPgj = await db.buatNomorUrut('PGJ');
+    final noPgj = await db.buatNomorUrut('PGJ', waktu: _sekarang());
     final pgjId = await db.transaction(() async {
       final id = await db.customInsert(
         '''INSERT INTO pengajuan_pengurangan (uuid, apotek_id, nomor, alasan, pemasok_id, lampiran_id, status, dibuat_oleh, dibuat_pada)
@@ -1673,7 +1684,7 @@ class AdapterLokalPos implements HttpClientAdapter {
           body['pemasok_id'] == null ? const Variable<int>(null) : Variable.withInt((body['pemasok_id'] as num).toInt()),
           body['lampiran_id'] == null ? const Variable<String>(null) : Variable.withString('${body['lampiran_id']}'),
           Variable.withInt(userId),
-          Variable.withString(DateTime.now().toIso8601String()),
+          Variable.withString(_sekarang().toIso8601String()),
         ],
       );
       for (final b in baris) {
@@ -1743,7 +1754,7 @@ class AdapterLokalPos implements HttpClientAdapter {
     await db.transaction(() async {
       await db.customStatement(
         'UPDATE pengajuan_pengurangan SET status = ?, catatan_keputusan = ?, diputuskan_oleh = ?, diputuskan_pada = ? WHERE id = ? AND apotek_id = ?',
-        [statusBaru, alasan, apaId, DateTime.now().toIso8601String(), id, apotekId],
+        [statusBaru, alasan, apaId, _sekarang().toIso8601String(), id, apotekId],
       );
       if (keputusan == 'setuju') {
         final bRows = await db.customSelect(
@@ -1920,7 +1931,7 @@ class AdapterLokalPos implements HttpClientAdapter {
   }
 
   Future<ResponseBody> _handleAiInsight(int apotekId) async {
-    final sekarang = DateTime.now();
+    final sekarang = _sekarang();
     final hari = _hariIni();
     final bulan = hari.substring(0, 7);
     final pjHari = (await db.customSelect(
@@ -1936,15 +1947,19 @@ class AdapterLokalPos implements HttpClientAdapter {
     final lr = await _hitungLabaRugiData(apotekId, bulan);
     final labaBersihBulanIni = (lr['laba_bersih'] as int);
 
-    // Tren 7 hari terakhir
+    // Tren 7 hari terakhir (identik dengan backend: {tanggal, label, omzet, transaksi})
     final tgl7Lalu = sekarang.subtract(const Duration(days: 6)).toIso8601String().substring(0, 10);
     final trenRows = await db.customSelect(
       '''SELECT substr(waktu, 1, 10) AS tgl, COALESCE(SUM(total), 0) AS omzet, COUNT(*) AS trx
          FROM penjualan
-         WHERE apotek_id = ? AND substr(waktu, 1, 10) >= ?
+         WHERE apotek_id = ? AND substr(waktu, 1, 10) >= ? AND substr(waktu, 1, 10) <= ?
          GROUP BY substr(waktu, 1, 10)
          ORDER BY tgl ASC''',
-      variables: [Variable.withInt(apotekId), Variable.withString(tgl7Lalu)],
+      variables: [
+        Variable.withInt(apotekId),
+        Variable.withString(tgl7Lalu),
+        Variable.withString(hari),
+      ],
     ).get();
     final petaTren = {
       for (final r in trenRows)
@@ -1953,30 +1968,103 @@ class AdapterLokalPos implements HttpClientAdapter {
     final tren7Hari = List.generate(7, (i) {
       final d = sekarang.subtract(Duration(days: 6 - i));
       final iso = d.toIso8601String().substring(0, 10);
+      final label =
+          '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}';
       final v = petaTren[iso];
       return {
         'tanggal': iso,
+        'label': label,
         'omzet': v?.omzet ?? 0,
         'transaksi': v?.trx ?? 0,
       };
     });
 
-    // Distribusi pembayaran bulan ini
+    // Distribusi 5 Metode Pembayaran bulan ini (identik dengan backend: {kode, label, jumlah, total, persen})
     final bayarRows = await db.customSelect(
       '''SELECT cara_bayar, COUNT(*) AS jumlah, COALESCE(SUM(total), 0) AS total
          FROM penjualan
          WHERE apotek_id = ? AND substr(waktu, 1, 7) = ?
-         GROUP BY cara_bayar
-         ORDER BY total DESC''',
+         GROUP BY cara_bayar''',
       variables: [Variable.withInt(apotekId), Variable.withString(bulan)],
     ).get();
-    final distribusiPembayaran = bayarRows
-        .map((r) => {
-              'cara_bayar': r.read<String>('cara_bayar'),
-              'jumlah': r.read<int>('jumlah'),
-              'total': r.read<int>('total'),
-            })
-        .toList();
+    final petaBayar = {
+      for (final r in bayarRows)
+        r.read<String>('cara_bayar'): (
+          jumlah: r.read<int>('jumlah'),
+          total: r.read<int>('total'),
+        ),
+    };
+    final totalTrxBulan =
+        bayarRows.fold<int>(0, (acc, r) => acc + r.read<int>('jumlah'));
+    const urutanMetode = [
+      ('tunai', 'Tunai'),
+      ('qris', 'QRIS'),
+      ('debit', 'Debit'),
+      ('transfer', 'Transfer'),
+      ('ewallet', 'E-Wallet'),
+    ];
+    final distribusiPembayaran = urutanMetode.map((m) {
+      final v = petaBayar[m.$1];
+      final jumlah = v?.jumlah ?? 0;
+      final total = v?.total ?? 0;
+      final persen =
+          totalTrxBulan > 0 ? ((jumlah / totalTrxBulan) * 100).round() : 0;
+      return {
+        'kode': m.$1,
+        'label': m.$2,
+        'jumlah': jumlah,
+        'total': total,
+        'persen': persen,
+      };
+    }).toList();
+
+    // AI Demand Forecasting (identik dengan backend: 6 barang terlaris 30 hari terakhir)
+    final tgl30Lalu = sekarang
+        .subtract(const Duration(days: 30))
+        .toIso8601String()
+        .substring(0, 10);
+    final forecastRows = await db.customSelect(
+      '''SELECT b.id, b.nama, b.satuan,
+                COALESCE((SELECT SUM(bb.stok) FROM batch_barang bb WHERE bb.barang_id = b.id), 0) AS stok_total,
+                COALESCE(SUM(bp.jumlah), 0) AS terjual_30h
+         FROM barang b
+         JOIN baris_penjualan bp ON bp.barang_id = b.id
+         JOIN penjualan p ON p.id = bp.penjualan_id
+         WHERE b.apotek_id = ? AND b.aktif = 1
+           AND substr(p.waktu, 1, 10) >= ? AND substr(p.waktu, 1, 10) <= ?
+         GROUP BY b.id, b.nama, b.satuan
+         HAVING COALESCE(SUM(bp.jumlah), 0) > 0
+         ORDER BY SUM(bp.jumlah) DESC, b.id ASC
+         LIMIT 6''',
+      variables: [
+        Variable.withInt(apotekId),
+        Variable.withString(tgl30Lalu),
+        Variable.withString(hari),
+      ],
+    ).get();
+
+    final forecast = forecastRows.map((r) {
+      final stok = r.read<int>('stok_total');
+      final terjual30 = r.read<int>('terjual_30h');
+      final calcPred = ((terjual30 / 30.0) * 7.0).ceil();
+      final prediksi = calcPred < 1 ? 1 : calcPred;
+      final rataHarian = double.parse((terjual30 / 30.0).toStringAsFixed(1));
+      final perluRestok = stok < prediksi * 2;
+      final kurang = (prediksi * 2 - stok) < 1 ? 1 : (prediksi * 2 - stok);
+      final satuan = r.read<String>('satuan');
+      return {
+        'barang_id': r.read<int>('id'),
+        'nama': r.read<String>('nama'),
+        'satuan': satuan,
+        'stok_saat_ini': stok,
+        'terjual_30_hari': terjual30,
+        'rata_harian': rataHarian,
+        'prediksi_minggu_depan': prediksi,
+        'rekomendasi': perluRestok
+            ? 'Segera pesan ulang minimal $kurang $satuan'
+            : 'Stok mencukupi untuk 2 minggu ke depan',
+      };
+    }).toList();
 
     return _json({
       'data': {
@@ -1988,7 +2076,7 @@ class AdapterLokalPos implements HttpClientAdapter {
         },
         'tren_7_hari': tren7Hari,
         'distribusi_pembayaran': distribusiPembayaran,
-        'forecast': const <dynamic>[],
+        'forecast': forecast,
       }
     });
   }
@@ -2003,7 +2091,7 @@ class AdapterLokalPos implements HttpClientAdapter {
     final defList = await _ambilDaftarDefekta(apotekId);
     final nearExpCount = await _hitungNearExpiredCount(apotekId);
 
-    final tgl30Lalu = DateTime.now().subtract(const Duration(days: 30)).toIso8601String().substring(0, 10);
+    final tgl30Lalu = _sekarang().subtract(const Duration(days: 30)).toIso8601String().substring(0, 10);
     final larisRows = await db.customSelect(
       '''SELECT b.nama, COALESCE(SUM(bp.jumlah), 0) AS qty
          FROM baris_penjualan bp
@@ -2380,6 +2468,12 @@ class AdapterLokalPos implements HttpClientAdapter {
                           FROM baris_penjualan bp
                           JOIN penjualan p ON p.id = bp.penjualan_id
                           WHERE bp.barang_id = b.id AND substr(p.waktu, 1, 7) = ?), 0) AS keluar_penjualan,
+                COALESCE((SELECT SUM(bpg.jumlah_diajukan)
+                          FROM baris_pengajuan bpg
+                          JOIN pengajuan_pengurangan pg ON pg.id = bpg.pengajuan_id
+                          JOIN batch_barang bb2 ON bb2.id = bpg.batch_id
+                          WHERE bb2.barang_id = b.id AND pg.status = 'disetujui'
+                            AND substr(COALESCE(pg.diputuskan_pada, pg.dibuat_pada), 1, 7) = ?), 0) AS keluar_pengurangan,
                 COALESCE((SELECT SUM(bpen.jumlah)
                           FROM baris_penerimaan bpen
                           JOIN penerimaan pen ON pen.id = bpen.penerimaan_id
@@ -2390,6 +2484,7 @@ class AdapterLokalPos implements HttpClientAdapter {
       variables: [
         Variable.withString(periode),
         Variable.withString(periode),
+        Variable.withString(periode),
         Variable.withInt(apotekId),
       ],
     ).get();
@@ -2398,7 +2493,8 @@ class AdapterLokalPos implements HttpClientAdapter {
       final akhir = r.read<int>('stok_akhir');
       final masuk = r.read<int>('masuk');
       final keluarPj = r.read<int>('keluar_penjualan');
-      final awal = (akhir + keluarPj - masuk).clamp(0, 999999999);
+      final keluarPgj = r.read<int>('keluar_pengurangan');
+      final awal = (akhir + keluarPj + keluarPgj - masuk).clamp(0, 999999999);
       return {
         'kode': r.read<String>('kode'),
         'nama': r.read<String>('nama'),
@@ -2407,7 +2503,7 @@ class AdapterLokalPos implements HttpClientAdapter {
         'stok_awal': awal,
         'masuk': masuk,
         'keluar_penjualan': keluarPj,
-        'keluar_pengurangan': 0,
+        'keluar_pengurangan': keluarPgj,
         'stok_akhir': akhir,
       };
     }).toList();
@@ -2655,7 +2751,150 @@ class AdapterLokalPos implements HttpClientAdapter {
         Variable.withString('${body['nama_lengkap']}'.trim()),
         Variable.withString(SandiLokal.hashKataSandi('${body['kata_sandi_awal']}')),
         Variable.withString('${body['peran']}'),
-        Variable.withString(DateTime.now().toIso8601String()),
+        Variable.withString(_sekarang().toIso8601String()),
+      ],
+    );
+    return _json({'data': {'id': id}}, 201);
+  }
+
+  Future<ResponseBody> _handleDaftarAsetTetap(int apotekId) async {
+    final rows = await db.customSelect(
+      'SELECT * FROM aset_tetap WHERE apotek_id = ? ORDER BY id ASC',
+      variables: [Variable.withInt(apotekId)],
+    ).get();
+    return _json({
+      'data': rows
+          .map((r) {
+            final perolehan = r.read<int>('nilai_perolehan');
+            final akum = r.read<int>('akumulasi_penyusutan');
+            return {
+              'id': r.read<int>('id'),
+              'kode': r.read<String>('kode'),
+              'nama': r.read<String>('nama'),
+              'nilai_perolehan': perolehan,
+              'umur_manfaat_bulan': r.read<int>('umur_manfaat_bulan'),
+              'akumulasi_penyusutan': akum,
+              'nilai_buku': (perolehan - akum).clamp(0, perolehan),
+              'tanggal_perolehan': r.read<String>('tanggal_perolehan'),
+            };
+          })
+          .toList()
+    });
+  }
+
+  Future<ResponseBody> _handleBuatAsetTetap(
+      int apotekId, Map<String, dynamic> body) async {
+    final id = await db.customInsert(
+      '''INSERT INTO aset_tetap (apotek_id, kode, nama, nilai_perolehan, umur_manfaat_bulan, akumulasi_penyusutan, tanggal_perolehan)
+         VALUES (?, ?, ?, ?, ?, 0, ?)''',
+      variables: [
+        Variable.withInt(apotekId),
+        Variable.withString('${body['kode'] ?? 'AST-01'}'.trim().toUpperCase()),
+        Variable.withString('${body['nama'] ?? 'Peralatan Apotek'}'.trim()),
+        Variable.withInt((body['nilai_perolehan'] as num?)?.toInt() ?? 0),
+        Variable.withInt((body['umur_manfaat_bulan'] as num?)?.toInt() ?? 60),
+        Variable.withString(
+            (body['tanggal_perolehan']?.toString() ?? _hariIni())),
+      ],
+    );
+    return _json({'data': {'id': id}}, 201);
+  }
+
+  Future<ResponseBody> _handleSusutkanAset(
+      int apotekId, int userId, Map<String, dynamic> body) async {
+    final periode = (body['periode']?.toString() ?? _hariIni().substring(0, 7));
+    final rows = await db.customSelect(
+      'SELECT * FROM aset_tetap WHERE apotek_id = ?',
+      variables: [Variable.withInt(apotekId)],
+    ).get();
+    int jumlah = 0;
+    int totalNominal = 0;
+    await db.transaction(() async {
+      for (final r in rows) {
+        final id = r.read<int>('id');
+        final perolehan = r.read<int>('nilai_perolehan');
+        final umur = r.read<int>('umur_manfaat_bulan').clamp(1, 600);
+        final akum = r.read<int>('akumulasi_penyusutan');
+        final sisa = perolehan - akum;
+        if (sisa <= 0) continue;
+        final beban = (perolehan ~/ umur).clamp(1, sisa);
+        await db.customStatement(
+          'UPDATE aset_tetap SET akumulasi_penyusutan = akumulasi_penyusutan + ? WHERE id = ?',
+          [beban, id],
+        );
+        jumlah++;
+        totalNominal += beban;
+      }
+      if (totalNominal > 0) {
+        await _catatJurnalOtomatis(
+          apotekId: apotekId,
+          userId: userId,
+          jenis: 'penyusutan',
+          keterangan: 'Penyusutan aset tetap periode $periode',
+          baris: [
+            BarisJurnalMurni(akunKode: '5130', debit: totalNominal, kredit: 0),
+            BarisJurnalMurni(akunKode: '1211', debit: 0, kredit: totalNominal),
+          ],
+        );
+      }
+    });
+    return _json({
+      'data': {
+        'periode': periode,
+        'jumlah_aset_disusutkan': jumlah,
+        'total_nominal': totalNominal,
+      }
+    });
+  }
+
+  Future<ResponseBody> _handleDaftarAnggaran(
+      int apotekId, String periode) async {
+    final saldo = await _agregatSaldoPeriode(apotekId, periode,
+        kecualikanSaldoAwal: true);
+    final rows = await db.customSelect(
+      '''SELECT ang.id, ang.periode, ang.akun_kode, ang.nominal_anggaran,
+                COALESCE(a.nama, ang.akun_kode) AS akun_nama
+         FROM anggaran ang
+         LEFT JOIN akun a ON a.apotek_id = ang.apotek_id AND a.kode = ang.akun_kode
+         WHERE ang.apotek_id = ? AND ang.periode = ?
+         ORDER BY ang.akun_kode ASC''',
+      variables: [Variable.withInt(apotekId), Variable.withString(periode)],
+    ).get();
+    return _json({
+      'data': rows.map((r) {
+        final kode = r.read<String>('akun_kode');
+        final nom = r.read<int>('nominal_anggaran');
+        final s = saldo[kode];
+        final realisasi = s == null ? 0 : (s.debit - s.kredit);
+        return {
+          'id': r.read<int>('id'),
+          'periode': periode,
+          'akun_kode': kode,
+          'akun_nama': r.read<String>('akun_nama'),
+          'nominal_anggaran': nom,
+          'realisasi': realisasi,
+          'melampaui': realisasi > nom,
+        };
+      }).toList(),
+    });
+  }
+
+  Future<ResponseBody> _handleSimpanAnggaran(
+      int apotekId, Map<String, dynamic> body) async {
+    final periode = (body['periode']?.toString() ?? _hariIni().substring(0, 7));
+    final akunKode = '${body['akun_kode'] ?? '5210'}';
+    final nominal = (body['nominal_anggaran'] as num?)?.toInt() ?? 0;
+    await db.customStatement(
+      'DELETE FROM anggaran WHERE apotek_id = ? AND periode = ? AND akun_kode = ?',
+      [apotekId, periode, akunKode],
+    );
+    final id = await db.customInsert(
+      'INSERT INTO anggaran (apotek_id, periode, akun_kode, nominal_anggaran) VALUES (?, ?, ?, ?)',
+      variables: [
+        Variable.withInt(apotekId),
+        Variable.withString(periode),
+        Variable.withString(akunKode),
+        Variable.withInt(nominal),
       ],
     );
     return _json({'data': {'id': id}}, 201);
@@ -2686,7 +2925,7 @@ class AdapterLokalPos implements HttpClientAdapter {
         Variable.withString(nama),
         Variable.withString('image/jpeg'),
         Variable.withString(base64Encode(bytes)),
-        Variable.withString(DateTime.now().toIso8601String()),
+        Variable.withString(_sekarang().toIso8601String()),
       ],
     );
     return _json({'data': {'id': id}}, 201);

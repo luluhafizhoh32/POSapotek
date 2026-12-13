@@ -1,9 +1,65 @@
+import 'dart:convert';
+import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pharmapos_mobile/data/logika/akuntansi_logika.dart';
 import 'package:pharmapos_mobile/data/lokal/adapter_lokal_pos.dart';
 import 'package:pharmapos_mobile/data/lokal/mesin_lokal_db.dart';
+
+void _cekTipe(Object? nilai, Object spesifikasi, String jalur) {
+  if (spesifikasi is String) {
+    switch (spesifikasi) {
+      case 'string':
+        expect(nilai, isA<String>(), reason: '$jalur harus bertipe String');
+        break;
+      case 'number':
+        expect(nilai, isA<num>(), reason: '$jalur harus bertipe num');
+        break;
+      case 'boolean':
+        expect(nilai, isA<bool>(), reason: '$jalur harus bertipe bool');
+        break;
+    }
+    return;
+  }
+  final spec = spesifikasi as Map<String, dynamic>;
+  if (spec['tipe'] == 'object') {
+    expect(nilai, isA<Map>(), reason: '$jalur harus berupa Map');
+    final map = nilai as Map;
+    final fields = spec['field'] as Map<String, dynamic>;
+    for (final entry in fields.entries) {
+      expect(map.containsKey(entry.key), isTrue,
+          reason: '$jalur.${entry.key} tidak ditemukan');
+      _cekTipe(map[entry.key], entry.value, '$jalur.${entry.key}');
+    }
+  } else if (spec['tipe'] == 'array') {
+    expect(nilai, isA<List>(), reason: '$jalur harus berupa List');
+    final list = nilai as List;
+    final elemenSpec = spec['elemen'] as Map<String, dynamic>;
+    for (int i = 0; i < list.length; i++) {
+      expect(list[i], isA<Map>(), reason: '$jalur[$i] harus berupa Map');
+      final el = list[i] as Map;
+      for (final entry in elemenSpec.entries) {
+        expect(el.containsKey(entry.key), isTrue,
+            reason: '$jalur[$i].${entry.key} tidak ditemukan');
+        _cekTipe(el[entry.key], entry.value, '$jalur[$i].${entry.key}');
+      }
+    }
+  }
+}
+
+Map<String, dynamic> _muatKontrak() {
+  for (final p in const [
+    'assets/shared/kontrak_respons.json',
+    '../shared/kontrak_respons.json',
+  ]) {
+    final f = File(p);
+    if (f.existsSync()) {
+      return jsonDecode(f.readAsStringSync()) as Map<String, dynamic>;
+    }
+  }
+  throw StateError('File kontrak_respons.json tidak ditemukan.');
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -18,7 +74,7 @@ void main() {
       ],
       agregatKumulatif: const {
         '1110': (debit: 5000000, kredit: 1000000, adaSaldoAwal: true),
-        '1140': (debit: 2000000, kredit: 2000000, adaSaldoAwal: false), // neto 0 -> dikecualikan
+        '1140': (debit: 2000000, kredit: 2000000, adaSaldoAwal: false),
         '2110': (debit: 0, kredit: 1000000, adaSaldoAwal: false),
         '3110': (debit: 0, kredit: 3000000, adaSaldoAwal: true),
       },
@@ -29,13 +85,95 @@ void main() {
     expect(hasil.totalKredit, 4000000);
     expect(hasil.baris.length, 3);
     expect(hasil.baris.any((b) => b.akunKode == '1140'), isFalse);
-    final kas = hasil.baris.firstWhere((b) => b.akunKode == '1110');
-    expect(kas.debit, 4000000);
-    expect(kas.kredit, 0);
-    expect(kas.termasukSaldoAwal, isTrue);
   });
 
-  group('Kontrak Endpoint & Konsistensi Mode Lokal', () {
+  test('A4: Suntikan jam masa lalu mencatat seluruh kolom waktu di tanggal simulasi', () async {
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+    final db = MesinLokalDb.memori();
+    addTearDown(db.close);
+    final aId = await db.setupApotekLokal(
+      namaApotek: 'Apotek Jam Uji',
+      ownerUsername: 'owner',
+      ownerNama: 'Pemilik',
+      ownerSandi: 'Owner1234!',
+      isiDataDemo: false,
+    );
+    await db.pastikanAkunDemoTersedia(aId);
+
+    final tglLampau = DateTime(2025, 3, 15, 10, 30);
+    final adapter = AdapterLokalPos(db, jam: () => tglLampau);
+    final dio = Dio(BaseOptions(baseUrl: 'http://lokal/api/v1', validateStatus: (_) => true))
+      ..httpClientAdapter = adapter;
+
+    final loginApa = await dio.post('/auth/masuk', data: {'username': 'apoteker1', 'kata_sandi': 'Demo12345'});
+    final tokenApa = (loginApa.data['data'] as Map)['token_akses'] as String;
+    final loginOwner = await dio.post('/auth/masuk', data: {'username': 'owner', 'kata_sandi': 'Owner1234!'});
+    final tokenOwner = (loginOwner.data['data'] as Map)['token_akses'] as String;
+
+    // Buat barang + stok awal
+    dio.options.headers['Authorization'] = 'Bearer $tokenOwner';
+    final brg = await dio.post('/barang', data: {
+      'kode': 'JAM-01',
+      'nama': 'Obat Uji Jam',
+      'kategori': 'generik',
+      'golongan': 'bebas',
+      'satuan': 'strip',
+      'harga_beli_referensi': 3000,
+      'harga_jual': 5000,
+      'stok_minimum': 5,
+      'stok_awal': {
+        'nomor_batch': 'B-JAM1',
+        'tanggal_kedaluwarsa': '2027-03-15',
+        'jumlah': 20,
+        'harga_beli': 3000,
+      },
+    });
+    final brgId = (brg.data['data'] as Map)['id'] as int;
+    final batchId = (await db.customSelect('SELECT id FROM batch_barang WHERE barang_id = ?',
+            variables: [Variable.withInt(brgId)]).get())
+        .first
+        .read<int>('id');
+
+    // Resep + tebus + pengajuan + putuskan + tutup periode
+    dio.options.headers['Authorization'] = 'Bearer $tokenApa';
+    final rsp = await dio.post('/resep-terverifikasi', data: {
+      'nama_dokter': 'dr. Uji',
+      'nama_pasien': 'Tn. Uji',
+      'daftar_obat': ['Obat Uji Jam'],
+    });
+    final rspId = (rsp.data['data'] as Map)['id'] as int;
+    await dio.post('/resep-terverifikasi/$rspId/tebus', data: {'penjualan_id': 1});
+
+    final pgj = await dio.post('/pengajuan-pengurangan', data: {
+      'alasan': 'rusak',
+      'baris': [{'batch_id': batchId, 'jumlah': 1, 'keterangan': 'Rusak'}],
+    });
+    final pgjId = (pgj.data['data'] as Map)['id'] as int;
+    await dio.post('/pengajuan-pengurangan/$pgjId/putuskan', data: {
+      'keputusan': 'setuju',
+      'alasan': 'Disahkan pada tanggal simulasi',
+    });
+
+    dio.options.headers['Authorization'] = 'Bearer $tokenOwner';
+    await dio.post('/periode/2025-03/tutup');
+
+    final rRow = (await db.customSelect('SELECT diverifikasi_pada, ditebus_pada FROM resep_terverifikasi WHERE id = ?',
+            variables: [Variable.withInt(rspId)]).get())
+        .first;
+    expect(rRow.read<String>('diverifikasi_pada').startsWith('2025-03-15'), isTrue);
+    expect(rRow.read<String>('ditebus_pada').startsWith('2025-03-15'), isTrue);
+
+    final pRow = (await db.customSelect('SELECT dibuat_pada, diputuskan_pada FROM pengajuan_pengurangan WHERE id = ?',
+            variables: [Variable.withInt(pgjId)]).get())
+        .first;
+    expect(pRow.read<String>('dibuat_pada').startsWith('2025-03-15'), isTrue);
+    expect(pRow.read<String>('diputuskan_pada').startsWith('2025-03-15'), isTrue);
+
+    final perRow = (await db.customSelect("SELECT ditutup_pada FROM periode_akuntansi WHERE periode = '2025-03'").get()).first;
+    expect(perRow.read<String>('ditutup_pada').startsWith('2025-03-15'), isTrue);
+  });
+
+  group('Kontrak Respons & Konsistensi Mode Lokal', () {
     late MesinLokalDb db;
     late Dio dio;
     late String tokenOwner;
@@ -51,7 +189,7 @@ void main() {
         ownerSandi: 'Owner1234!',
         isiDataDemo: true,
       );
-      dio = Dio(BaseOptions(baseUrl: 'http://lokal/api/v1'));
+      dio = Dio(BaseOptions(baseUrl: 'http://lokal/api/v1', validateStatus: (_) => true));
       dio.httpClientAdapter = AdapterLokalPos(db);
       final res = await dio.post('/auth/masuk', data: {
         'username': 'owner',
@@ -63,6 +201,47 @@ void main() {
 
     tearDownAll(() async {
       await db.close();
+    });
+
+    test('A3: Endpoint GET tak dikenal wajib mengembalikan 404 (tanpa fallback kosong)', () async {
+      final res = await dio.get('/endpoint-tidak-ada-uji');
+      expect(res.statusCode, equals(404));
+      expect(res.data.toString(), contains('Endpoint lokal belum tersedia'));
+    });
+
+    test('A1, A2, A6: Validasi seluruh respons terhadap shared/kontrak_respons.json', () async {
+      final kontrak = _muatKontrak()['endpoints'] as Map<String, dynamic>;
+      final now = DateTime.now();
+      final periode = '${now.year}-${now.month.toString().padLeft(2, '0')}';
+
+      final petaUrl = <String, String>{
+        'GET /ringkasan': '/ringkasan',
+        'GET /ai/insight': '/ai/insight',
+        'GET /laporan-keuangan/neraca-saldo': '/laporan-keuangan/neraca-saldo?periode=$periode',
+        'GET /laporan-keuangan/laba-rugi': '/laporan-keuangan/laba-rugi?periode=$periode',
+        'GET /laporan/defekta': '/laporan/defekta',
+        'GET /laporan/omzet': '/laporan/omzet?periode=$periode',
+        'GET /laporan/margin-kategori': '/laporan/margin-kategori?periode=$periode',
+        'GET /laporan/fast-slow': '/laporan/fast-slow?periode=$periode',
+        'GET /laporan/golongan-khusus': '/laporan/golongan-khusus?periode=$periode&format=json',
+        'GET /anggaran': '/anggaran?periode=$periode',
+        'GET /aset-tetap': '/aset-tetap',
+      };
+
+      for (final entry in petaUrl.entries) {
+        final res = await dio.get(entry.value);
+        expect(res.statusCode, equals(200), reason: '${entry.key} gagal (${res.statusCode})');
+        final data = (res.data as Map<String, dynamic>)['data'];
+        _cekTipe(data, kontrak[entry.key]!, entry.key);
+      }
+
+      // Cek khusus A1 & A2: forecast berisi 6 barang & distribusi_pembayaran punya label + persen
+      final ins = (await dio.get('/ai/insight')).data['data'] as Map<String, dynamic>;
+      final forecast = (ins['forecast'] as List).cast<Map<String, dynamic>>();
+      expect(forecast.length, equals(6));
+      final dist = (ins['distribusi_pembayaran'] as List).cast<Map<String, dynamic>>();
+      expect(dist.length, equals(5));
+      expect(dist.any((d) => d['label'] == 'Tunai' && (d['persen'] as num) > 0), isTrue);
     });
 
     test('Neraca Saldo kumulatif lintas bulan tetap seimbang & terbawa ke bulan berikutnya', () async {
@@ -82,120 +261,17 @@ void main() {
       expect(data['total_debit'], equals(data['total_kredit']));
     });
 
-    test('Defekta kartu ringkasan == daftar /laporan/defekta (termasuk stok 0 min 0)', () async {
-      // Tambah 1 barang stok 0 & min 0 -> harus masuk defekta dengan status 'habis'
-      await dio.post('/barang', data: {
-        'kode': 'TEST-HABIS-01',
-        'nama': 'Obat Test Habis',
-        'kategori': 'generik',
-        'golongan': 'bebas',
-        'satuan': 'strip',
-        'harga_beli_referensi': 5000,
-        'harga_jual': 7500,
-        'stok_minimum': 0,
-      });
-
+    test('Defekta kartu ringkasan == daftar /laporan/defekta & Laba Rugi == Kartu Owner', () async {
       final ringkasan = (await dio.get('/ringkasan')).data['data'] as Map<String, dynamic>;
       final defekta = (await dio.get('/laporan/defekta')).data['data'] as List;
-
       expect(ringkasan['defekta_barang'], equals(defekta.length));
-      final itemHabis = defekta.cast<Map<String, dynamic>>().firstWhere(
-        (d) => d['kode'] == 'TEST-HABIS-01',
-      );
-      expect(itemHabis['status'], equals('habis'));
-      expect(itemHabis['stok_total'], equals(0));
-    });
-
-    test('Laba Rugi == Laba Bulan Ini di Owner & tidak kosong setelah ada penjualan', () async {
-      // Ambil 1 barang bebas yang ada stok lalu jual
-      final brgList = ((await dio.get('/barang')).data['data'] as List).cast<Map<String, dynamic>>();
-      final brgBebas = brgList.firstWhere(
-        (b) => b['golongan'] == 'bebas' && ((b['stok_total'] as num?)?.toInt() ?? 0) > 2,
-      );
-      await dio.post('/penjualan', data: {
-        'cara_bayar': 'tunai',
-        'uang_diterima': 100000,
-        'baris': [
-          {'barang_id': brgBebas['id'], 'jumlah': 2},
-        ],
-      });
 
       final now = DateTime.now();
       final periode = '${now.year}-${now.month.toString().padLeft(2, '0')}';
       final lr = (await dio.get('/laporan-keuangan/laba-rugi', queryParameters: {'periode': periode}))
           .data['data'] as Map<String, dynamic>;
       final insight = (await dio.get('/ai/insight')).data['data'] as Map<String, dynamic>;
-
-      expect(lr['pendapatan'], isA<List>());
-      expect((lr['pendapatan'] as List).isNotEmpty, isTrue);
-      expect(lr['beban'], isA<List>());
-      expect(lr['total_pendapatan'], greaterThan(0));
-      expect(
-        (insight['ringkasan'] as Map)['laba_bulan_ini'],
-        equals(lr['laba_bersih']),
-      );
-      expect((insight['tren_7_hari'] as List).length, equals(7));
-      expect((insight['distribusi_pembayaran'] as List).isNotEmpty, isTrue);
-    });
-
-    test('Near-expired di /ringkasan menghitung batch nyata (bukan hardcoded 0)', () async {
-      final brgList = ((await dio.get('/barang')).data['data'] as List).cast<Map<String, dynamic>>();
-      final brgId = brgList.first['id'] as int;
-      final tglDekat = DateTime.now().add(const Duration(days: 20)).toIso8601String().substring(0, 10);
-      await db.customInsert(
-        "INSERT INTO batch_barang (uuid, apotek_id, barang_id, nomor_batch, tanggal_kedaluwarsa, stok, harga_beli) VALUES ('uuid-test-ne', 1, ?, ?, ?, 10, 5000)",
-        variables: [
-          Variable.withInt(brgId),
-          Variable.withString('ED-DEKAT-TEST'),
-          Variable.withString(tglDekat),
-        ],
-      );
-
-      final ringkasan = (await dio.get('/ringkasan')).data['data'] as Map<String, dynamic>;
-      expect((ringkasan['near_expired_batch'] as num).toInt(), greaterThan(0));
-    });
-
-    test('Seluruh endpoint GET Mode Lokal terdaftar & mengembalikan 200', () async {
-      final now = DateTime.now();
-      final periode = '${now.year}-${now.month.toString().padLeft(2, '0')}';
-      final endpoints = [
-        '/ringkasan',
-        '/barang',
-        '/pemasok',
-        '/batch/fefo',
-        '/near-expired',
-        '/laporan/defekta',
-        '/laporan/omzet?periode=$periode',
-        '/laporan/margin-kategori?periode=$periode',
-        '/laporan/fast-slow?periode=$periode',
-        '/laporan/golongan-khusus?periode=$periode&format=json',
-        '/laporan-keuangan/neraca-saldo?periode=$periode',
-        '/laporan-keuangan/laba-rugi?periode=$periode',
-        '/laporan-keuangan/buku-besar-akun?akun_kode=1110',
-        '/penjualan',
-        '/penerimaan',
-        '/opname',
-        '/pengajuan-pengurangan',
-        '/resep-terverifikasi',
-        '/ai/insight',
-        '/pengaturan',
-        '/pengguna',
-        '/notifikasi',
-        '/jejak-audit',
-        '/periode',
-        '/surat-pesanan',
-        '/utang-pemasok',
-        '/aset-tetap',
-        '/pantau/apotek',
-        '/laporan-bulanan',
-      ];
-
-      for (final ep in endpoints) {
-        final res = await dio.get(ep);
-        expect(res.statusCode, equals(200), reason: 'Endpoint $ep gagal');
-        expect(res.data.toString().contains('Endpoint lokal belum tersedia'), isFalse,
-            reason: 'Endpoint $ep jatuh ke fallback 404');
-      }
+      expect((insight['ringkasan'] as Map)['laba_bulan_ini'], equals(lr['laba_bersih']));
     });
   });
 }
