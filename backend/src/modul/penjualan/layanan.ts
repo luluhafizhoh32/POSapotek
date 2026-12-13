@@ -6,6 +6,7 @@ import { GalatAplikasi } from '../../lib/galat.js';
 import { hitungHashPermintaan } from '../../lib/idempotensi.js';
 import { Jam } from '../../lib/jam.js';
 import { buatNomorDokumen } from '../../lib/nomor.js';
+import { hitungPpn } from '../../lib/pajak.js';
 import { keUangBulat } from '../../lib/uang.js';
 import { skemaJumlah, skemaPaginasi, skemaTanggal, skemaUang } from '../../lib/validasi.js';
 import { ambilPetaAkun, buatJurnalDiClient } from '../akuntansi/layanan.js';
@@ -184,13 +185,20 @@ async function formatPenjualanLengkap(
     cara_bayar: 'tunai' | 'qris' | 'transfer';
     total: string;
     total_hpp: string;
+    dpp_nilai_lain: string;
+    ppn_nominal: string;
+    status_pkp_saat_transaksi: boolean;
     uang_diterima: string | null;
     kembalian: string | null;
     referensi_pembayaran: string | null;
     bank_edc: string | null;
   }>(
     `SELECT p.id, p.nomor, p.waktu, p.kasir_id, u.nama_lengkap AS kasir_nama,
-            p.cara_bayar, p.total, p.total_hpp, p.uang_diterima, p.kembalian,
+            p.cara_bayar, p.total, p.total_hpp,
+            COALESCE(p.dpp_nilai_lain, 0) AS dpp_nilai_lain,
+            COALESCE(p.ppn_nominal, 0) AS ppn_nominal,
+            COALESCE(p.status_pkp_saat_transaksi, FALSE) AS status_pkp_saat_transaksi,
+            p.uang_diterima, p.kembalian,
             p.referensi_pembayaran, p.bank_edc
      FROM penjualan p
      JOIN pengguna u ON u.id = p.kasir_id
@@ -263,6 +271,10 @@ async function formatPenjualanLengkap(
     },
     cara_bayar: p.cara_bayar,
     total: keUangBulat(p.total),
+    subtotal_harga_jual: keUangBulat(p.total) - keUangBulat(p.ppn_nominal),
+    dpp_nilai_lain: keUangBulat(p.dpp_nilai_lain),
+    ppn_nominal: keUangBulat(p.ppn_nominal),
+    status_pkp_saat_transaksi: Boolean(p.status_pkp_saat_transaksi),
     ...(sertakanHpp ? { total_hpp: keUangBulat(p.total_hpp) } : {}),
     uang_diterima: p.uang_diterima !== null ? keUangBulat(p.uang_diterima) : null,
     kembalian: p.kembalian !== null ? keUangBulat(p.kembalian) : null,
@@ -453,12 +465,36 @@ export async function simpanPenjualanLayanan(
       // 5. Hitung total & HPP
       let total = 0;
       let totalHpp = 0;
+      let subtotalItems = 0;
       for (const r of rencanaSesuaiInput) {
-        total += r.subtotal;
+        subtotalItems += r.subtotal;
         for (const p of r.pengambilan) {
           totalHpp += p.jumlah * p.hargaBeli;
         }
       }
+
+      // Hitung PPN berdasarkan pengaturan PKP apotek (PMK 131/2024)
+      const pajakRes = await client.query<{
+        status_pkp: boolean;
+        harga_termasuk_ppn: boolean;
+        tarif_ppn_persen: number;
+        dpp_pembilang: number;
+        dpp_penyebut: number;
+      }>(
+        `SELECT status_pkp, harga_termasuk_ppn, tarif_ppn_persen, dpp_pembilang, dpp_penyebut
+         FROM pengaturan_apotek WHERE apotek_id = $1`,
+        [pengguna.apotekId],
+      );
+      const pajakCfg = pajakRes.rows[0];
+      const rincianPpn = hitungPpn({
+        nominal: subtotalItems,
+        statusPkp: Boolean(pajakCfg?.status_pkp),
+        hargaTermasukPpn: pajakCfg?.harga_termasuk_ppn !== false,
+        tarifPpnPersen: pajakCfg?.tarif_ppn_persen ?? 12,
+        dppPembilang: pajakCfg?.dpp_pembilang ?? 11,
+        dppPenyebut: pajakCfg?.dpp_penyebut ?? 12,
+      });
+      total = rincianPpn.total_dibayar;
 
       // 6. Validasi pembayaran
       let uangDiterima: number | null = null;
@@ -509,9 +545,10 @@ export async function simpanPenjualanLayanan(
       const penRes = await client.query<{ id: string }>(
         `INSERT INTO penjualan
           (apotek_id, nomor, kunci_idempoten, hash_permintaan, waktu, waktu_perangkat,
-           kasir_id, cara_bayar, total, total_hpp, uang_diterima, kembalian, pembayaran_nontunai_id,
+           kasir_id, cara_bayar, total, total_hpp, dpp_nilai_lain, ppn_nominal, status_pkp_saat_transaksi,
+           uang_diterima, kembalian, pembayaran_nontunai_id,
            referensi_pembayaran, bank_edc)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
          RETURNING id`,
         [
           pengguna.apotekId,
@@ -524,6 +561,9 @@ export async function simpanPenjualanLayanan(
           input.cara_bayar,
           total,
           totalHpp,
+          rincianPpn.dpp_nilai_lain,
+          rincianPpn.ppn,
+          rincianPpn.status_pkp,
           uangDiterima,
           kembalian,
           pembayaranId,
@@ -586,13 +626,19 @@ export async function simpanPenjualanLayanan(
         penjualanHooksUji.setelahKurangiStok();
       }
 
-      // 8. Jurnal otomatis penjualan (8.1)
+      // 8. Jurnal otomatis penjualan (8.1 — memisahkan PPN Keluaran jika PKP)
       const petaAkun = await ambilPetaAkun(client);
       const kodeKasAtauBank = input.cara_bayar === 'tunai' ? '1110' : '1120';
+      const pendapatanNeto = total - rincianPpn.ppn;
       const barisJurnal = [
         { akunId: petaAkun.get(kodeKasAtauBank)!.id, debit: total, kredit: 0 },
-        { akunId: petaAkun.get('4110')!.id, debit: 0, kredit: total },
       ];
+      if (pendapatanNeto > 0) {
+        barisJurnal.push({ akunId: petaAkun.get('4110')!.id, debit: 0, kredit: pendapatanNeto });
+      }
+      if (rincianPpn.ppn > 0) {
+        barisJurnal.push({ akunId: petaAkun.get('2130')!.id, debit: 0, kredit: rincianPpn.ppn });
+      }
       if (totalHpp > 0) {
         barisJurnal.push(
           { akunId: petaAkun.get('5110')!.id, debit: totalHpp, kredit: 0 },
@@ -754,16 +800,40 @@ export async function ambilStrukPenjualanLayanan(pengguna: KonteksPengguna, id: 
       kasir_nama: string;
       cara_bayar: string;
       total: string;
+      dpp_nilai_lain: string;
+      ppn_nominal: string;
+      status_pkp_saat_transaksi: boolean;
       uang_diterima: string | null;
       kembalian: string | null;
+      apotek_nama: string;
+      apotek_alamat: string | null;
+      apotek_telepon: string | null;
       kepala_struk: string;
       kaki_struk: string;
+      status_pkp: boolean;
+      npwp: string | null;
+      nama_pkp: string | null;
+      harga_termasuk_ppn: boolean;
+      tarif_ppn_persen: number;
+      dpp_pembilang: number;
+      dpp_penyebut: number;
+      nama_apj: string | null;
+      nomor_sipa: string | null;
     }>(
       `SELECT p.id, p.nomor, p.waktu, p.kasir_id, u.nama_lengkap AS kasir_nama,
-              p.cara_bayar, p.total, p.uang_diterima, p.kembalian,
-              pa.kepala_struk, pa.kaki_struk
+              p.cara_bayar, p.total,
+              COALESCE(p.dpp_nilai_lain, 0) AS dpp_nilai_lain,
+              COALESCE(p.ppn_nominal, 0) AS ppn_nominal,
+              COALESCE(p.status_pkp_saat_transaksi, FALSE) AS status_pkp_saat_transaksi,
+              p.uang_diterima, p.kembalian,
+              a.nama AS apotek_nama, a.alamat AS apotek_alamat, a.telepon AS apotek_telepon,
+              pa.kepala_struk, pa.kaki_struk,
+              pa.status_pkp, pa.npwp, pa.nama_pkp, pa.harga_termasuk_ppn,
+              pa.tarif_ppn_persen, pa.dpp_pembilang, pa.dpp_penyebut,
+              pa.nama_apj, pa.nomor_sipa
        FROM penjualan p
        JOIN pengguna u ON u.id = p.kasir_id
+       JOIN apotek a ON a.id = p.apotek_id
        JOIN pengaturan_apotek pa ON pa.apotek_id = p.apotek_id
        WHERE p.id = $1`,
       [id],
@@ -788,7 +858,37 @@ export async function ambilStrukPenjualanLayanan(pengguna: KonteksPengguna, id: 
       [id],
     );
 
+    const resepRes = await client.query<{
+      nomor_resep: string;
+      nama_pasien: string;
+      nama_dokter: string;
+    }>(
+      `SELECT nomor_resep, nama_pasien, nama_dokter
+       FROM resep_penjualan WHERE penjualan_id = $1 LIMIT 1`,
+      [id],
+    );
+    const rsp = resepRes.rows[0];
+    const total = keUangBulat(p.total);
+    const ppnNominal = keUangBulat(p.ppn_nominal);
+    const dppNilaiLain = keUangBulat(p.dpp_nilai_lain);
+    const statusPkp = Boolean(p.status_pkp_saat_transaksi) || (Boolean(p.status_pkp) && ppnNominal > 0);
+
     return {
+      apotek: {
+        nama: p.apotek_nama,
+        alamat: p.apotek_alamat ?? '',
+        telepon: p.apotek_telepon ?? '',
+        kepala_struk: p.kepala_struk,
+        kaki_struk: p.kaki_struk,
+        status_pkp: statusPkp,
+        ...(statusPkp ? { npwp: p.npwp ?? '', nama_pkp: p.nama_pkp ?? '' } : {}),
+        harga_termasuk_ppn: p.harga_termasuk_ppn !== false,
+        tarif_ppn_persen: p.tarif_ppn_persen ?? 12,
+        dpp_pembilang: p.dpp_pembilang ?? 11,
+        dpp_penyebut: p.dpp_penyebut ?? 12,
+        nama_apj: p.nama_apj ?? '',
+        nomor_sipa: p.nomor_sipa ?? '',
+      },
       kepala: p.kepala_struk,
       nomor: p.nomor,
       waktu: Jam.keIsoWib(p.waktu),
@@ -799,7 +899,20 @@ export async function ambilStrukPenjualanLayanan(pengguna: KonteksPengguna, id: 
         harga_satuan: keUangBulat(b.harga_satuan),
         subtotal: keUangBulat(b.subtotal),
       })),
-      total: keUangBulat(p.total),
+      total,
+      subtotal_harga_jual: total - ppnNominal,
+      dpp_nilai_lain: dppNilaiLain,
+      ppn_nominal: ppnNominal,
+      status_pkp_saat_transaksi: statusPkp,
+      ...(rsp
+        ? {
+            resep: {
+              nomor_resep: rsp.nomor_resep,
+              nama_pasien: rsp.nama_pasien,
+              nama_dokter: rsp.nama_dokter,
+            },
+          }
+        : {}),
       cara_bayar: p.cara_bayar,
       uang_diterima: p.uang_diterima !== null ? keUangBulat(p.uang_diterima) : null,
       kembalian: p.kembalian !== null ? keUangBulat(p.kembalian) : null,

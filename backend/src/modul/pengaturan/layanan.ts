@@ -18,6 +18,18 @@ export const skemaUbahPengaturan = z
     bank_nama: teksOpsional(100).optional(),
     bank_nomor_rekening: teksOpsional(60).optional(),
     bank_atas_nama: teksOpsional(150).optional(),
+    status_pkp: z.boolean().optional(),
+    npwp: z.string().trim().max(30).nullable().optional(),
+    nama_pkp: z.string().trim().max(150).nullable().optional(),
+    harga_termasuk_ppn: z.boolean().optional(),
+    tarif_ppn_persen: z.number().int().min(0).max(30).optional(),
+    dpp_pembilang: z.number().int().min(1).max(100).optional(),
+    dpp_penyebut: z.number().int().min(1).max(100).optional(),
+    tanggal_berlaku_ppn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+    pph_final_aktif: z.boolean().optional(),
+    bentuk_usaha: z.enum(['orang_pribadi', 'pt_perorangan']).optional(),
+    nama_apj: z.string().trim().max(120).nullable().optional(),
+    nomor_sipa: z.string().trim().max(100).nullable().optional(),
   })
   .strict();
 
@@ -36,11 +48,26 @@ export async function ambilPengaturanLayanan(apotekId: number) {
       bank_nama: string | null;
       bank_nomor_rekening: string | null;
       bank_atas_nama: string | null;
+      status_pkp: boolean;
+      npwp: string | null;
+      nama_pkp: string | null;
+      harga_termasuk_ppn: boolean;
+      tarif_ppn_persen: number;
+      dpp_pembilang: number;
+      dpp_penyebut: number;
+      tanggal_berlaku_ppn: Date | string | null;
+      pph_final_aktif: boolean;
+      bentuk_usaha: string;
+      nama_apj: string | null;
+      nomor_sipa: string | null;
     }>(
       `SELECT a.kode, a.nama, a.alamat, a.telepon,
               p.batas_near_expired_hari, p.laporan_bulanan_tanggal,
               p.kepala_struk, p.kaki_struk,
-              p.qris_lampiran_id, p.bank_nama, p.bank_nomor_rekening, p.bank_atas_nama
+              p.qris_lampiran_id, p.bank_nama, p.bank_nomor_rekening, p.bank_atas_nama,
+              p.status_pkp, p.npwp, p.nama_pkp, p.harga_termasuk_ppn,
+              p.tarif_ppn_persen, p.dpp_pembilang, p.dpp_penyebut, p.tanggal_berlaku_ppn,
+              p.pph_final_aktif, p.bentuk_usaha, p.nama_apj, p.nomor_sipa
        FROM apotek a
        JOIN pengaturan_apotek p ON p.apotek_id = a.id
        WHERE a.id = $1`,
@@ -51,6 +78,11 @@ export async function ambilPengaturanLayanan(apotekId: number) {
     if (!row) {
       throw new GalatAplikasi('TIDAK_DITEMUKAN');
     }
+
+    const tglPpn =
+      row.tanggal_berlaku_ppn instanceof Date
+        ? row.tanggal_berlaku_ppn.toISOString().slice(0, 10)
+        : (row.tanggal_berlaku_ppn ?? '2025-01-01');
 
     return {
       apotek: {
@@ -67,6 +99,18 @@ export async function ambilPengaturanLayanan(apotekId: number) {
       bank_nama: row.bank_nama,
       bank_nomor_rekening: row.bank_nomor_rekening,
       bank_atas_nama: row.bank_atas_nama,
+      status_pkp: Boolean(row.status_pkp),
+      npwp: row.npwp ?? '',
+      nama_pkp: row.nama_pkp ?? '',
+      harga_termasuk_ppn: row.harga_termasuk_ppn !== false,
+      tarif_ppn_persen: row.tarif_ppn_persen ?? 12,
+      dpp_pembilang: row.dpp_pembilang ?? 11,
+      dpp_penyebut: row.dpp_penyebut ?? 12,
+      tanggal_berlaku_ppn: tglPpn,
+      pph_final_aktif: row.pph_final_aktif !== false,
+      bentuk_usaha: row.bentuk_usaha ?? 'pt_perorangan',
+      nama_apj: row.nama_apj ?? '',
+      nomor_sipa: row.nomor_sipa ?? '',
     };
   });
 }
@@ -106,7 +150,19 @@ export async function ubahPengaturanLayanan(
       input.qris_lampiran_id !== undefined ||
       input.bank_nama !== undefined ||
       input.bank_nomor_rekening !== undefined ||
-      input.bank_atas_nama !== undefined
+      input.bank_atas_nama !== undefined ||
+      input.status_pkp !== undefined ||
+      input.npwp !== undefined ||
+      input.nama_pkp !== undefined ||
+      input.harga_termasuk_ppn !== undefined ||
+      input.tarif_ppn_persen !== undefined ||
+      input.dpp_pembilang !== undefined ||
+      input.dpp_penyebut !== undefined ||
+      input.tanggal_berlaku_ppn !== undefined ||
+      input.pph_final_aktif !== undefined ||
+      input.bentuk_usaha !== undefined ||
+      input.nama_apj !== undefined ||
+      input.nomor_sipa !== undefined
     ) {
       await client.query(
         `UPDATE pengaturan_apotek
@@ -117,8 +173,20 @@ export async function ubahPengaturanLayanan(
              qris_lampiran_id = CASE WHEN $5::boolean THEN $6::uuid ELSE qris_lampiran_id END,
              bank_nama = CASE WHEN $7::boolean THEN $8 ELSE bank_nama END,
              bank_nomor_rekening = CASE WHEN $9::boolean THEN $10 ELSE bank_nomor_rekening END,
-             bank_atas_nama = CASE WHEN $11::boolean THEN $12 ELSE bank_atas_nama END
-         WHERE apotek_id = $13`,
+             bank_atas_nama = CASE WHEN $11::boolean THEN $12 ELSE bank_atas_nama END,
+             status_pkp = COALESCE($13, status_pkp),
+             npwp = CASE WHEN $14::boolean THEN $15 ELSE npwp END,
+             nama_pkp = CASE WHEN $16::boolean THEN $17 ELSE nama_pkp END,
+             harga_termasuk_ppn = COALESCE($18, harga_termasuk_ppn),
+             tarif_ppn_persen = COALESCE($19, tarif_ppn_persen),
+             dpp_pembilang = COALESCE($20, dpp_pembilang),
+             dpp_penyebut = COALESCE($21, dpp_penyebut),
+             tanggal_berlaku_ppn = CASE WHEN $22::boolean THEN $23::date ELSE tanggal_berlaku_ppn END,
+             pph_final_aktif = COALESCE($24, pph_final_aktif),
+             bentuk_usaha = COALESCE($25, bentuk_usaha),
+             nama_apj = CASE WHEN $26::boolean THEN $27 ELSE nama_apj END,
+             nomor_sipa = CASE WHEN $28::boolean THEN $29 ELSE nomor_sipa END
+         WHERE apotek_id = $30`,
         [
           input.batas_near_expired_hari ?? null,
           input.laporan_bulanan_tanggal ?? null,
@@ -132,6 +200,23 @@ export async function ubahPengaturanLayanan(
           input.bank_nomor_rekening ?? null,
           input.bank_atas_nama !== undefined,
           input.bank_atas_nama ?? null,
+          input.status_pkp ?? null,
+          input.npwp !== undefined,
+          input.npwp ?? null,
+          input.nama_pkp !== undefined,
+          input.nama_pkp ?? null,
+          input.harga_termasuk_ppn ?? null,
+          input.tarif_ppn_persen ?? null,
+          input.dpp_pembilang ?? null,
+          input.dpp_penyebut ?? null,
+          input.tanggal_berlaku_ppn !== undefined,
+          input.tanggal_berlaku_ppn ?? null,
+          input.pph_final_aktif ?? null,
+          input.bentuk_usaha ?? null,
+          input.nama_apj !== undefined,
+          input.nama_apj ?? null,
+          input.nomor_sipa !== undefined,
+          input.nomor_sipa ?? null,
           pengguna.apotekId,
         ],
       );

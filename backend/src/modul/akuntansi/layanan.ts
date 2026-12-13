@@ -124,7 +124,16 @@ export async function buatJurnalDiClient(
   params: {
     apotekId: number;
     tanggal: string;
-    jenis: 'penjualan' | 'penerimaan' | 'pengurangan' | 'saldo_awal' | 'manual' | 'penyesuaian' | 'penutup';
+    jenis:
+      | 'penjualan'
+      | 'penerimaan'
+      | 'pengurangan'
+      | 'saldo_awal'
+      | 'manual'
+      | 'penyesuaian'
+      | 'penutup'
+      | 'kompensasi_ppn'
+      | 'pph_final';
     subjenis?: string | null;
     keterangan: string;
     sumberTipe?: string | null;

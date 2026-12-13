@@ -1,0 +1,113 @@
+{
+  "ppn": [
+    {
+      "nama": "Contoh 1: Total Rp 48.500 inklusif PPN (PKP)",
+      "input": {
+        "nominal": 48500,
+        "status_pkp": true,
+        "harga_termasuk_ppn": true,
+        "tarif_ppn_persen": 12,
+        "dpp_pembilang": 11,
+        "dpp_penyebut": 12
+      },
+      "expected": {
+        "subtotal_harga_jual": 43694,
+        "dpp_nilai_lain": 40053,
+        "ppn": 4806,
+        "total_dibayar": 48500
+      }
+    },
+    {
+      "nama": "Contoh 2: Total Rp 111.000 inklusif PPN (PKP)",
+      "input": {
+        "nominal": 111000,
+        "status_pkp": true,
+        "harga_termasuk_ppn": true,
+        "tarif_ppn_persen": 12,
+        "dpp_pembilang": 11,
+        "dpp_penyebut": 12
+      },
+      "expected": {
+        "subtotal_harga_jual": 100000,
+        "dpp_nilai_lain": 91667,
+        "ppn": 11000,
+        "total_dibayar": 111000
+      }
+    },
+    {
+      "nama": "Harga belum termasuk PPN (eksklusif PKP): Rp 100.000 -> Rp 111.000",
+      "input": {
+        "nominal": 100000,
+        "status_pkp": true,
+        "harga_termasuk_ppn": false,
+        "tarif_ppn_persen": 12,
+        "dpp_pembilang": 11,
+        "dpp_penyebut": 12
+      },
+      "expected": {
+        "subtotal_harga_jual": 100000,
+        "dpp_nilai_lain": 91667,
+        "ppn": 11000,
+        "total_dibayar": 111000
+      }
+    },
+    {
+      "nama": "Non-PKP: tidak memungut PPN",
+      "input": {
+        "nominal": 48500,
+        "status_pkp": false,
+        "harga_termasuk_ppn": true,
+        "tarif_ppn_persen": 12,
+        "dpp_pembilang": 11,
+        "dpp_penyebut": 12
+      },
+      "expected": {
+        "subtotal_harga_jual": 48500,
+        "dpp_nilai_lain": 0,
+        "ppn": 0,
+        "total_dibayar": 48500
+      }
+    }
+  ],
+  "pph_final": [
+    {
+      "nama": "Orang Pribadi di bawah Rp 500 juta/tahun -> PPh 0",
+      "input": {
+        "aktif": true,
+        "bentuk_usaha": "orang_pribadi",
+        "omzet_bulan_ini": 65000000,
+        "omzet_kumulatif_sebelum": 200000000
+      },
+      "expected": {
+        "dasar_pengenaan": 0,
+        "pph_terutang": 0
+      }
+    },
+    {
+      "nama": "Orang Pribadi melampaui Rp 500 juta/tahun -> hanya kelebihan kena 0,5%",
+      "input": {
+        "aktif": true,
+        "bentuk_usaha": "orang_pribadi",
+        "omzet_bulan_ini": 60000000,
+        "omzet_kumulatif_sebelum": 480000000
+      },
+      "expected": {
+        "dasar_pengenaan": 40000000,
+        "pph_terutang": 200000
+      }
+    },
+    {
+      "nama": "PT Perorangan -> seluruh omzet bruto kena 0,5%",
+      "input": {
+        "aktif": true,
+        "bentuk_usaha": "pt_perorangan",
+        "omzet_bulan_ini": 60000000,
+        "omzet_kumulatif_sebelum": 120000000
+      },
+      "expected": {
+        "dasar_pengenaan": 60000000,
+        "pph_terutang": 300000
+      }
+    }
+  ]
+}

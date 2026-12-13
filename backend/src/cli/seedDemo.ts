@@ -76,12 +76,24 @@ export async function jalankanSeedDemo(opsi?: { paksa?: boolean }): Promise<void
     const sekarang = Jam.sekarang();
     const tglTambahHari = (hari: number) => sekarang.plus({ days: hari }).toISODate()!;
 
-    // Atur rekening transfer default apotek demo agar metode Transfer langsung siap dicoba
+    // Atur rekening transfer & konfigurasi pajak PKP + PPh Final demo (identik Mode Lokal)
     await client.query(
       `UPDATE pengaturan_apotek
        SET bank_nama = 'Bank Riau Kepri Syariah',
            bank_nomor_rekening = '104-20-08912',
-           bank_atas_nama = 'Apotek Sehat Sentosa'
+           bank_atas_nama = 'Apotek Sehat Sentosa',
+           status_pkp = TRUE,
+           npwp = '9999000012340000',
+           nama_pkp = 'PT Apotek Sehat Sentosa',
+           harga_termasuk_ppn = TRUE,
+           tarif_ppn_persen = 12,
+           dpp_pembilang = 11,
+           dpp_penyebut = 12,
+           tanggal_berlaku_ppn = '2025-01-01',
+           pph_final_aktif = TRUE,
+           bentuk_usaha = 'pt_perorangan',
+           nama_apj = 'apt. Siti Rahma, S.Farm',
+           nomor_sipa = '19920512/SIPA-14.03/2024/2018'
        WHERE apotek_id = $1`,
       [apotekId],
     );

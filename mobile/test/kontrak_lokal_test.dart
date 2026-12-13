@@ -228,6 +228,7 @@ void main() {
         'GET /laporan/golongan-khusus': '/laporan/golongan-khusus?periode=$periode&format=json',
         'GET /anggaran': '/anggaran?periode=$periode',
         'GET /aset-tetap': '/aset-tetap',
+        'GET /laporan-pajak': '/laporan-pajak?periode=$periode',
       };
 
       for (final entry in petaUrl.entries) {

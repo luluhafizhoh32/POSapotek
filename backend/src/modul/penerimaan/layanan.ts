@@ -6,6 +6,7 @@ import { GalatAplikasi } from '../../lib/galat.js';
 import { hitungHashPermintaan } from '../../lib/idempotensi.js';
 import { Jam } from '../../lib/jam.js';
 import { buatNomorDokumen } from '../../lib/nomor.js';
+import { hitungPpn } from '../../lib/pajak.js';
 import { keUangBulat } from '../../lib/uang.js';
 import {
   skemaJumlah,
@@ -395,14 +396,37 @@ export async function simpanPenerimaanLayanan(
         });
       }
 
+      const pajakRes = await client.query<{
+        status_pkp: boolean;
+        tarif_ppn_persen: number;
+        dpp_pembilang: number;
+        dpp_penyebut: number;
+      }>(
+        `SELECT status_pkp, tarif_ppn_persen, dpp_pembilang, dpp_penyebut
+         FROM pengaturan_apotek WHERE apotek_id = $1`,
+        [pengguna.apotekId],
+      );
+      const pajakCfg = pajakRes.rows[0];
+      const rincianPpnBeli = hitungPpn({
+        nominal: total,
+        statusPkp: Boolean(pajakCfg?.status_pkp),
+        hargaTermasukPpn: false,
+        tarifPpnPersen: pajakCfg?.tarif_ppn_persen ?? 12,
+        dppPembilang: pajakCfg?.dpp_pembilang ?? 11,
+        dppPenyebut: pajakCfg?.dpp_penyebut ?? 12,
+      });
+      const subtotalPersediaan = total;
+      const ppnMasukan = rincianPpnBeli.ppn;
+      const totalFaktur = subtotalPersediaan + ppnMasukan;
+
       // 5. Insert penerimaan_barang, baris_penerimaan, mutasi_stok, jurnal, audit
       const nomor = await buatNomorDokumen(client, pengguna.apotekId, 'PB', hariIni);
       const waktuIso = sekarang.toISO()!;
       const pbRes = await client.query<{ id: string }>(
         `INSERT INTO penerimaan_barang
           (apotek_id, nomor, kunci_idempoten, hash_permintaan, pemasok_id,
-           nomor_faktur, tanggal_faktur, total, lampiran_id, waktu, waktu_perangkat, dibuat_oleh)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+           nomor_faktur, tanggal_faktur, total, ppn_masukan, lampiran_id, waktu, waktu_perangkat, dibuat_oleh)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
          RETURNING id`,
         [
           pengguna.apotekId,
@@ -412,7 +436,8 @@ export async function simpanPenerimaanLayanan(
           input.pemasok_id,
           nomorFaktur,
           input.tanggal_faktur,
-          total,
+          totalFaktur,
+          ppnMasukan,
           input.lampiran_id,
           waktuIso,
           input.waktu_perangkat ?? null,
@@ -449,6 +474,14 @@ export async function simpanPenerimaanLayanan(
       }
 
       const petaAkun = await ambilPetaAkun(client);
+      const barisJurnalBeli = [
+        { akunId: petaAkun.get('1140')!.id, debit: subtotalPersediaan, kredit: 0 },
+      ];
+      if (ppnMasukan > 0) {
+        barisJurnalBeli.push({ akunId: petaAkun.get('1150')!.id, debit: ppnMasukan, kredit: 0 });
+      }
+      barisJurnalBeli.push({ akunId: petaAkun.get('2110')!.id, debit: 0, kredit: totalFaktur });
+
       await buatJurnalDiClient(client, {
         apotekId: pengguna.apotekId,
         tanggal: hariIni,
@@ -457,10 +490,7 @@ export async function simpanPenerimaanLayanan(
         sumberTipe: 'penerimaan',
         sumberId: penerimaanId,
         dibuatOleh: pengguna.id,
-        baris: [
-          { akunId: petaAkun.get('1140')!.id, debit: total, kredit: 0 },
-          { akunId: petaAkun.get('2110')!.id, debit: 0, kredit: total },
-        ],
+        baris: barisJurnalBeli,
       });
 
       await catatAudit(client, {

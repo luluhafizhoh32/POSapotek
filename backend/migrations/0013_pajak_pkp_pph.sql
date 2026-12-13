@@ -20,8 +20,13 @@ ALTER TABLE penjualan
   ADD COLUMN IF NOT EXISTS ppn_nominal BIGINT NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS status_pkp_saat_transaksi BOOLEAN NOT NULL DEFAULT FALSE;
 
-ALTER TABLE penerimaan
+ALTER TABLE penerimaan_barang
   ADD COLUMN IF NOT EXISTS ppn_masukan BIGINT NOT NULL DEFAULT 0;
+
+-- Izinkan jenis jurnal kompensasi_ppn dan pph_final
+ALTER TABLE jurnal DROP CONSTRAINT IF EXISTS jurnal_jenis_check;
+ALTER TABLE jurnal ADD CONSTRAINT jurnal_jenis_check
+  CHECK (jenis IN ('penjualan','penerimaan','pengurangan','saldo_awal','manual','penyesuaian','penutup','kompensasi_ppn','pph_final'));
 
 -- Tambah akun pajak standar untuk semua apotek yang sudah ada
 INSERT INTO akun (apotek_id, kode, nama, tipe, saldo_normal)
