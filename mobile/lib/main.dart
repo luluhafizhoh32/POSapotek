@@ -6,6 +6,7 @@ import 'package:flutter_localizations/flutter_localizations.dart' as fl;
 import 'package:material_ui/material_ui.dart' as mui;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'app/messenger.dart';
 import 'app/router.dart';
 import 'app/tema.dart';
 import 'app/token.dart';
@@ -84,6 +85,7 @@ class _PosApotekAppState extends ConsumerState<PosApotekApp> {
     final router = ref.watch(routerProvider);
     return MaterialApp.router(
       title: 'PharmaPOS',
+      scaffoldMessengerKey: kunciMessengerGlobal,
       debugShowCheckedModeBanner: false,
       theme: bangunTemaPos(),
       darkTheme: bangunTemaGelapPos(),

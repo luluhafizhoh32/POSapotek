@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../app/messenger.dart';
 import '../../../inti/klien_api.dart';
 import '../../../inti/sesi.dart';
 
@@ -50,6 +51,7 @@ class AuthRepositoriApi implements AuthRepositori {
 
   @override
   Future<void> keluar() async {
+    kunciMessengerGlobal.currentState?.clearSnackBars();
     final tokenSegar = _sesi.saatIni.tokenSegar;
     if (tokenSegar != null) {
       try {

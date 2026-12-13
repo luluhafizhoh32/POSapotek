@@ -8,8 +8,10 @@ import 'package:material_ui/material_ui.dart' as mui;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:pharmapos_mobile/app/messenger.dart';
 import 'package:pharmapos_mobile/app/router.dart';
 import 'package:pharmapos_mobile/app/tema.dart';
+import 'package:pharmapos_mobile/fitur/auth/data/auth_repositori.dart';
 import 'package:pharmapos_mobile/fitur/dev/layar_katalog_komponen.dart';
 import 'package:pharmapos_mobile/fitur/penjualan/data/penjualan_repositori.dart';
 import 'package:pharmapos_mobile/fitur/penjualan/tampilan/layar_penjualan.dart';
@@ -339,5 +341,124 @@ void main() {
       expect(find.text('Penjualan hari ini'), findsOneWidget);
       expect(tester.takeException(), isNull);
     }
+  });
+
+  testWidgets(
+      'Snackbar tambah barang otomatis hilang setelah 3 detik (persist: false)',
+      (tester) async {
+    final repo = _RepoPenjualanPalsu();
+    final db = BasisDataLokal.memori();
+    final sesi = SesiNotifier(_PenyimpanMemori());
+    await sesi.simpanMasuk(
+      tokenAkses: 't',
+      tokenSegar: 's',
+      pengguna: const PenggunaSesi(
+        id: 1,
+        username: 'kasir1',
+        namaLengkap: 'Sari',
+        peran: 'kasir',
+        wajibGantiSandi: false,
+        apotekId: 1,
+        apotekKode: 'DEMO1',
+        apotekNama: 'Demo',
+      ),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          penjualanRepositoriProvider.overrideWithValue(repo),
+          basisDataLokalProvider.overrideWithValue(db),
+          sesiProvider.overrideWith((_) => sesi),
+        ],
+        child: MaterialApp(
+          scaffoldMessengerKey: kunciMessengerGlobal,
+          theme: bangunTemaPos(),
+          localizationsDelegates: const [
+            mui.GlobalMaterialLocalizations.delegate,
+            fl.GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+            mui.DefaultMaterialLocalizations.delegate,
+          ],
+          home: const LayarPenjualan(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Paracetamol 500 mg'));
+    await tester.pumpAndSettle();
+    expect(find.text('Paracetamol 500 mg ditambahkan'), findsOneWidget);
+
+    // Tunggu 3 detik + durasi animasi tutup snackbar
+    await tester.pump(const Duration(seconds: 3, milliseconds: 200));
+    await tester.pumpAndSettle();
+    expect(find.text('Paracetamol 500 mg ditambahkan'), findsNothing);
+
+    await db.close();
+  });
+
+  testWidgets(
+      'Snackbar dibersihkan saat logout sehingga tidak terbawa ke halaman login',
+      (tester) async {
+    final repo = _RepoPenjualanPalsu();
+    final db = BasisDataLokal.memori();
+    final sesi = SesiNotifier(_PenyimpanMemori());
+    await sesi.simpanMasuk(
+      tokenAkses: 't',
+      tokenSegar: 's',
+      pengguna: const PenggunaSesi(
+        id: 1,
+        username: 'kasir1',
+        namaLengkap: 'Sari',
+        peran: 'kasir',
+        wajibGantiSandi: false,
+        apotekId: 1,
+        apotekKode: 'DEMO1',
+        apotekNama: 'Demo',
+      ),
+    );
+    final dioMock = Dio(BaseOptions(baseUrl: 'http://mock/api/v1'))
+      ..interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (o, h) => h.resolve(
+              Response(requestOptions: o, statusCode: 200, data: {'data': {}})),
+        ),
+      );
+    final authRepo =
+        AuthRepositoriApi(KlienApi(sesi: sesi, dioOverride: dioMock), sesi);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          penjualanRepositoriProvider.overrideWithValue(repo),
+          basisDataLokalProvider.overrideWithValue(db),
+          sesiProvider.overrideWith((_) => sesi),
+        ],
+        child: MaterialApp(
+          scaffoldMessengerKey: kunciMessengerGlobal,
+          theme: bangunTemaPos(),
+          localizationsDelegates: const [
+            mui.GlobalMaterialLocalizations.delegate,
+            fl.GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+            mui.DefaultMaterialLocalizations.delegate,
+          ],
+          home: const LayarPenjualan(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Paracetamol 500 mg'));
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('Paracetamol 500 mg ditambahkan'), findsOneWidget);
+
+    // Logout langsung membersihkan semua snackbar melalui kunciMessengerGlobal
+    await tester.runAsync(() => authRepo.keluar());
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Paracetamol 500 mg ditambahkan'), findsNothing);
+
+    await db.close();
   });
 }

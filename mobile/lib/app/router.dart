@@ -30,6 +30,7 @@ import '../inti/klien_api.dart';
 import '../inti/mode_aplikasi.dart';
 import '../inti/sesi.dart';
 import 'komponen_v2.dart';
+import 'messenger.dart';
 import 'token.dart';
 
 class _SesiRefreshListenable extends ChangeNotifier {
@@ -221,7 +222,11 @@ class _CangkangUtamaState extends ConsumerState<CangkangUtama>
 
     final scaffold = ResponsiveScaffold(
       indeksAktif: idxAman,
-      onPilihTab: (i) => setState(() => _indeks = i),
+      onPilihTab: (i) {
+        kunciMessengerGlobal.currentState?.clearSnackBars();
+        ScaffoldMessenger.maybeOf(context)?.clearSnackBars();
+        setState(() => _indeks = i);
+      },
       namaApotek: pengguna.apotekNama,
       labelPeran: pengguna.labelPeran,
       tabs: tabs.map((t) {

@@ -522,7 +522,8 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
       messenger?.hideCurrentSnackBar();
       messenger?.showSnackBar(
         SnackBar(
-          duration: const Duration(milliseconds: 1600),
+          duration: const Duration(seconds: 3),
+          persist: false,
           behavior: SnackBarBehavior.floating,
           margin: const EdgeInsets.fromLTRB(16, 0, 16, 84),
           content: Text('${barang.nama} ditambahkan'),
