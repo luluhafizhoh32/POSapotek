@@ -29,19 +29,22 @@ void main() {
       onProgres: (_, p) => progresLog.add(p),
     );
 
-    // Cetak ringkasan untuk dokumentasi hasil verifikasi
+    // Cetak laporan kualitas data demo lengkap untuk dokumentasi
     // ignore: avoid_print
-    print('RINGKASAN_DEMO_90_HARI: ${hasil.toJson()}');
+    print(hasil.laporanKualitasTeks());
 
     expect(progresLog.isNotEmpty, isTrue);
     expect(progresLog.last, equals(1.0));
     expect(hasil.jumlahBarang, equals(30));
-    expect(hasil.jumlahTransaksi, greaterThan(500));
-    expect(hasil.jumlahResep, greaterThan(15));
+    expect(hasil.jumlahTransaksi, greaterThan(1500));
+    expect(hasil.jumlahResep, greaterThan(180));
     expect(hasil.jumlahResepDitolak, equals(2));
+    expect(hasil.jumlahPasienKronis, equals(10));
+    expect(hasil.jumlahForecast, equals(6));
     expect(hasil.omzetTotal, greaterThan(0));
     expect(hasil.jumlahDefekta, greaterThan(0));
     expect(hasil.jumlahNearExpired, greaterThan(0));
+    expect(hasil.komposisiBayar.keys, containsAll(['Tunai', 'QRIS', 'Debit', 'Transfer']));
     expect(hasil.durasiMs, lessThan(60000));
 
     // Verifikasi seluruh laporan operasional & keuangan terisi

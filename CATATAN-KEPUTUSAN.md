@@ -84,3 +84,16 @@
   1. Buat keystore dengan `keytool -genkey -v -keystore pharmapos-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias pharmapos`.
   2. Simpan konfigurasi di `mobile/android/key.properties` (jangan pernah commit `key.properties` maupun `*.jks`).
   3. Tambahkan blok `signingConfigs { create("release") { ... } }` di `mobile/android/app/build.gradle.kts` dan arahkan `buildTypes.release.signingConfig` ke `release`.
+
+
+## Audit Mode Lokal & Peningkatan Realisme Data Demo EXPO (2026-12-13)
+- **Perbaikan Bug Mode Lokal (A1–A6)**:
+  - **A1 (AI Demand Forecasting)**: `_handleAiInsight` di `AdapterLokalPos` kini menghitung prediksi 6 barang terlaris 30 hari terakhir secara identik dengan backend (`stok_saat_ini`, `terjual_30_hari`, `rata_harian`, `prediksi_minggu_depan`, `rekomendasi`).
+  - **A2 (Distribusi Pembayaran & Tren 7 Hari)**: Menyamakan bentuk respons lokal menjadi `{kode, label, jumlah, total, persen}` untuk 5 metode (Tunai, QRIS, Debit, Transfer, E-Wallet) dan menambahkan `label` (`dd/MM`) pada `tren_7_hari` agar Beranda Owner tidak gagal cast.
+  - **A3 (Hapus Fallback GET Kosong & Implementasi Aset/Anggaran)**: Menghapus fallback `if (method == 'GET') return []`, memperbaiki parsing `options.uri.path` + `uri.queryParameters`, serta menambahkan tabel & endpoint lokal penuh untuk `/anggaran` dan `/aset-tetap` (+ `/aset-tetap/susutkan`).
+  - **A4 (Jam Adapter Konsisten)**: Seluruh `DateTime.now()` di `AdapterLokalPos` diganti dengan `_sekarang()` sehingga transaksi, resep, pengajuan, dan tutup periode masa lalu tercatat pada tanggal simulasi yang benar.
+  - **A5 (Mutasi Pengurangan Nyata)**: `keluar_pengurangan` pada laporan golongan khusus kini dihitung dari `pengajuan_pengurangan` berstatus `disetujui`.
+  - **A6 (Kontrak Respons Bersama)**: Ditambahkan `shared/kontrak_respons.json` yang divalidasi oleh `mobile/test/kontrak_lokal_test.dart` dan `backend/test/unit/kontrakRespons.test.ts`.
+- **Peningkatan Realisme Data Demo 90 Hari (B1–B10)**:
+  - `shared/skenario_demo.json` v2 memuat 60 nama pasien fiktif Indonesia (termasuk anak & dewasa), 10 pasien kronis bulanan di tanggal berbeda, 6 dokter fiktif, 8 pos beban operasional rinci (`5210`–`5250`), 3 aset tetap, dan anggaran bulanan.
+  - `GeneratorDemoLokal` membungkus simulasi 1 transaksi SQLite per hari (~12,3 detik untuk ~3.000 transaksi & 338 resep), basket OTC realistis, 4 metode bayar (Tunai/QRIS/Debit/Transfer dengan nomor referensi), jam puncak pagi/sore, pembatasan waktu hari ini agar tidak di masa depan, restok PO otomatis, validasi otomatis menyeluruh, serta pencetakan laporan kualitas data demo.

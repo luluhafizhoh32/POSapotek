@@ -589,14 +589,16 @@ class _KartuModeLokalPengaturanState
     );
 
     if (selesai != null && mounted) {
+      final detik =
+          (((selesai['durasi_ms'] as num?)?.toInt() ?? 0) / 1000.0)
+              .toStringAsFixed(1);
       await tampilkanDialogPos<void>(
         context: context,
-        judul: 'Data Demo 90 Hari Siap',
+        judul: 'Data Demo 90 Hari Siap ($detik dtk)',
         isi: Text(
-          'Berhasil membuat ${selesai['jumlah_barang'] ?? 30} barang, '
-          '${selesai['jumlah_transaksi'] ?? 0} transaksi penjualan, '
-          'dan ${selesai['jumlah_resep'] ?? 0} resep dalam '
-          '${((selesai['durasi_ms'] as num?)?.toInt() ?? 0) / 1000} detik.',
+          '• ${selesai['jumlah_barang'] ?? 30} obat · ${selesai['jumlah_transaksi'] ?? 0} transaksi · ${selesai['jumlah_resep'] ?? 0} resep (${selesai['jumlah_pasien_kronis'] ?? 10} pasien kronis)\n'
+          '• Defekta: ${selesai['jumlah_defekta'] ?? 0} · Near-Expired: ${selesai['jumlah_near_expired'] ?? 0}\n'
+          '• Utang PBF aktif: ${selesai['jumlah_utang_aktif'] ?? 0} · Prediksi stok AI: ${selesai['jumlah_forecast'] ?? 6} barang',
         ),
         tombol: [
           TombolPos(
