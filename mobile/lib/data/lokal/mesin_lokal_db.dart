@@ -90,6 +90,7 @@ class MesinLokalDb extends GeneratedDatabase {
         nama_kontak TEXT,
         telepon TEXT,
         alamat TEXT,
+        status_pkp INTEGER NOT NULL DEFAULT 1,
         aktif INTEGER NOT NULL DEFAULT 1
       )''',
       '''CREATE TABLE IF NOT EXISTS barang (
@@ -358,6 +359,7 @@ class MesinLokalDb extends GeneratedDatabase {
       'ALTER TABLE penjualan ADD COLUMN ppn_nominal INTEGER NOT NULL DEFAULT 0',
       'ALTER TABLE penjualan ADD COLUMN status_pkp_saat_transaksi INTEGER NOT NULL DEFAULT 0',
       'ALTER TABLE penerimaan ADD COLUMN ppn_masukan INTEGER NOT NULL DEFAULT 0',
+      'ALTER TABLE pemasok ADD COLUMN status_pkp INTEGER NOT NULL DEFAULT 1',
       'ALTER TABLE pengaturan_apotek ADD COLUMN status_pkp INTEGER NOT NULL DEFAULT 0',
       'ALTER TABLE pengaturan_apotek ADD COLUMN npwp TEXT',
       'ALTER TABLE pengaturan_apotek ADD COLUMN nama_pkp TEXT',

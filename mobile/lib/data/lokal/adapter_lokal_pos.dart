@@ -183,7 +183,14 @@ class AdapterLokalPos implements HttpClientAdapter {
           'SELECT * FROM pemasok WHERE apotek_id = ? AND aktif = 1 ORDER BY nama ASC',
           variables: [Variable.withInt(apotekId)],
         ).get();
-        return _json({'data': rows.map((r) => r.data).toList()});
+        return _json({
+          'data': rows
+              .map((r) => {
+                    ...r.data,
+                    'status_pkp': (r.readNullable<int>('status_pkp') ?? 1) == 1,
+                  })
+              .toList()
+        });
       }
       if (method == 'POST' && path == '/pemasok') {
         if (peran != 'staf_gudang' && peran != 'pemilik') {
@@ -955,8 +962,9 @@ class AdapterLokalPos implements HttpClientAdapter {
   }
 
   Future<ResponseBody> _handleBuatPemasok(int apotekId, Map<String, dynamic> body) async {
+    final statusPkp = body['status_pkp'] == null ? 1 : (body['status_pkp'] == true || body['status_pkp'] == 1 ? 1 : 0);
     final id = await db.customInsert(
-      'INSERT INTO pemasok (uuid, apotek_id, kode, nama, telepon, alamat) VALUES (?, ?, ?, ?, ?, ?)',
+      'INSERT INTO pemasok (uuid, apotek_id, kode, nama, telepon, alamat, status_pkp) VALUES (?, ?, ?, ?, ?, ?, ?)',
       variables: [
         Variable.withString(_uuid.v4()),
         Variable.withInt(apotekId),
@@ -964,9 +972,10 @@ class AdapterLokalPos implements HttpClientAdapter {
         Variable.withString('${body['nama']}'.trim()),
         body['telepon'] == null ? const Variable<String>(null) : Variable.withString('${body['telepon']}'),
         body['alamat'] == null ? const Variable<String>(null) : Variable.withString('${body['alamat']}'),
+        Variable.withInt(statusPkp),
       ],
     );
-    return _json({'data': {'id': id, ...body}}, 201);
+    return _json({'data': {'id': id, ...body, 'status_pkp': statusPkp == 1}}, 201);
   }
 
   Future<ResponseBody> _handleDaftarPenjualan(
@@ -1457,21 +1466,28 @@ class AdapterLokalPos implements HttpClientAdapter {
     final nowIso = _sekarang().toIso8601String();
 
     final pajak = await _ambilPengaturanPajak(apotekId);
+    final pmkRows = await db.customSelect(
+      'SELECT status_pkp FROM pemasok WHERE id = ? AND apotek_id = ?',
+      variables: [Variable.withInt(pemasokId), Variable.withInt(apotekId)],
+    ).get();
+    final pemasokPkp = pmkRows.isEmpty ? true : (pmkRows.first.readNullable<int>('status_pkp') ?? 1) == 1;
+    final tarifEfektif = (pajak.tarifPpnPersen / 100.0) * (pajak.dppPembilang / pajak.dppPenyebut);
+
     final hasil = await db.transaction(() async {
-      int subtotalPersediaan = 0;
+      int subtotalSebelumPpn = 0;
       for (final b in baris) {
-        subtotalPersediaan += (b['jumlah'] as num).toInt() * (b['harga_beli'] as num).toInt();
+        subtotalSebelumPpn += (b['jumlah'] as num).toInt() * (b['harga_beli'] as num).toInt();
       }
-      final rincianPpnBeli = hitungPpn(
-        nominal: subtotalPersediaan,
-        statusPkp: pajak.statusPkp,
-        hargaTermasukPpn: false,
+      final rincianBeli = hitungPpnPembelian(
+        subtotalSebelumPpn: subtotalSebelumPpn,
+        apotekPkp: pajak.statusPkp,
+        pemasokPkp: pemasokPkp,
         tarifPpnPersen: pajak.tarifPpnPersen,
         dppPembilang: pajak.dppPembilang,
         dppPenyebut: pajak.dppPenyebut,
       );
-      final ppnMasukan = rincianPpnBeli.ppn;
-      final total = subtotalPersediaan + ppnMasukan;
+      final ppnMasukan = rincianBeli.ppnMasukanDikreditkan;
+      final total = rincianBeli.totalFaktur;
       final nomor = await db.buatNomorUrut('PO', waktu: _sekarang());
       final pId = await db.customInsert(
         '''INSERT INTO penerimaan (uuid, apotek_id, nomor, kunci_idempoten, pemasok_id, nomor_faktur, tanggal_faktur, waktu, total, ppn_masukan, lampiran_id, dibuat_oleh)
@@ -1494,7 +1510,11 @@ class AdapterLokalPos implements HttpClientAdapter {
       for (final b in baris) {
         final brgId = (b['barang_id'] as num).toInt();
         final jml = (b['jumlah'] as num).toInt();
-        final beli = (b['harga_beli'] as num).toInt();
+        final beliSebelumPpn = (b['harga_beli'] as num).toInt();
+        // Jika apotek Non-PKP membeli dari pemasok PKP, PPN dikapitalisasi ke harga perolehan batch (dasar HPP FEFO)
+        final beliBatch = rincianBeli.dikapitalisasiKePersediaan
+            ? (beliSebelumPpn * (1.0 + tarifEfektif)).round()
+            : beliSebelumPpn;
         final batchId = await db.customInsert(
           '''INSERT INTO batch_barang (uuid, apotek_id, barang_id, nomor_batch, tanggal_kedaluwarsa, harga_beli, stok)
              VALUES (?, ?, ?, ?, ?, ?, ?)''',
@@ -1504,7 +1524,7 @@ class AdapterLokalPos implements HttpClientAdapter {
             Variable.withInt(brgId),
             Variable.withString('${b['nomor_batch']}'.trim().toUpperCase()),
             Variable.withString('${b['tanggal_kedaluwarsa']}'),
-            Variable.withInt(beli),
+            Variable.withInt(beliBatch),
             Variable.withInt(jml),
           ],
         );
@@ -1519,8 +1539,8 @@ class AdapterLokalPos implements HttpClientAdapter {
             Variable.withString('${b['nomor_batch']}'.trim().toUpperCase()),
             Variable.withString('${b['tanggal_kedaluwarsa']}'),
             Variable.withInt(jml),
-            Variable.withInt(beli),
-            Variable.withInt(jml * beli),
+            Variable.withInt(beliSebelumPpn),
+            Variable.withInt(jml * beliSebelumPpn),
           ],
         );
       }
@@ -1543,7 +1563,17 @@ class AdapterLokalPos implements HttpClientAdapter {
       );
       await db.catatAuditLokal(
           apotekId: apotekId, penggunaId: userId, aksi: 'penerimaan.simpan', entitas: 'penerimaan', entitasId: '$pId');
-      return {'id': pId, 'nomor': nomor, 'total': total};
+      return {
+        'id': pId,
+        'nomor': nomor,
+        'subtotal_sebelum_ppn': subtotalSebelumPpn,
+        'ppn_faktur': rincianBeli.ppnFaktur,
+        'ppn_masukan': ppnMasukan,
+        'ppn_dikapitalisasi': rincianBeli.ppnDikapitalisasi,
+        'total': total,
+        'pemasok_status_pkp': pemasokPkp,
+        'apotek_status_pkp': pajak.statusPkp,
+      };
     });
     return _json({'data': hasil}, 201);
   }
@@ -1571,7 +1601,8 @@ class AdapterLokalPos implements HttpClientAdapter {
 
   Future<ResponseBody> _handleDetailPenerimaan(int apotekId, int id) async {
     final pRows = await db.customSelect(
-      '''SELECT p.*, pm.nama AS pemasok_nama FROM penerimaan p
+      '''SELECT p.*, pm.nama AS pemasok_nama, pm.status_pkp AS pemasok_status_pkp
+         FROM penerimaan p
          JOIN pemasok pm ON pm.id = p.pemasok_id WHERE p.id = ? AND p.apotek_id = ?''',
       variables: [Variable.withInt(id), Variable.withInt(apotekId)],
     ).get();
@@ -1582,15 +1613,29 @@ class AdapterLokalPos implements HttpClientAdapter {
          JOIN barang b ON b.id = bp.barang_id WHERE bp.penerimaan_id = ?''',
       variables: [Variable.withInt(id)],
     ).get();
+    final subtotalSebelumPpn =
+        bRows.fold<int>(0, (acc, r) => acc + r.read<int>('subtotal'));
+    final total = p.read<int>('total');
+    final ppnMasukan = p.readNullable<int>('ppn_masukan') ?? 0;
+    final ppnFaktur = (total - subtotalSebelumPpn).clamp(0, total);
+    final ppnDikapitalisasi = (ppnFaktur - ppnMasukan).clamp(0, ppnFaktur);
     return _json({
       'data': {
         'id': p.read<int>('id'),
         'nomor': p.read<String>('nomor'),
         'nomor_faktur': p.read<String>('nomor_faktur'),
         'tanggal_faktur': p.read<String>('tanggal_faktur'),
-        'total': p.read<int>('total'),
+        'subtotal_sebelum_ppn': subtotalSebelumPpn,
+        'ppn_faktur': ppnFaktur,
+        'ppn_masukan': ppnMasukan,
+        'ppn_dikapitalisasi': ppnDikapitalisasi,
+        'total': total,
         'lampiran_id': p.readNullable<String>('lampiran_id'),
-        'pemasok': {'id': p.read<int>('pemasok_id'), 'nama': p.read<String>('pemasok_nama')},
+        'pemasok': {
+          'id': p.read<int>('pemasok_id'),
+          'nama': p.read<String>('pemasok_nama'),
+          'status_pkp': (p.readNullable<int>('pemasok_status_pkp') ?? 1) == 1,
+        },
         'baris': bRows
             .map((r) => {
                   'nomor_batch': r.read<String>('nomor_batch'),

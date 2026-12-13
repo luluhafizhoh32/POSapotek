@@ -190,3 +190,90 @@ export function buatBarisJurnalPphFinal(nominal: number): BarisJurnalPajak[] {
     { akunKode: '2140', debit: 0, kredit: nominal },
   ];
 }
+
+export interface RincianPpnPembelian {
+  apotek_pkp: boolean;
+  pemasok_pkp: boolean;
+  subtotal_sebelum_ppn: number;
+  ppn_faktur: number;
+  nilai_persediaan: number;
+  ppn_masukan_dikreditkan: number;
+  ppn_dikapitalisasi: number;
+  total_faktur: number;
+  dikapitalisasi_ke_persediaan: boolean;
+}
+
+/**
+ * Menghitung PPN pembelian berdasarkan status PKP pemasok (PBF) & status PKP apotek:
+ * 1. Pemasok Non-PKP → tanpa PPN.
+ * 2. Pemasok PKP + Apotek PKP → PPN dikreditkan ke 1150, Persediaan 1140 = subtotal, Utang PBF 2110 = total faktur.
+ * 3. Pemasok PKP + Apotek Non-PKP → PPN dikapitalisasi ke Persediaan 1140 = total faktur, PPN Masukan = 0, Utang PBF 2110 = total faktur.
+ */
+export function hitungPpnPembelian(params: {
+  subtotalSebelumPpn: number;
+  apotekPkp: boolean;
+  pemasokPkp: boolean;
+  tarifPpnPersen?: number;
+  dppPembilang?: number;
+  dppPenyebut?: number;
+}): RincianPpnPembelian {
+  const {
+    subtotalSebelumPpn,
+    apotekPkp,
+    pemasokPkp,
+    tarifPpnPersen = 12,
+    dppPembilang = 11,
+    dppPenyebut = 12,
+  } = params;
+
+  if (subtotalSebelumPpn <= 0 || !pemasokPkp) {
+    const sub = Math.max(0, subtotalSebelumPpn);
+    return {
+      apotek_pkp: apotekPkp,
+      pemasok_pkp: pemasokPkp,
+      subtotal_sebelum_ppn: sub,
+      ppn_faktur: 0,
+      nilai_persediaan: sub,
+      ppn_masukan_dikreditkan: 0,
+      ppn_dikapitalisasi: 0,
+      total_faktur: sub,
+      dikapitalisasi_ke_persediaan: false,
+    };
+  }
+
+  const ppn = hitungPpn({
+    nominal: subtotalSebelumPpn,
+    statusPkp: true,
+    hargaTermasukPpn: false,
+    tarifPpnPersen,
+    dppPembilang,
+    dppPenyebut,
+  }).ppn;
+  const totalFaktur = subtotalSebelumPpn + ppn;
+
+  if (apotekPkp) {
+    return {
+      apotek_pkp: true,
+      pemasok_pkp: true,
+      subtotal_sebelum_ppn: subtotalSebelumPpn,
+      ppn_faktur: ppn,
+      nilai_persediaan: subtotalSebelumPpn,
+      ppn_masukan_dikreditkan: ppn,
+      ppn_dikapitalisasi: 0,
+      total_faktur: totalFaktur,
+      dikapitalisasi_ke_persediaan: false,
+    };
+  } else {
+    return {
+      apotek_pkp: false,
+      pemasok_pkp: true,
+      subtotal_sebelum_ppn: subtotalSebelumPpn,
+      ppn_faktur: ppn,
+      nilai_persediaan: totalFaktur,
+      ppn_masukan_dikreditkan: 0,
+      ppn_dikapitalisasi: ppn,
+      total_faktur: totalFaktur,
+      dikapitalisasi_ke_persediaan: ppn > 0,
+    };
+  }
+}

@@ -21,6 +21,7 @@ export const skemaBuatPemasok = z
     nama_kontak: teksOpsional(150).optional(),
     telepon: teksOpsional(50).optional(),
     alamat: teksOpsional(500).optional(),
+    status_pkp: z.boolean().optional(),
   })
   .strict();
 
@@ -30,6 +31,7 @@ export const skemaUbahPemasok = z
     nama_kontak: teksOpsional(150).optional(),
     telepon: teksOpsional(50).optional(),
     alamat: teksOpsional(500).optional(),
+    status_pkp: z.boolean().optional(),
   })
   .strict();
 
@@ -40,6 +42,7 @@ interface BarisPemasok {
   nama_kontak: string | null;
   telepon: string | null;
   alamat: string | null;
+  status_pkp?: boolean;
   aktif: boolean;
   dibuat_pada: Date;
 }
@@ -52,6 +55,7 @@ function petakanPemasok(r: BarisPemasok) {
     nama_kontak: r.nama_kontak,
     telepon: r.telepon,
     alamat: r.alamat,
+    status_pkp: r.status_pkp !== false,
     aktif: r.aktif,
     dibuat_pada: Jam.keIsoWib(r.dibuat_pada),
   };
@@ -79,7 +83,7 @@ export async function daftarPemasokLayanan(
 
     const offset = (query.halaman - 1) * query.per_halaman;
     const rowsRes = await client.query<BarisPemasok>(
-      `SELECT id, kode, nama, nama_kontak, telepon, alamat, aktif, dibuat_pada
+      `SELECT id, kode, nama, nama_kontak, telepon, alamat, COALESCE(status_pkp, TRUE) AS status_pkp, aktif, dibuat_pada
        FROM pemasok
        WHERE ${whereSql}
        ORDER BY nama ASC, id ASC

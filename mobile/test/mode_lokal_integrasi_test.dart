@@ -106,6 +106,7 @@ void main() {
       'kode': 'PBF-EQ',
       'nama': 'PT Distribusi Kesetaraan',
       'telepon': '081234567890',
+      'status_pkp': false,
     });
     expect(resPemasok.statusCode, 201);
     final pemasokId = resPemasok.data['data']['id'] as int;
@@ -349,5 +350,88 @@ void main() {
         ),
       ),
     );
+  });
+
+  test('5. Akuntansi PPN Pembelian: Apotek Non-PKP kapitalisasi PPN ke Persediaan & HPP, Utang PBF == Total Faktur', () async {
+    final db = MesinLokalDb.memori();
+    addTearDown(db.close);
+
+    final aId = await db.setupApotekLokal(
+      namaApotek: 'Apotek Non-PKP Uji',
+      ownerUsername: 'owner',
+      ownerNama: 'Owner Non-PKP',
+      ownerSandi: 'Owner1234!',
+      isiDataDemo: false,
+    );
+    await db.pastikanAkunDemoTersedia(aId);
+    final dioGudang = _buatDioLokal(db, token: await _masuk(db, 'gudang1', 'Demo12345'));
+    final dioOwner = _buatDioLokal(db, token: await _masuk(db, 'owner', 'Owner1234!'));
+
+    // Pemasok PBF berstatus PKP (default true)
+    final pmkPkp = await dioGudang.post('/pemasok', data: {
+      'kode': 'PBF-PKP',
+      'nama': 'PT PBF PKP Utama',
+      'status_pkp': true,
+    });
+    final pmkPkpId = pmkPkp.data['data']['id'] as int;
+
+    final brg = await dioGudang.post('/barang', data: {
+      'kode': 'OBT-NPKP',
+      'nama': 'Vitamin Uji Non-PKP',
+      'satuan': 'strip',
+      'golongan': 'bebas',
+      'harga_jual': 15000,
+      'stok_minimum': 5,
+    });
+    final brgId = brg.data['data']['id'] as int;
+
+    // 1) Apotek Non-PKP beli 10 strip @ Rp 10.000 (ex-PPN) -> Subtotal 100.000, PPN 11.000, Total Faktur 111.000
+    final poNonPkp = await dioGudang.post('/penerimaan', data: {
+      'pemasok_id': pmkPkpId,
+      'nomor_faktur': 'FAK-NPKP-01',
+      'tanggal_faktur': '2026-12-13',
+      'baris': [
+        {
+          'barang_id': brgId,
+          'nomor_batch': 'B-NPKP1',
+          'tanggal_kedaluwarsa': '2028-12-31',
+          'jumlah': 10,
+          'harga_beli': 10000,
+        },
+      ],
+    });
+    expect(poNonPkp.statusCode, 201);
+    final dNonPkp = poNonPkp.data['data'] as Map<String, dynamic>;
+    expect(dNonPkp['total'], 111000);
+    expect(dNonPkp['ppn_masukan'], 0);
+    expect(dNonPkp['ppn_dikapitalisasi'], 11000);
+
+    // Cek harga_beli batch terkapitalisasi = 11.100 & Utang PBF == 111.000
+    final batches = (await dioGudang.get('/barang/$brgId/batch')).data['data'] as List;
+    expect((batches.first as Map)['harga_beli'], 11100);
+    final utangList = (await dioOwner.get('/utang-pemasok')).data['data'] as List;
+    expect((utangList.first as Map)['total'], 111000);
+
+    // 2) Ubah apotek jadi PKP -> beli lagi 10 strip @ 10.000 -> PPN Masukan 11.000, batch harga_beli 10.000, Utang PBF 111.000
+    await dioOwner.put('/pengaturan', data: {'status_pkp': true});
+    final poPkp = await dioGudang.post('/penerimaan', data: {
+      'pemasok_id': pmkPkpId,
+      'nomor_faktur': 'FAK-PKP-02',
+      'tanggal_faktur': '2026-12-13',
+      'baris': [
+        {
+          'barang_id': brgId,
+          'nomor_batch': 'B-PKP2',
+          'tanggal_kedaluwarsa': '2028-12-31',
+          'jumlah': 10,
+          'harga_beli': 10000,
+        },
+      ],
+    });
+    expect(poPkp.statusCode, 201);
+    final dPkp = poPkp.data['data'] as Map<String, dynamic>;
+    expect(dPkp['total'], 111000);
+    expect(dPkp['ppn_masukan'], 11000);
+    expect(dPkp['ppn_dikapitalisasi'], 0);
   });
 }

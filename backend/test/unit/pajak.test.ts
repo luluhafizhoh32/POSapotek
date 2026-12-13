@@ -7,6 +7,7 @@ import {
   buatBarisJurnalPphFinal,
   hitungPphFinalBulanan,
   hitungPpn,
+  hitungPpnPembelian,
 } from '../../src/lib/pajak.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -109,5 +110,42 @@ describe('Pajak Indonesia (shared/fixture_pajak.json — identik Mode Lokal & Mo
     // 5. Laba Bersih = Pendapatan (150.000) - HPP (100.000) - PPh Final (750) = 49.250
     const labaBersih = jual.subtotal_harga_jual - 100_000 - pph.pph_terutang;
     expect(labaBersih).toBe(49_250);
+  });
+
+  it('PPN Pembelian (3 kombinasi PKP/Non-PKP): Utang PBF selalu sama dengan Total Faktur', () => {
+    // 1. Apotek PKP + Pemasok PKP -> Persediaan 100.000, PPN Masukan 11.000, Utang PBF 111.000
+    const pkpPkp = hitungPpnPembelian({
+      subtotalSebelumPpn: 100_000,
+      apotekPkp: true,
+      pemasokPkp: true,
+    });
+    expect(pkpPkp.nilai_persediaan).toBe(100_000);
+    expect(pkpPkp.ppn_masukan_dikreditkan).toBe(11_000);
+    expect(pkpPkp.ppn_dikapitalisasi).toBe(0);
+    expect(pkpPkp.total_faktur).toBe(111_000);
+    expect(pkpPkp.dikapitalisasi_ke_persediaan).toBe(false);
+
+    // 2. Apotek Non-PKP + Pemasok PKP -> PPN dikapitalisasi: Persediaan 111.000, PPN Masukan 0, Utang PBF 111.000
+    const nonPkpPkp = hitungPpnPembelian({
+      subtotalSebelumPpn: 100_000,
+      apotekPkp: false,
+      pemasokPkp: true,
+    });
+    expect(nonPkpPkp.nilai_persediaan).toBe(111_000);
+    expect(nonPkpPkp.ppn_masukan_dikreditkan).toBe(0);
+    expect(nonPkpPkp.ppn_dikapitalisasi).toBe(11_000);
+    expect(nonPkpPkp.total_faktur).toBe(111_000);
+    expect(nonPkpPkp.dikapitalisasi_ke_persediaan).toBe(true);
+
+    // 3. Pemasok Non-PKP -> Tanpa PPN: Persediaan 100.000, PPN Masukan 0, Utang PBF 100.000
+    const pmkNonPkp = hitungPpnPembelian({
+      subtotalSebelumPpn: 100_000,
+      apotekPkp: true,
+      pemasokPkp: false,
+    });
+    expect(pmkNonPkp.nilai_persediaan).toBe(100_000);
+    expect(pmkNonPkp.ppn_masukan_dikreditkan).toBe(0);
+    expect(pmkNonPkp.ppn_faktur).toBe(0);
+    expect(pmkNonPkp.total_faktur).toBe(100_000);
   });
 });

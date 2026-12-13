@@ -201,3 +201,89 @@ RincianPphFinal hitungPphFinalBulanan({
     pphTerutang: pphTerutang,
   );
 }
+
+class RincianPpnPembelian {
+  final bool apotekPkp;
+  final bool pemasokPkp;
+  final int subtotalSebelumPpn;
+  final int ppnFaktur;
+  final int nilaiPersediaan;
+  final int ppnMasukanDikreditkan;
+  final int ppnDikapitalisasi;
+  final int totalFaktur;
+
+  const RincianPpnPembelian({
+    required this.apotekPkp,
+    required this.pemasokPkp,
+    required this.subtotalSebelumPpn,
+    required this.ppnFaktur,
+    required this.nilaiPersediaan,
+    required this.ppnMasukanDikreditkan,
+    required this.ppnDikapitalisasi,
+    required this.totalFaktur,
+  });
+
+  /// Apakah PPN faktur PBF dikapitalisasi ke harga perolehan batch (apotek Non-PKP + pemasok PKP).
+  bool get dikapitalisasiKePersediaan => !apotekPkp && pemasokPkp && ppnFaktur > 0;
+}
+
+/// Menghitung PPN pembelian berdasarkan status PKP pemasok (PBF) dan status PKP apotek:
+/// 1. Pemasok Non-PKP → tanpa PPN (Persediaan = subtotal, Utang PBF = subtotal).
+/// 2. Pemasok PKP + Apotek PKP → PPN dikreditkan ke 1150 (Persediaan = subtotal, PPN Masukan = PPN, Utang PBF = total faktur).
+/// 3. Pemasok PKP + Apotek Non-PKP → PPN dikapitalisasi ke Persediaan 1140 (Persediaan = total faktur, PPN Masukan = 0, Utang PBF = total faktur).
+RincianPpnPembelian hitungPpnPembelian({
+  required int subtotalSebelumPpn,
+  required bool apotekPkp,
+  required bool pemasokPkp,
+  int tarifPpnPersen = 12,
+  int dppPembilang = 11,
+  int dppPenyebut = 12,
+}) {
+  if (subtotalSebelumPpn <= 0 || !pemasokPkp) {
+    final sub = subtotalSebelumPpn < 0 ? 0 : subtotalSebelumPpn;
+    return RincianPpnPembelian(
+      apotekPkp: apotekPkp,
+      pemasokPkp: pemasokPkp,
+      subtotalSebelumPpn: sub,
+      ppnFaktur: 0,
+      nilaiPersediaan: sub,
+      ppnMasukanDikreditkan: 0,
+      ppnDikapitalisasi: 0,
+      totalFaktur: sub,
+    );
+  }
+
+  final ppn = hitungPpn(
+    nominal: subtotalSebelumPpn,
+    statusPkp: true,
+    hargaTermasukPpn: false,
+    tarifPpnPersen: tarifPpnPersen,
+    dppPembilang: dppPembilang,
+    dppPenyebut: dppPenyebut,
+  ).ppn;
+  final totalFaktur = subtotalSebelumPpn + ppn;
+
+  if (apotekPkp) {
+    return RincianPpnPembelian(
+      apotekPkp: true,
+      pemasokPkp: true,
+      subtotalSebelumPpn: subtotalSebelumPpn,
+      ppnFaktur: ppn,
+      nilaiPersediaan: subtotalSebelumPpn,
+      ppnMasukanDikreditkan: ppn,
+      ppnDikapitalisasi: 0,
+      totalFaktur: totalFaktur,
+    );
+  } else {
+    return RincianPpnPembelian(
+      apotekPkp: false,
+      pemasokPkp: true,
+      subtotalSebelumPpn: subtotalSebelumPpn,
+      ppnFaktur: ppn,
+      nilaiPersediaan: totalFaktur,
+      ppnMasukanDikreditkan: 0,
+      ppnDikapitalisasi: ppn,
+      totalFaktur: totalFaktur,
+    );
+  }
+}
