@@ -126,3 +126,31 @@
 4. **Uji Jelajah Otomatis 4 Peran** (`b3193213`):
    - Menambahkan `mobile/test/jelajah_semua_layar_test.dart` yang menjelajahi 22 layar & alur pada data demo 3 bulan penuh (PKP) untuk keempat peran dengan verifikasi 0 `FlutterError`, 0 overflow, dan 0 HTTP 4xx/5xx.
    - Uji jelajah ini langsung menemukan dan memperbaiki 2 overflow nyata di `LayarNearExpired` dan `LayarBukuBesar`.
+
+
+---
+
+## Perbaikan Snackbar, Kesetaraan Pajak Mode Server, Akuntansi PPN Non-PKP & NPWP 16 Digit (2026-12-14)
+
+1. **Perbaikan Snackbar (`5f87ec31`)**:
+   - Menambahkan `persist: false` dan durasi `Duration(seconds: 3)` pada `SnackBar` dengan `action` (`Batal`) di `layar_penjualan.dart` (mengatasi perilaku Flutter 3.38+ yang menahan SnackBar ber-action).
+   - Memasang `kunciMessengerGlobal` (`scaffoldMessengerKey`) di `MaterialApp.router`, membersihkan seluruh snackbar saat `keluar()` di `authRepositoriProvider` dan saat berpindah tab utama di `router.dart`.
+   - Aturan tetap: setiap `SnackBar` yang memakai `action` wajib menyertakan `persist: false`.
+
+2. **Kesetaraan Logika Pajak di Mode Server (`85397135`)**:
+   - Mem-port `hitungPpn`, `hitungPphFinalBulanan`, kompensasi PPN, dan jurnal PPh Final ke `backend/src/lib/pajak.ts` dengan fixture uji bersama `shared/fixture_pajak.json` untuk Dart & TypeScript.
+   - Menambahkan endpoint backend `GET /laporan-pajak`, `POST /laporan-pajak/kompensasi`, `POST /laporan-pajak/pph-final`, memperbarui `GET/PUT /pengaturan`, `POST /penjualan`, `GET /penjualan/:id/struk`, `POST /penerimaan`, serta `seedDemo.ts` & `shared/kontrak_respons.json`.
+
+3. **Akuntansi PPN Pembelian Apotek Non-PKP (`ec4feebd`)**:
+   - PPN faktur pembelian ditentukan oleh `pemasok.status_pkp` (default `true` untuk PBF, ditambahkan via migrasi `0014_pemasok_status_pkp.sql` dan SQLite lokal).
+   - Apotek **PKP** + Pemasok PKP: Persediaan `1140` (D) harga sebelum PPN, PPN Masukan `1150` (D) 11% efektif, Utang PBF `2110` (K) total faktur.
+   - Apotek **Non-PKP** + Pemasok PKP: PPN dikapitalisasi ke Persediaan `1140` (D) = total faktur, `harga_beli` batch = harga termasuk PPN, Utang PBF `2110` (K) = total faktur.
+   - Pemasok Non-PKP: tanpa PPN.
+
+4. **Form Penerimaan PO Format Faktur PBF (`6b17ceaf`)**:
+   - Label harga beli diubah menjadi `"Harga Beli Satuan (sebelum PPN)"` dengan opsi `"Harga di faktur sudah termasuk PPN"` yang otomatis mengonversi ke harga sebelum PPN.
+   - Ringkasan form, `RingkasanHasil`, dan Detail Penerimaan menampilkan **Subtotal (sebelum PPN)**, **PPN Masukan 11% (efektif)**, **Total Faktur**, dan keterangan perlakuan PPN (dikreditkan vs dikapitalisasi).
+
+5. **NPWP Demo 16 Digit & Validasi**:
+   - Mengganti NPWP demo di Mode Lokal dan Mode Server menjadi format fiktif 16 digit (`9999000012340000`).
+   - Validasi NPWP menerima 16 digit (dan tetap menerima format lama 15 digit dengan peringatan non-blokir `"format lama"`).

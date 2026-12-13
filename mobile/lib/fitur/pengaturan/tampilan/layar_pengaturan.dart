@@ -463,10 +463,36 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
                             const SizedBox(height: TokenJarak.j2),
                             IsianTeksPos(
                               controller: _npwpCtrl,
-                              label: 'NPWP Apotek (15/16 digit)',
-                              placeholder: 'Contoh: 01.234.567.8-219.000',
+                              label: 'NPWP Apotek (16 digit)',
+                              placeholder: 'Contoh: 9999000012340000',
                               maxLength: 25,
+                              onChanged: (_) => setState(() {}),
+                              validator: (v) {
+                                final teks = (v ?? '').trim();
+                                if (teks.isEmpty) {
+                                  return _statusPkp
+                                      ? 'NPWP wajib diisi untuk apotek PKP.'
+                                      : null;
+                                }
+                                final digit =
+                                    teks.replaceAll(RegExp(r'[^0-9]'), '');
+                                if (digit.length != 16 && digit.length != 15) {
+                                  return 'NPWP harus 16 digit (atau 15 digit format lama).';
+                                }
+                                return null;
+                              },
                             ),
+                            if (_npwpCtrl.text
+                                    .replaceAll(RegExp(r'[^0-9]'), '')
+                                    .length ==
+                                15) ...[
+                              const SizedBox(height: TokenJarak.j2),
+                              const PesanPos(
+                                jenis: JenisPesan.peringatan,
+                                teks:
+                                    'NPWP terdeteksi 15 digit (format lama). Tetap dapat disimpan, namun disarankan menggunakan format 16 digit.',
+                              ),
+                            ],
                             const SizedBox(height: TokenJarak.j3),
                             IsianTeksPos(
                               controller: _namaPkpCtrl,

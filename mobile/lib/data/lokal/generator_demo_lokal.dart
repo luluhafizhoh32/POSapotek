@@ -231,7 +231,7 @@ class GeneratorDemoLokal {
       await _cekOk(
         await dioOwner.put('/pengaturan', data: {
           'status_pkp': true,
-          'npwp': '01.234.567.8-219.000',
+          'npwp': '9999000012340000',
           'nama_pkp': 'PT Apotek Sehat Sentosa',
           'harga_termasuk_ppn': true,
           'tarif_ppn_persen': 12,

@@ -19,7 +19,20 @@ export const skemaUbahPengaturan = z
     bank_nomor_rekening: teksOpsional(60).optional(),
     bank_atas_nama: teksOpsional(150).optional(),
     status_pkp: z.boolean().optional(),
-    npwp: z.string().trim().max(30).nullable().optional(),
+    npwp: z
+      .string()
+      .trim()
+      .max(30)
+      .refine(
+        (v) => {
+          if (v === '') return true;
+          const d = v.replace(/\D/g, '');
+          return d.length === 16 || d.length === 15;
+        },
+        { message: 'NPWP harus 16 digit (atau 15 digit format lama).' },
+      )
+      .nullable()
+      .optional(),
     nama_pkp: z.string().trim().max(150).nullable().optional(),
     harga_termasuk_ppn: z.boolean().optional(),
     tarif_ppn_persen: z.number().int().min(0).max(30).optional(),

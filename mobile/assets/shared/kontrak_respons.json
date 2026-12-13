@@ -217,6 +217,48 @@
         "umur_manfaat_bulan": "number",
         "nilai_buku": "number"
       }
+    },
+    "GET /laporan-pajak": {
+      "tipe": "object",
+      "field": {
+        "periode": "string",
+        "status_pkp": "boolean",
+        "npwp": "string",
+        "nama_pkp": "string",
+        "tarif_ppn_persen": "number",
+        "dpp_pembilang": "number",
+        "dpp_penyebut": "number",
+        "dasar_hukum_ppn": "string",
+        "dasar_hukum_pph": "string",
+        "ppn": {
+          "tipe": "object",
+          "field": {
+            "jumlah_transaksi": "number",
+            "jumlah_faktur_masukan": "number",
+            "omzet_kena_ppn": "number",
+            "dpp_nilai_lain": "number",
+            "ppn_keluaran": "number",
+            "ppn_masukan": "number",
+            "ppn_kurang_bayar": "number",
+            "ppn_lebih_bayar": "number",
+            "sudah_dikompensasi": "boolean"
+          }
+        },
+        "pph_final": {
+          "tipe": "object",
+          "field": {
+            "aktif": "boolean",
+            "bentuk_usaha": "string",
+            "omzet_bulan_ini": "number",
+            "omzet_kumulatif_tahun_berjalan": "number",
+            "batas_bebas_tahunan": "number",
+            "dasar_pengenaan": "number",
+            "tarif_persen": "number",
+            "pph_terutang": "number",
+            "sudah_dijurnal": "boolean"
+          }
+        }
+      }
     }
   }
 }
