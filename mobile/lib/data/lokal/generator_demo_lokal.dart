@@ -229,6 +229,24 @@ class GeneratorDemoLokal {
 
     await db.transaction(() async {
       await _cekOk(
+        await dioOwner.put('/pengaturan', data: {
+          'status_pkp': true,
+          'npwp': '01.234.567.8-219.000',
+          'nama_pkp': 'PT Apotek Sehat Sentosa',
+          'harga_termasuk_ppn': true,
+          'tarif_ppn_persen': 12,
+          'dpp_pembilang': 11,
+          'dpp_penyebut': 12,
+          'tanggal_berlaku_ppn': '2025-01-01',
+          'pph_final_aktif': true,
+          'bentuk_usaha': 'pt_perorangan',
+          'nama_apj': 'apt. Siti Rahma, S.Farm',
+          'nomor_sipa': '19920512/SIPA-14.03/2024/2018',
+        }),
+        'pengaturan pajak demo',
+      );
+
+      await _cekOk(
         await dioOwner.post('/saldo-awal', data: {
           'kas': 65000000,
           'bank': 120000000,
@@ -245,6 +263,7 @@ class GeneratorDemoLokal {
 
       for (final o in obatList) {
         final kode = o['kode'] as String;
+        final beliExPpn = ((o['harga_beli'] as num).toInt() / 1.11).round();
         final res = await _cekOk(
           await dioGudang.post('/barang', data: {
             'kode': kode,
@@ -253,7 +272,7 @@ class GeneratorDemoLokal {
             'kategori': o['kategori'],
             'golongan': o['golongan'],
             'satuan': o['satuan'],
-            'harga_beli_referensi': o['harga_beli'],
+            'harga_beli_referensi': beliExPpn,
             'harga_jual': o['harga_jual'],
             'stok_minimum': o['stok_minimum'],
             'lokasi_rak': o['rak'],
@@ -262,7 +281,7 @@ class GeneratorDemoLokal {
               'nomor_batch': '${kode.replaceAll('-', '')}25A',
               'tanggal_kedaluwarsa': edAwal,
               'jumlah': o['stok_awal'],
-              'harga_beli': o['harga_beli'],
+              'harga_beli': beliExPpn,
             },
           }),
           'barang $kode',
@@ -397,11 +416,13 @@ class GeneratorDemoLokal {
 
     DateTime buatWaktuTransaksi(DateTime tgl, bool adalahHariIni, int idx, int totalHariIni) {
       if (adalahHariIni) {
-        final batasMenit = (acuan.hour * 60 + acuan.minute - 2).clamp(15, 20 * 60 + 55);
-        final mulaiMenit = batasMenit > 8 * 60 + 30 ? 8 * 60 : 5;
-        final rentang = (batasMenit - mulaiMenit).clamp(10, 1200);
-        final m = mulaiMenit + ((idx * rentang) ~/ totalHariIni.clamp(1, 200));
-        return DateTime(tgl.year, tgl.month, tgl.day, m ~/ 60, m % 60, rng.nextInt(55));
+        final batasDetik = (acuan.hour * 3600 + acuan.minute * 60 + acuan.second - 5)
+            .clamp(5, 20 * 3600 + 55 * 60);
+        final mulaiDetik = batasDetik > 8 * 3600 + 30 * 60 ? 8 * 3600 : 1;
+        final rentang = (batasDetik - mulaiDetik).clamp(1, 13 * 3600);
+        final s = (mulaiDetik + ((idx * rentang) ~/ totalHariIni.clamp(1, 200)))
+            .clamp(1, batasDetik);
+        return DateTime(tgl.year, tgl.month, tgl.day, s ~/ 3600, (s % 3600) ~/ 60, s % 60);
       }
       final p = rng.nextDouble();
       int jam;
@@ -514,7 +535,7 @@ class GeneratorDemoLokal {
                 'nomor_batch': '${kode.replaceAll('-', '')}${tgl.month.toString().padLeft(2, '0')}B$poCounter',
                 'tanggal_kedaluwarsa': edBaru,
                 'jumlah': qtyPesan,
-                'harga_beli': o['harga_beli'],
+                'harga_beli': ((o['harga_beli'] as num).toInt() / 1.11).round(),
               });
             }
           }
@@ -741,14 +762,14 @@ class GeneratorDemoLokal {
           totalResepDitolak++;
         }
 
-        // 4e. Penjualan OTC harian terkalibrasi (target total ~48-52 trx/hari, omzet ~Rp 2,2-2,5 jt/hari)
+        // 4e. Penjualan OTC harian terkalibrasi PKP (target laba bersih 3-8% dari pendapatan ex-PPN)
         final isWeekend = tgl.weekday == DateTime.saturday || tgl.weekday == DateTime.sunday;
         final isAwalBulan = tgl.day <= 5;
         final targetOtc = sepi
-            ? (16 + rng.nextInt(6)) // total ~18-25 trx
+            ? (18 + rng.nextInt(6))
             : (isWeekend || isAwalBulan)
-                ? (44 + rng.nextInt(10)) // total ~49-58 trx
-                : (34 + rng.nextInt(10)); // total ~39-48 trx
+                ? (49 + rng.nextInt(10))
+                : (38 + rng.nextInt(10));
 
         for (int t = 0; t < targetOtc; t++) {
           waktuSimulasi = buatWaktuTransaksi(tgl, adalahHariIni, t, targetOtc);
@@ -901,16 +922,27 @@ class GeneratorDemoLokal {
           );
         }
 
-        // Penyusutan aset tetap & tutup periode untuk bulan penuh
+        // Penyusutan aset tetap, jurnal pajak bulanan (PPN & PPh Final), & tutup periode untuk bulan penuh
         if (akhirBulanIni && _isoBulan(tgl) != _isoBulan(hariAkhir)) {
+          final perPenuh = _isoBulan(tgl);
           waktuSimulasi = DateTime(tgl.year, tgl.month, tgl.day, 21, 15);
           await _cekOk(
-            await dioOwner.post('/aset-tetap/susutkan', data: {'periode': _isoBulan(tgl)}),
+            await dioOwner.post('/aset-tetap/susutkan', data: {'periode': perPenuh}),
             'penyusutan aset',
+          );
+          waktuSimulasi = DateTime(tgl.year, tgl.month, tgl.day, 21, 20);
+          await _cekOk(
+            await dioOwner.post('/laporan-pajak/kompensasi', data: {'periode': perPenuh}),
+            'kompensasi ppn $perPenuh',
+          );
+          waktuSimulasi = DateTime(tgl.year, tgl.month, tgl.day, 21, 25);
+          await _cekOk(
+            await dioOwner.post('/laporan-pajak/pph-final', data: {'periode': perPenuh}),
+            'pph final $perPenuh',
           );
           waktuSimulasi = DateTime(tgl.year, tgl.month, tgl.day, 21, 30);
           await _cekOk(
-            await dioOwner.post('/periode/${_isoBulan(tgl)}/tutup'),
+            await dioOwner.post('/periode/$perPenuh/tutup'),
             'tutup periode',
           );
         }
@@ -1217,6 +1249,21 @@ class GeneratorDemoLokal {
         persenLabaBersih: lbPct,
       ));
       labaPerBulan[p] = lb;
+    }
+
+    // 11. Validasi PPN PKP: total PPN di penjualan == total kredit akun 2130 (Utang PPN Keluaran)
+    final ppnStrukTotal = (await db.customSelect(
+      'SELECT COALESCE(SUM(ppn_nominal), 0) AS s FROM penjualan WHERE apotek_id = ?',
+      variables: [Variable.withInt(apotekId)],
+    ).get()).first.read<int>('s');
+    final ppnJurnalKredit = (await db.customSelect(
+      "SELECT COALESCE(SUM(kredit), 0) AS k FROM baris_jurnal WHERE apotek_id = ? AND akun_kode = '2130'",
+      variables: [Variable.withInt(apotekId)],
+    ).get()).first.read<int>('k');
+    if (ppnStrukTotal <= 0 || ppnStrukTotal != ppnJurnalKredit) {
+      throw StateError(
+        'Validasi demo gagal: total PPN struk (Rp $ppnStrukTotal) != kredit akun 2130 (Rp $ppnJurnalKredit).',
+      );
     }
 
     final komposisiBayar = <String, int>{

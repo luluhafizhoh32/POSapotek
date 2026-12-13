@@ -31,6 +31,16 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
   final _bankNomorCtrl = TextEditingController();
   final _bankAtasNamaCtrl = TextEditingController();
 
+  // Pengaturan Pajak & APJ (PMK 131/2024 & PP 20/2026)
+  bool _statusPkp = false;
+  final _npwpCtrl = TextEditingController();
+  final _namaPkpCtrl = TextEditingController();
+  bool _hargaTermasukPpn = true;
+  bool _pphFinalAktif = true;
+  String _bentukUsaha = 'pt_perorangan';
+  final _namaApjCtrl = TextEditingController();
+  final _nomorSipaCtrl = TextEditingController();
+
   String? _qrisLampiranId;
   Uint8List? _qrisBytes;
   bool _mengunggahQris = false;
@@ -55,6 +65,10 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
     _bankLainCtrl.dispose();
     _bankNomorCtrl.dispose();
     _bankAtasNamaCtrl.dispose();
+    _npwpCtrl.dispose();
+    _namaPkpCtrl.dispose();
+    _namaApjCtrl.dispose();
+    _nomorSipaCtrl.dispose();
     super.dispose();
   }
 
@@ -81,6 +95,16 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
       _bankNomorCtrl.text =
           ((d['bank_nomor_rekening'] ?? '') as String).replaceAll(RegExp(r'[^0-9]'), '');
       _bankAtasNamaCtrl.text = (d['bank_atas_nama'] ?? '') as String;
+      _statusPkp = d['status_pkp'] == true;
+      _npwpCtrl.text = (d['npwp'] ?? '') as String;
+      _namaPkpCtrl.text = (d['nama_pkp'] ?? '') as String;
+      _hargaTermasukPpn = d['harga_termasuk_ppn'] != false;
+      _pphFinalAktif = d['pph_final_aktif'] != false;
+      final bu = (d['bentuk_usaha'] ?? 'pt_perorangan').toString();
+      _bentukUsaha =
+          (bu == 'orang_pribadi' || bu == 'pt_perorangan') ? bu : 'pt_perorangan';
+      _namaApjCtrl.text = (d['nama_apj'] ?? '') as String;
+      _nomorSipaCtrl.text = (d['nomor_sipa'] ?? '') as String;
       final qrisId = d['qris_lampiran_id'] as String?;
       _qrisLampiranId = qrisId;
 
@@ -167,6 +191,17 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
             'bank_nomor_rekening':
                 _bankNomorCtrl.text.replaceAll(RegExp(r'[^0-9]'), ''),
             'bank_atas_nama': kapitalTiapKata(_bankAtasNamaCtrl.text),
+            'status_pkp': _statusPkp,
+            'npwp': _npwpCtrl.text.trim(),
+            'nama_pkp': rapikanTeks(_namaPkpCtrl.text),
+            'harga_termasuk_ppn': _hargaTermasukPpn,
+            'tarif_ppn_persen': 12,
+            'dpp_pembilang': 11,
+            'dpp_penyebut': 12,
+            'pph_final_aktif': _pphFinalAktif,
+            'bentuk_usaha': _bentukUsaha,
+            'nama_apj': rapikanTeks(_namaApjCtrl.text),
+            'nomor_sipa': _nomorSipaCtrl.text.trim(),
           }));
       if (mounted) {
         setState(() {
@@ -391,6 +426,125 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
                             label: 'Atas Nama Rekening',
                             placeholder: 'Contoh: Apotek Sehat Sentosa',
                             opsional: true,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: TokenJarak.j4),
+                    Container(
+                      padding: const EdgeInsets.all(TokenJarak.j4),
+                      decoration: BoxDecoration(
+                        color: AppColors.surface,
+                        borderRadius: BorderRadius.circular(TokenRadius.besar),
+                        border: Border.all(color: AppColors.border),
+                        boxShadow: AppShadows.card,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const SectionHeader(
+                              judul: 'Pajak & Apoteker Penanggung Jawab'),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Acuan pajak Indonesia: PPN PMK 131/2024 (12% × DPP 11/12 = efektif 11%) & PPh Final UMKM 0,5% (PP 20/2026).',
+                            style: TokenTipografi.keterangan,
+                          ),
+                          const SizedBox(height: TokenJarak.j3),
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('Status PKP (Pengusaha Kena Pajak)'),
+                            subtitle: const Text(
+                              'Aktifkan jika apotek memungut PPN dan menerbitkan struk ber-NPWP',
+                            ),
+                            value: _statusPkp,
+                            onChanged: (v) => setState(() => _statusPkp = v),
+                          ),
+                          if (_statusPkp) ...[
+                            const SizedBox(height: TokenJarak.j2),
+                            IsianTeksPos(
+                              controller: _npwpCtrl,
+                              label: 'NPWP Apotek (15/16 digit)',
+                              placeholder: 'Contoh: 01.234.567.8-219.000',
+                              maxLength: 25,
+                            ),
+                            const SizedBox(height: TokenJarak.j3),
+                            IsianTeksPos(
+                              controller: _namaPkpCtrl,
+                              label: 'Nama Wajib Pajak / PKP',
+                              placeholder: 'Contoh: PT Apotek Sehat Sentosa',
+                              maxLength: 120,
+                            ),
+                            const SizedBox(height: TokenJarak.j2),
+                            SwitchListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: const Text('Harga Jual Sudah Termasuk PPN'),
+                              subtitle: const Text(
+                                'Disarankan untuk apotek ritel agar harga rak = harga bayar',
+                              ),
+                              value: _hargaTermasukPpn,
+                              onChanged: (v) =>
+                                  setState(() => _hargaTermasukPpn = v),
+                            ),
+                            const PesanPos(
+                              jenis: JenisPesan.informasi,
+                              teks:
+                                  'Tarif PPN aktif: 12% × DPP Nilai Lain 11/12 (efektif 11% · berlaku sejak 2025-01-01).',
+                            ),
+                          ],
+                          const Divider(height: 24, color: AppColors.border),
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('PPh Final UMKM 0,5% (PP 20/2026)'),
+                            subtitle: const Text(
+                              'Dicatat sebagai beban bulanan, tidak ditampilkan di struk pelanggan',
+                            ),
+                            value: _pphFinalAktif,
+                            onChanged: (v) => setState(() => _pphFinalAktif = v),
+                          ),
+                          if (_pphFinalAktif) ...[
+                            const SizedBox(height: TokenJarak.j2),
+                            DropdownButtonFormField<String>(
+                              isExpanded: true,
+                              initialValue: _bentukUsaha,
+                              decoration: const InputDecoration(
+                                labelText: 'Bentuk Usaha Wajib Pajak',
+                              ),
+                              items: const [
+                                DropdownMenuItem(
+                                  value: 'pt_perorangan',
+                                  child: Text(
+                                    'PT Perorangan / Badan (0,5% seluruh omzet)',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                DropdownMenuItem(
+                                  value: 'orang_pribadi',
+                                  child: Text(
+                                    'Orang Pribadi (bebas s.d. Rp 500 jt/thn)',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                              onChanged: (v) {
+                                if (v != null) {
+                                  setState(() => _bentukUsaha = v);
+                                }
+                              },
+                            ),
+                          ],
+                          const Divider(height: 24, color: AppColors.border),
+                          IsianTeksPos(
+                            controller: _namaApjCtrl,
+                            label: 'Nama Apoteker Penanggung Jawab (APJ)',
+                            placeholder: 'Contoh: apt. Siti Rahma, S.Farm',
+                            maxLength: 100,
+                          ),
+                          const SizedBox(height: TokenJarak.j3),
+                          IsianTeksPos(
+                            controller: _nomorSipaCtrl,
+                            label: 'Nomor SIPA',
+                            placeholder: 'Contoh: 19920512/SIPA-14.03/2024/2018',
+                            maxLength: 80,
                           ),
                           const SizedBox(height: TokenJarak.j5),
                           TombolPos(

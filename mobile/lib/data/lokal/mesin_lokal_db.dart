@@ -55,7 +55,19 @@ class MesinLokalDb extends GeneratedDatabase {
         qris_lampiran_id TEXT,
         bank_nama TEXT,
         bank_nomor_rekening TEXT,
-        bank_atas_nama TEXT
+        bank_atas_nama TEXT,
+        status_pkp INTEGER NOT NULL DEFAULT 0,
+        npwp TEXT,
+        nama_pkp TEXT,
+        harga_termasuk_ppn INTEGER NOT NULL DEFAULT 1,
+        tarif_ppn_persen INTEGER NOT NULL DEFAULT 12,
+        dpp_pembilang INTEGER NOT NULL DEFAULT 11,
+        dpp_penyebut INTEGER NOT NULL DEFAULT 12,
+        tanggal_berlaku_ppn TEXT DEFAULT '2025-01-01',
+        pph_final_aktif INTEGER NOT NULL DEFAULT 1,
+        bentuk_usaha TEXT NOT NULL DEFAULT 'pt_perorangan',
+        nama_apj TEXT,
+        nomor_sipa TEXT
       )''',
       '''CREATE TABLE IF NOT EXISTS pengguna (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -342,12 +354,54 @@ class MesinLokalDb extends GeneratedDatabase {
       'ALTER TABLE penjualan ADD COLUMN resep_nomor TEXT',
       'ALTER TABLE penjualan ADD COLUMN resep_pasien TEXT',
       'ALTER TABLE penjualan ADD COLUMN resep_dokter TEXT',
+      'ALTER TABLE penjualan ADD COLUMN dpp_nilai_lain INTEGER NOT NULL DEFAULT 0',
+      'ALTER TABLE penjualan ADD COLUMN ppn_nominal INTEGER NOT NULL DEFAULT 0',
+      'ALTER TABLE penjualan ADD COLUMN status_pkp_saat_transaksi INTEGER NOT NULL DEFAULT 0',
+      'ALTER TABLE penerimaan ADD COLUMN ppn_masukan INTEGER NOT NULL DEFAULT 0',
+      'ALTER TABLE pengaturan_apotek ADD COLUMN status_pkp INTEGER NOT NULL DEFAULT 0',
+      'ALTER TABLE pengaturan_apotek ADD COLUMN npwp TEXT',
+      'ALTER TABLE pengaturan_apotek ADD COLUMN nama_pkp TEXT',
+      'ALTER TABLE pengaturan_apotek ADD COLUMN harga_termasuk_ppn INTEGER NOT NULL DEFAULT 1',
+      'ALTER TABLE pengaturan_apotek ADD COLUMN tarif_ppn_persen INTEGER NOT NULL DEFAULT 12',
+      'ALTER TABLE pengaturan_apotek ADD COLUMN dpp_pembilang INTEGER NOT NULL DEFAULT 11',
+      'ALTER TABLE pengaturan_apotek ADD COLUMN dpp_penyebut INTEGER NOT NULL DEFAULT 12',
+      "ALTER TABLE pengaturan_apotek ADD COLUMN tanggal_berlaku_ppn TEXT DEFAULT '2025-01-01'",
+      'ALTER TABLE pengaturan_apotek ADD COLUMN pph_final_aktif INTEGER NOT NULL DEFAULT 1',
+      "ALTER TABLE pengaturan_apotek ADD COLUMN bentuk_usaha TEXT NOT NULL DEFAULT 'pt_perorangan'",
+      'ALTER TABLE pengaturan_apotek ADD COLUMN nama_apj TEXT',
+      'ALTER TABLE pengaturan_apotek ADD COLUMN nomor_sipa TEXT',
     ]) {
       try {
         await customStatement(alter);
       } catch (_) {}
     }
     await migrasikanFormatResepLama();
+    await pastikanAkunPajakTersedia();
+  }
+
+  /// Pastikan 5 akun pajak standar (PPN Masukan, Utang PPN Keluaran, Utang PPN,
+  /// Utang PPh Final, Beban PPh Final UMKM) selalu ada pada database lama maupun baru.
+  Future<void> pastikanAkunPajakTersedia() async {
+    try {
+      final apoteks = await customSelect('SELECT id FROM apotek').get();
+      const akunPajak = [
+        ('1150', 'PPN Masukan', 'aset', 'debit'),
+        ('2130', 'Utang PPN Keluaran', 'liabilitas', 'kredit'),
+        ('2131', 'Utang PPN', 'liabilitas', 'kredit'),
+        ('2140', 'Utang PPh Final', 'liabilitas', 'kredit'),
+        ('5310', 'Beban PPh Final UMKM', 'beban', 'debit'),
+      ];
+      for (final a in apoteks) {
+        final aId = a.read<int>('id');
+        for (final ak in akunPajak) {
+          await customStatement(
+            '''INSERT OR IGNORE INTO akun (apotek_id, kode, nama, tipe, saldo_normal)
+               VALUES (?, ?, ?, ?, ?)''',
+            [aId, ak.$1, ak.$2, ak.$3, ak.$4],
+          );
+        }
+      }
+    } catch (_) {}
   }
 
   /// Migrasi data resep lama yang elemen daftar_obat/peringatan_ai masih berupa teks polos
@@ -541,10 +595,14 @@ class MesinLokalDb extends GeneratedDatabase {
         ('1120', 'Bank & QRIS', 'aset', 'debit'),
         ('1140', 'Persediaan Obat', 'aset', 'debit'),
         ('1141', 'Cadangan Penurunan Persediaan', 'aset', 'kredit'),
+        ('1150', 'PPN Masukan', 'aset', 'debit'),
         ('1210', 'Peralatan Apotek', 'aset', 'debit'),
         ('1211', 'Akumulasi Penyusutan Peralatan', 'aset', 'kredit'),
         ('2110', 'Utang Usaha (PBF)', 'liabilitas', 'kredit'),
         ('2120', 'Utang Beban', 'liabilitas', 'kredit'),
+        ('2130', 'Utang PPN Keluaran', 'liabilitas', 'kredit'),
+        ('2131', 'Utang PPN', 'liabilitas', 'kredit'),
+        ('2140', 'Utang PPh Final', 'liabilitas', 'kredit'),
         ('3110', 'Modal Pemilik', 'ekuitas', 'kredit'),
         ('3120', 'Prive Pemilik', 'ekuitas', 'debit'),
         ('3200', 'Laba Ditahan', 'ekuitas', 'kredit'),
@@ -558,6 +616,7 @@ class MesinLokalDb extends GeneratedDatabase {
         ('5240', 'Beban Perlengkapan & ATK', 'beban', 'debit'),
         ('5250', 'Beban Administrasi Bank & MDR', 'beban', 'debit'),
         ('5290', 'Beban Operasional Lain-lain', 'beban', 'debit'),
+        ('5310', 'Beban PPh Final UMKM', 'beban', 'debit'),
       ];
       for (final ak in akunStandar) {
         await customInsert(

@@ -28,18 +28,24 @@ bool apakahJurnalSeimbang(List<BarisJurnalMurni> baris) {
 
 /// Jurnal otomatis Penjualan (identik dengan backend):
 /// - Debit 1110 (Kas) untuk tunai atau 1120 (Bank & QRIS) untuk nontunai = total
-/// - Kredit 4110 (Penjualan) = total
-/// - Debit 5110 (HPP) = totalHpp (jika > 0)
+/// - Kredit 4110 (Penjualan) = total - ppnKeluaran
+/// - Kredit 2130 (Utang PPN Keluaran) = ppnKeluaran (jika PKP / > 0)
+/// - Debit 5110 (HPP) = totalHpp (jika > 0, tanpa PPN)
 /// - Kredit 1140 (Persediaan) = totalHpp (jika > 0)
 List<BarisJurnalMurni> buatBarisJurnalPenjualan({
   required String caraBayar,
   required int total,
   required int totalHpp,
+  int ppnKeluaran = 0,
 }) {
   final akunKas = caraBayar == 'tunai' ? '1110' : '1120';
+  final pendapatanNeto = total - ppnKeluaran;
   return [
     BarisJurnalMurni(akunKode: akunKas, debit: total, kredit: 0),
-    BarisJurnalMurni(akunKode: '4110', debit: 0, kredit: total),
+    if (pendapatanNeto > 0)
+      BarisJurnalMurni(akunKode: '4110', debit: 0, kredit: pendapatanNeto),
+    if (ppnKeluaran > 0)
+      BarisJurnalMurni(akunKode: '2130', debit: 0, kredit: ppnKeluaran),
     if (totalHpp > 0) ...[
       BarisJurnalMurni(akunKode: '5110', debit: totalHpp, kredit: 0),
       BarisJurnalMurni(akunKode: '1140', debit: 0, kredit: totalHpp),
@@ -48,12 +54,53 @@ List<BarisJurnalMurni> buatBarisJurnalPenjualan({
 }
 
 /// Jurnal otomatis Penerimaan PO:
-/// - Debit 1140 (Persediaan) = total
+/// - Debit 1140 (Persediaan) = total - ppnMasukan
+/// - Debit 1150 (PPN Masukan) = ppnMasukan (jika PKP / > 0)
 /// - Kredit 2110 (Utang Usaha PBF) = total
-List<BarisJurnalMurni> buatBarisJurnalPenerimaan({required int total}) => [
-      BarisJurnalMurni(akunKode: '1140', debit: total, kredit: 0),
-      BarisJurnalMurni(akunKode: '2110', debit: 0, kredit: total),
-    ];
+List<BarisJurnalMurni> buatBarisJurnalPenerimaan({
+  required int total,
+  int ppnMasukan = 0,
+}) {
+  final persediaanNeto = total - ppnMasukan;
+  return [
+    if (persediaanNeto > 0)
+      BarisJurnalMurni(akunKode: '1140', debit: persediaanNeto, kredit: 0),
+    if (ppnMasukan > 0)
+      BarisJurnalMurni(akunKode: '1150', debit: ppnMasukan, kredit: 0),
+    BarisJurnalMurni(akunKode: '2110', debit: 0, kredit: total),
+  ];
+}
+
+/// Jurnal kompensasi PPN akhir bulan (PKP):
+/// - Debit 2130 (Utang PPN Keluaran) = ppnKeluaran
+/// - Kredit 1150 (PPN Masukan) = min(ppnKeluaran, ppnMasukan)
+/// - Kredit 2131 (Utang PPN) = ppnKeluaran - dikompensasi (jika kurang bayar > 0)
+List<BarisJurnalMurni> buatBarisJurnalKompensasiPpn({
+  required int ppnKeluaran,
+  required int ppnMasukan,
+}) {
+  if (ppnKeluaran <= 0) return const [];
+  final dikompensasi = ppnMasukan > ppnKeluaran ? ppnKeluaran : ppnMasukan;
+  final kurangBayar = ppnKeluaran - dikompensasi;
+  return [
+    BarisJurnalMurni(akunKode: '2130', debit: ppnKeluaran, kredit: 0),
+    if (dikompensasi > 0)
+      BarisJurnalMurni(akunKode: '1150', debit: 0, kredit: dikompensasi),
+    if (kurangBayar > 0)
+      BarisJurnalMurni(akunKode: '2131', debit: 0, kredit: kurangBayar),
+  ];
+}
+
+/// Jurnal PPh Final UMKM 0,5% akhir bulan (PP 20/2026):
+/// - Debit 5310 (Beban PPh Final UMKM) = nominal
+/// - Kredit 2140 (Utang PPh Final) = nominal
+List<BarisJurnalMurni> buatBarisJurnalPphFinal({required int nominal}) {
+  if (nominal <= 0) return const [];
+  return [
+    BarisJurnalMurni(akunKode: '5310', debit: nominal, kredit: 0),
+    BarisJurnalMurni(akunKode: '2140', debit: 0, kredit: nominal),
+  ];
+}
 
 /// Jurnal otomatis Pengesahan Pengurangan Stok:
 /// - Debit 5120 (Kerugian Pengurangan Stok) = totalNilai

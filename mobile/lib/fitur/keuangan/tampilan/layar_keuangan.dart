@@ -9,6 +9,7 @@ import '../../../inti/format.dart';
 import '../../../inti/galat.dart';
 import '../../../inti/klien_api.dart';
 import 'layar_aset_anggaran.dart';
+import 'layar_laporan_pajak.dart';
 import 'layar_utang_buku_besar.dart';
 
 class LayarKeuangan extends ConsumerStatefulWidget {
@@ -732,6 +733,12 @@ class _LayarKeuanganState extends ConsumerState<LayarKeuangan> {
 
   Widget _buildAkuntansiLanjutan(BuildContext context) {
     final menu = [
+      (
+        'Laporan Pajak Bulanan',
+        'Rekap PPN Keluaran/Masukan (PMK 131/2024) & PPh Final UMKM 0,5%',
+        LucideIcons.percent,
+        () => const LayarLaporanPajak(),
+      ),
       (
         'Utang Usaha (PBF)',
         'Pantau tagihan faktur pembelian dan catat pelunasan ke PBF',
