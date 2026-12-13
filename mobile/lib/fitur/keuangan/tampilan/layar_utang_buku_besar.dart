@@ -287,6 +287,7 @@ class _LayarBukuBesarState extends ConsumerState<LayarBukuBesar> {
             padding: const EdgeInsets.all(TokenJarak.j4),
             child: DropdownButtonFormField<String>(
               initialValue: _akunKode,
+              isExpanded: true,
               decoration: const InputDecoration(labelText: 'Pilih Akun'),
               items: opsiTampil
                   .map((a) => DropdownMenuItem(value: a.$1, child: Text(a.$2)))
@@ -355,13 +356,16 @@ class _LayarBukuBesarState extends ConsumerState<LayarBukuBesar> {
                                         CrossAxisAlignment.start,
                                     children: [
                                       Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.spaceBetween,
                                         children: [
-                                          Text(
-                                            '${b['tanggal']} · ${b['nomor']}',
-                                            style: TokenTipografi.keterangan,
+                                          Expanded(
+                                            child: Text(
+                                              '${b['tanggal']} · ${b['nomor']}',
+                                              style: TokenTipografi.keterangan,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
                                           ),
+                                          const SizedBox(width: TokenJarak.j2),
                                           Text(
                                             formatRupiah(
                                                 (b['saldo_berjalan'] as num)

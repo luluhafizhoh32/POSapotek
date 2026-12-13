@@ -48,7 +48,15 @@ class _LayarNearExpiredState extends ConsumerState<LayarNearExpired> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(judul, style: TokenTipografi.subjudul),
+            Expanded(
+              child: Text(
+                judul,
+                style: TokenTipografi.subjudul,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: TokenJarak.j2),
             StatusBadge(
               label: '${list.length} batch',
               varian: isExpired ? VarianStatus.danger : VarianStatus.warning,

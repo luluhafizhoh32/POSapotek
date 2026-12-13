@@ -1,0 +1,515 @@
+import 'dart:typed_data';
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:flutter_localizations/flutter_localizations.dart' as fl;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:material_ui/material_ui.dart' as mui;
+import 'package:material_ui/material_ui.dart';
+import 'package:pharmapos_mobile/app/tema.dart';
+import 'package:pharmapos_mobile/data/lokal/adapter_lokal_pos.dart';
+import 'package:pharmapos_mobile/data/lokal/generator_demo_lokal.dart';
+import 'package:pharmapos_mobile/data/lokal/mesin_lokal_db.dart';
+import 'package:pharmapos_mobile/fitur/ai/tampilan/layar_ai_insight.dart';
+import 'package:pharmapos_mobile/fitur/ai/tampilan/layar_cek_interaksi_ai.dart';
+import 'package:pharmapos_mobile/fitur/keuangan/tampilan/layar_aset_anggaran.dart';
+import 'package:pharmapos_mobile/fitur/keuangan/tampilan/layar_keuangan.dart';
+import 'package:pharmapos_mobile/fitur/keuangan/tampilan/layar_laporan_pajak.dart';
+import 'package:pharmapos_mobile/fitur/keuangan/tampilan/layar_utang_buku_besar.dart';
+import 'package:pharmapos_mobile/fitur/laporan/tampilan/layar_laporan.dart';
+import 'package:pharmapos_mobile/fitur/near_expired/tampilan/layar_near_expired.dart';
+import 'package:pharmapos_mobile/fitur/notifikasi/tampilan/layar_notifikasi.dart';
+import 'package:pharmapos_mobile/fitur/opname/tampilan/layar_opname.dart';
+import 'package:pharmapos_mobile/fitur/penerimaan/tampilan/layar_penerimaan.dart';
+import 'package:pharmapos_mobile/fitur/pengajuan/tampilan/layar_pengajuan.dart';
+import 'package:pharmapos_mobile/fitur/pengaturan/tampilan/layar_pengaturan.dart';
+import 'package:pharmapos_mobile/fitur/pengguna/tampilan/layar_pengguna.dart';
+import 'package:pharmapos_mobile/fitur/penjualan/tampilan/layar_ditahan.dart';
+import 'package:pharmapos_mobile/fitur/penjualan/tampilan/layar_penjualan.dart';
+import 'package:pharmapos_mobile/inti/drift_db.dart';
+import 'package:pharmapos_mobile/inti/klien_api.dart';
+import 'package:pharmapos_mobile/inti/mode_aplikasi.dart';
+import 'package:pharmapos_mobile/inti/sesi.dart';
+
+class _PenyimpanMemori implements PenyimpanAman {
+  final Map<String, String> data;
+  _PenyimpanMemori([Map<String, String>? awal]) : data = Map.of(awal ?? {});
+  @override
+  Future<String?> read({required String key}) async => data[key];
+  @override
+  Future<void> write({required String key, required String value}) async =>
+      data[key] = value;
+  @override
+  Future<void> delete({required String key}) async => data.remove(key);
+}
+
+/// Wrapper AdapterLokalPos yang mencatat setiap status HTTP 4xx/5xx agar uji jelajah langsung gagal jika ada endpoint error.
+class _AdapterAuditHttp implements HttpClientAdapter {
+  final AdapterLokalPos inner;
+  final List<String> galatHttp = [];
+
+  _AdapterAuditHttp(this.inner);
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final res = await inner.fetch(options, requestStream, cancelFuture);
+    if (res.statusCode >= 400) {
+      galatHttp.add('${options.method} ${options.uri.path} -> HTTP ${res.statusCode}');
+    }
+    return res;
+  }
+
+  @override
+  void close({bool force = false}) => inner.close(force: force);
+}
+
+void main() {
+  final acuan = DateTime(2026, 12, 13, 14, 0);
+  late MesinLokalDb dbLokal;
+  late BasisDataLokal dbCache;
+  late AdapterLokalPos adapterAsli;
+  final logKunjungan = <({String peran, String layar, String status})>[];
+
+  setUpAll(() async {
+    await initializeDateFormatting('id_ID');
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+    dbLokal = MesinLokalDb.memori();
+    dbCache = BasisDataLokal.memori();
+
+    final apotekId = await dbLokal.setupApotekLokal(
+      namaApotek: 'Apotek Sehat Sentosa',
+      alamat: 'Jl. Sudirman No. 42, Bengkalis',
+      telepon: '081275001122',
+      ownerUsername: 'pemilik1',
+      ownerNama: 'H. Budi Santoso',
+      ownerSandi: 'Demo12345',
+      isiDataDemo: false,
+    );
+    await dbLokal.pastikanAkunDemoTersedia(apotekId);
+    await GeneratorDemoLokal(dbLokal).jalankan(
+      apotekId: apotekId,
+      tanggalAcuan: acuan,
+    );
+    adapterAsli = AdapterLokalPos(dbLokal, jam: () => acuan);
+  });
+
+  tearDownAll(() async {
+    await dbCache.close();
+    await dbLokal.close();
+    // ignore: avoid_print
+    print('\n=== RINGKASAN UJI JELAJAH SEMUA LAYAR (4 PERAN) ===');
+    // ignore: avoid_print
+    print('Peran      | Layar / Alur Detail                                | Status');
+    // ignore: avoid_print
+    print('-----------|----------------------------------------------------|-------');
+    for (final k in logKunjungan) {
+      // ignore: avoid_print
+      print('${k.peran.padRight(10)} | ${k.layar.padRight(50)} | ${k.status}');
+    }
+  });
+
+  Future<({PenggunaSesi pengguna, String tokenAkses, String tokenSegar, _AdapterAuditHttp audit})>
+      masukSebagai(String username) async {
+    final audit = _AdapterAuditHttp(adapterAsli);
+    final dio = Dio(BaseOptions(baseUrl: 'http://lokal/api/v1'))
+      ..httpClientAdapter = audit;
+    final res = await dio.post('/auth/masuk', data: {
+      'username': username,
+      'kata_sandi': 'Demo12345',
+    });
+    expect(res.statusCode, 200, reason: 'Login $username gagal');
+    final d = res.data['data'] as Map<String, dynamic>;
+    final p = d['pengguna'] as Map<String, dynamic>;
+    final a = p['apotek'] as Map<String, dynamic>;
+
+    final pengguna = PenggunaSesi(
+      id: (p['id'] as num).toInt(),
+      username: p['username'] as String,
+      namaLengkap: p['nama_lengkap'] as String,
+      peran: p['peran'] as String,
+      wajibGantiSandi: p['wajib_ganti_sandi'] == true,
+      apotekId: (a['id'] as num).toInt(),
+      apotekKode: a['kode'] as String,
+      apotekNama: a['nama'] as String,
+    );
+    return (
+      pengguna: pengguna,
+      tokenAkses: d['token_akses'] as String,
+      tokenSegar: d['token_segar'] as String,
+      audit: audit,
+    );
+  }
+
+  Dio buatDioAuth(String tokenAkses, _AdapterAuditHttp audit) => Dio(BaseOptions(
+        baseUrl: 'http://lokal/api/v1',
+        headers: {'Authorization': 'Bearer $tokenAkses'},
+      ))
+        ..httpClientAdapter = audit;
+
+  Future<void> pompaAman(WidgetTester tester, {int kali = 6}) async {
+    for (int i = 0; i < kali; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  Future<void> kunjungiLayar(
+    WidgetTester tester, {
+    required String peran,
+    required String namaLayar,
+    required ({PenggunaSesi pengguna, String tokenAkses, String tokenSegar, _AdapterAuditHttp audit}) akun,
+    required Widget layar,
+    Future<void> Function(WidgetTester tester)? interaksi,
+  }) async {
+    final flutterErrors = <FlutterErrorDetails>[];
+    final prevOnError = FlutterError.onError;
+    FlutterError.onError = (details) {
+      flutterErrors.add(details);
+    };
+
+    tester.view.physicalSize = const Size(412, 892);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final sesiBaru = SesiNotifier(_PenyimpanMemori());
+    await tester.runAsync(() => sesiBaru.simpanMasuk(
+          tokenAkses: akun.tokenAkses,
+          tokenSegar: akun.tokenSegar,
+          pengguna: akun.pengguna,
+        ));
+    final klienBaru = KlienApi(
+      sesi: sesiBaru,
+      dioOverride: buatDioAuth(akun.tokenAkses, akun.audit),
+    );
+    final modeNotifier = ModeAplikasiNotifier(
+      _PenyimpanMemori({'mode_aplikasi': 'lokal'}),
+    );
+    await tester.runAsync(() => modeNotifier.muatAwal());
+
+    akun.audit.galatHttp.clear();
+    try {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sesiProvider.overrideWith((_) => sesiBaru),
+            klienApiProvider.overrideWithValue(klienBaru),
+            basisDataLokalProvider.overrideWithValue(dbCache),
+            modeAplikasiProvider.overrideWith((_) => modeNotifier),
+          ],
+          child: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(412, 892),
+              disableAnimations: true,
+            ),
+            child: MaterialApp(
+              theme: bangunTemaPos(),
+              localizationsDelegates: const [
+                mui.GlobalMaterialLocalizations.delegate,
+                fl.GlobalWidgetsLocalizations.delegate,
+                GlobalCupertinoLocalizations.delegate,
+                mui.DefaultMaterialLocalizations.delegate,
+              ],
+              home: layar,
+            ),
+          ),
+        ),
+      );
+      await pompaAman(tester);
+      if (interaksi != null) {
+        await interaksi(tester);
+        await pompaAman(tester, kali: 4);
+      }
+
+      // Unmount bersih sebelum pindah layar
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 100));
+    } finally {
+      FlutterError.onError = prevOnError;
+    }
+
+    expect(
+      flutterErrors,
+      isEmpty,
+      reason: 'FlutterError pada [$peran] $namaLayar: ${flutterErrors.map((e) => e.exceptionAsString()).join('; ')}',
+    );
+    expect(
+      akun.audit.galatHttp,
+      isEmpty,
+      reason: 'HTTP 4xx/5xx pada [$peran] $namaLayar: ${akun.audit.galatHttp.join(', ')}',
+    );
+    logKunjungan.add((peran: peran, layar: namaLayar, status: 'OK'));
+  }
+
+  testWidgets(
+    'Jelajah otomatis semua layar 4 peran + detail riwayat resep + keranjang bawah PKP + prekursor dengan resep',
+    (tester) async {
+      // ================= 1. KASIR =================
+      final kasir = (await tester.runAsync(() => masukSebagai('kasir1')))!;
+      await kunjungiLayar(
+        tester,
+        peran: 'Kasir',
+        namaLayar: 'Kasir POS + Keranjang Bawah + Pratinjau Struk PKP',
+        akun: kasir,
+        layar: const LayarPenjualan(),
+        interaksi: (t) async {
+          // Ketuk produk pertama (Paracetamol) -> bilah keranjang bawah muncul
+          final itemFinder = find.textContaining('Paracetamol');
+          if (itemFinder.evaluate().isNotEmpty) {
+            await t.tap(itemFinder.first);
+            await pompaAman(t, kali: 3);
+            expect(find.text('Lihat Keranjang'), findsOneWidget);
+            await t.tap(find.text('Lihat Keranjang'));
+            await pompaAman(t, kali: 3);
+            // Verifikasi pratinjau struk PKP menampilkan DPP Nilai Lain & PPN 12%
+            expect(find.textContaining('DPP Nilai Lain'), findsOneWidget);
+            expect(find.textContaining('PPN 12%'), findsOneWidget);
+            expect(find.textContaining('Bayar Rp'), findsOneWidget);
+            // Tutup sheet keranjang
+            await t.tap(find.byTooltip('Tutup'));
+            await pompaAman(t, kali: 2);
+          }
+        },
+      );
+      await kunjungiLayar(
+        tester,
+        peran: 'Kasir',
+        namaLayar: 'Riwayat Penjualan',
+        akun: kasir,
+        layar: const LayarRiwayatPenjualan(),
+      );
+      await kunjungiLayar(
+        tester,
+        peran: 'Kasir',
+        namaLayar: 'Transaksi Ditahan',
+        akun: kasir,
+        layar: const LayarDitahan(),
+      );
+
+      // Verifikasi alur API penjualan obat prekursor DENGAN resep + struk PKP
+      final (pseId, pjPseId) = (await tester.runAsync(() async {
+        final dioKasir = buatDioAuth(kasir.tokenAkses, kasir.audit);
+        final brgPse = (await dioKasir.get('/barang', queryParameters: {'q': 'Demacolin'}))
+            .data['data'] as List;
+        expect(brgPse.isNotEmpty, isTrue);
+        final idBrg = (brgPse.first['id'] as num).toInt();
+        final resPse = await dioKasir.post('/penjualan', data: {
+          'cara_bayar': 'tunai',
+          'uang_diterima': 50000,
+          'resep': {
+            'nomor_resep': 'RSP-JELAJAH-01',
+            'nama_dokter': 'dr. Hendra Wijaya',
+            'nama_pasien': 'Tn. Budi Jelajah',
+            'tanggal_resep': '2026-12-13',
+          },
+          'baris': [
+            {'barang_id': idBrg, 'jumlah': 1},
+          ],
+        });
+        expect(resPse.statusCode, 201);
+        final idPj = (resPse.data['data']['id'] as num).toInt();
+        final strukPse = (await dioKasir.get('/penjualan/$idPj/struk')).data['data']
+            as Map<String, dynamic>;
+        expect((strukPse['ppn_nominal'] as num).toInt(), greaterThan(0));
+        expect((strukPse['apotek'] as Map)['status_pkp'], isTrue);
+        expect((strukPse['resep'] as Map)['nomor_resep'], 'RSP-JELAJAH-01');
+        return (idBrg, idPj);
+      }))!;
+      logKunjungan.add((
+        peran: 'Kasir',
+        layar: 'Alur Prekursor dgn Resep -> Struk PKP 1:1',
+        status: 'OK',
+      ));
+
+      // ================= 2. GUDANG =================
+      final gudang = (await tester.runAsync(() => masukSebagai('gudang1')))!;
+      await kunjungiLayar(
+        tester,
+        peran: 'Gudang',
+        namaLayar: 'Penerimaan PO',
+        akun: gudang,
+        layar: const LayarPenerimaan(),
+      );
+      await kunjungiLayar(
+        tester,
+        peran: 'Gudang',
+        namaLayar: 'Stok Opname',
+        akun: gudang,
+        layar: const LayarOpname(),
+      );
+      await kunjungiLayar(
+        tester,
+        peran: 'Gudang',
+        namaLayar: 'Pengajuan Pengurangan',
+        akun: gudang,
+        layar: const LayarDaftarPengajuan(),
+      );
+      await kunjungiLayar(
+        tester,
+        peran: 'Gudang',
+        namaLayar: 'Near-Expired & Defekta',
+        akun: gudang,
+        layar: const LayarNearExpired(),
+      );
+
+      // ================= 3. APOTEKER =================
+      final apa = (await tester.runAsync(() => masukSebagai('apoteker1')))!;
+      await kunjungiLayar(
+        tester,
+        peran: 'Apoteker',
+        namaLayar: 'Cek Interaksi AI + Riwayat Resep + Detail Resep',
+        akun: apa,
+        layar: const LayarCekInteraksiAi(),
+        interaksi: (t) async {
+          // Pindah ke tab Riwayat Resep dan ketuk kartu resep pertama untuk membuka _bukaDetailRiwayat
+          final tabRiwayat = find.textContaining('Riwayat');
+          if (tabRiwayat.evaluate().isNotEmpty) {
+            await t.tap(tabRiwayat.first);
+            await pompaAman(t, kali: 4);
+            final kartuResep = find.textContaining('RSP-');
+            expect(kartuResep.evaluate().isNotEmpty, isTrue,
+                reason: 'Riwayat resep demo harus terisi');
+            await t.tap(kartuResep.first);
+            await pompaAman(t, kali: 3);
+            // Pastikan detail resep tampil (tidak layar kosong!)
+            expect(find.textContaining('Daftar Obat'), findsOneWidget);
+            await t.tapAt(const Offset(10, 10));
+            await pompaAman(t, kali: 2);
+          }
+        },
+      );
+      await kunjungiLayar(
+        tester,
+        peran: 'Apoteker',
+        namaLayar: 'Pengesahan Pengurangan (APA)',
+        akun: apa,
+        layar: const LayarDaftarPengajuan(),
+      );
+
+      // Verifikasi alur resep baru -> tebus -> baca detail
+      await tester.runAsync(() async {
+        final dioApa = buatDioAuth(apa.tokenAkses, apa.audit);
+        final newRsp = await dioApa.post('/resep-terverifikasi', data: {
+          'nama_dokter': 'dr. Rina Kusuma',
+          'nama_pasien': 'Ny. Sari Jelajah',
+          'usia_pasien': 45,
+          'satuan_usia': 'tahun',
+          'daftar_obat': [
+            {'barang_id': pseId, 'nama': 'Demacolin', 'dosis': '3x1', 'jumlah': '1 strip'},
+          ],
+          'peringatan_ai': const [],
+          'catatan_klinis': 'Verifikasi jelajah otomatis',
+        });
+        expect(newRsp.statusCode, 201);
+        final rspId = (newRsp.data['data']['id'] as num).toInt();
+        final tebusRes = await dioApa
+            .post('/resep-terverifikasi/$rspId/tebus', data: {'penjualan_id': pjPseId});
+        expect(tebusRes.statusCode, 200);
+      });
+      logKunjungan.add((
+        peran: 'Apoteker',
+        layar: 'Alur Resep Baru -> Tebus -> Detail Terstruktur',
+        status: 'OK',
+      ));
+
+      // ================= 4. OWNER =================
+      final owner = (await tester.runAsync(() => masukSebagai('pemilik1')))!;
+      await kunjungiLayar(
+        tester,
+        peran: 'Owner',
+        namaLayar: 'Beranda Pemilik',
+        akun: owner,
+        layar: const LayarBerandaPemilik(),
+      );
+      await kunjungiLayar(
+        tester,
+        peran: 'Owner',
+        namaLayar: 'Laporan Penjualan & Operasional',
+        akun: owner,
+        layar: const LayarLaporanOperasional(),
+      );
+      await kunjungiLayar(
+        tester,
+        peran: 'Owner',
+        namaLayar: 'Keuangan (Neraca Saldo & Laba Rugi)',
+        akun: owner,
+        layar: const LayarKeuangan(),
+        interaksi: (t) async {
+          await t.tap(find.text('Laba Rugi'));
+          await pompaAman(t, kali: 4);
+          await t.tap(find.text('Lanjutan'));
+          await pompaAman(t, kali: 3);
+        },
+      );
+      await kunjungiLayar(
+        tester,
+        peran: 'Owner',
+        namaLayar: 'Laporan Pajak Bulanan (PPN & PPh Final)',
+        akun: owner,
+        layar: const LayarLaporanPajak(),
+        interaksi: (t) async {
+          expect(find.textContaining('PMK 131/2024'), findsOneWidget);
+          expect(find.textContaining('PPh Final UMKM 0,5%'), findsOneWidget);
+        },
+      );
+      await kunjungiLayar(
+        tester,
+        peran: 'Owner',
+        namaLayar: 'Utang Pemasok PBF',
+        akun: owner,
+        layar: const LayarUtangPemasok(),
+      );
+      await kunjungiLayar(
+        tester,
+        peran: 'Owner',
+        namaLayar: 'Buku Besar',
+        akun: owner,
+        layar: const LayarBukuBesar(),
+      );
+      await kunjungiLayar(
+        tester,
+        peran: 'Owner',
+        namaLayar: 'Aset Tetap & Anggaran',
+        akun: owner,
+        layar: const LayarAsetAnggaran(),
+      );
+      await kunjungiLayar(
+        tester,
+        peran: 'Owner',
+        namaLayar: 'AI Insight & Forecast',
+        akun: owner,
+        layar: const LayarAiInsight(),
+      );
+      await kunjungiLayar(
+        tester,
+        peran: 'Owner',
+        namaLayar: 'Pengaturan Apotek & Pajak',
+        akun: owner,
+        layar: const LayarPengaturan(),
+      );
+      await kunjungiLayar(
+        tester,
+        peran: 'Owner',
+        namaLayar: 'Manajemen Pengguna',
+        akun: owner,
+        layar: const LayarPengguna(),
+      );
+      await kunjungiLayar(
+        tester,
+        peran: 'Owner',
+        namaLayar: 'Notifikasi',
+        akun: owner,
+        layar: const LayarNotifikasi(),
+      );
+    },
+    timeout: const Timeout(Duration(minutes: 3)),
+  );
+}
