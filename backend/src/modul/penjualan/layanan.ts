@@ -7,6 +7,7 @@ import { hitungHashPermintaan } from '../../lib/idempotensi.js';
 import { Jam } from '../../lib/jam.js';
 import { buatNomorDokumen } from '../../lib/nomor.js';
 import { hitungPpn } from '../../lib/pajak.js';
+import { ambilTarifAktifDiClient } from '../pajak/layanan.js';
 import { keUangBulat } from '../../lib/uang.js';
 import { skemaJumlah, skemaPaginasi, skemaTanggal, skemaUang } from '../../lib/validasi.js';
 import { ambilPetaAkun, buatJurnalDiClient } from '../akuntansi/layanan.js';
@@ -473,26 +474,24 @@ export async function simpanPenjualanLayanan(
         }
       }
 
-      // Hitung PPN berdasarkan pengaturan PKP apotek (PMK 131/2024)
+      // Hitung PPN berdasarkan status PKP apotek & tarif aktif dari tabel `tarif_pajak` pada tanggal transaksi
       const pajakRes = await client.query<{
         status_pkp: boolean;
         harga_termasuk_ppn: boolean;
-        tarif_ppn_persen: number;
-        dpp_pembilang: number;
-        dpp_penyebut: number;
       }>(
-        `SELECT status_pkp, harga_termasuk_ppn, tarif_ppn_persen, dpp_pembilang, dpp_penyebut
+        `SELECT status_pkp, harga_termasuk_ppn
          FROM pengaturan_apotek WHERE apotek_id = $1`,
         [pengguna.apotekId],
       );
       const pajakCfg = pajakRes.rows[0];
+      const tarifPpnAktif = await ambilTarifAktifDiClient(client, 'ppn', hariIni);
       const rincianPpn = hitungPpn({
         nominal: subtotalItems,
         statusPkp: Boolean(pajakCfg?.status_pkp),
         hargaTermasukPpn: pajakCfg?.harga_termasuk_ppn !== false,
-        tarifPpnPersen: pajakCfg?.tarif_ppn_persen ?? 12,
-        dppPembilang: pajakCfg?.dpp_pembilang ?? 11,
-        dppPenyebut: pajakCfg?.dpp_penyebut ?? 12,
+        tarifPpnPersen: tarifPpnAktif.tarif_persen,
+        dppPembilang: tarifPpnAktif.dpp_pembilang ?? 1,
+        dppPenyebut: tarifPpnAktif.dpp_penyebut ?? 1,
       });
       total = rincianPpn.total_dibayar;
 
@@ -546,9 +545,10 @@ export async function simpanPenjualanLayanan(
         `INSERT INTO penjualan
           (apotek_id, nomor, kunci_idempoten, hash_permintaan, waktu, waktu_perangkat,
            kasir_id, cara_bayar, total, total_hpp, dpp_nilai_lain, ppn_nominal, status_pkp_saat_transaksi,
+           tarif_ppn_persen, dpp_pembilang, dpp_penyebut, dasar_hukum_ppn,
            uang_diterima, kembalian, pembayaran_nontunai_id,
            referensi_pembayaran, bank_edc)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
          RETURNING id`,
         [
           pengguna.apotekId,
@@ -564,6 +564,10 @@ export async function simpanPenjualanLayanan(
           rincianPpn.dpp_nilai_lain,
           rincianPpn.ppn,
           rincianPpn.status_pkp,
+          rincianPpn.tarif_ppn_persen,
+          rincianPpn.dpp_pembilang,
+          rincianPpn.dpp_penyebut,
+          tarifPpnAktif.dasar_hukum,
           uangDiterima,
           kembalian,
           pembayaranId,
@@ -814,9 +818,10 @@ export async function ambilStrukPenjualanLayanan(pengguna: KonteksPengguna, id: 
       npwp: string | null;
       nama_pkp: string | null;
       harga_termasuk_ppn: boolean;
-      tarif_ppn_persen: number;
-      dpp_pembilang: number;
-      dpp_penyebut: number;
+      tarif_ppn_persen: number | string | null;
+      dpp_pembilang: number | null;
+      dpp_penyebut: number | null;
+      dasar_hukum_ppn: string | null;
       nama_apj: string | null;
       nomor_sipa: string | null;
     }>(
@@ -829,7 +834,10 @@ export async function ambilStrukPenjualanLayanan(pengguna: KonteksPengguna, id: 
               a.nama AS apotek_nama, a.alamat AS apotek_alamat, a.telepon AS apotek_telepon,
               pa.kepala_struk, pa.kaki_struk,
               pa.status_pkp, pa.npwp, pa.nama_pkp, pa.harga_termasuk_ppn,
-              pa.tarif_ppn_persen, pa.dpp_pembilang, pa.dpp_penyebut,
+              COALESCE(p.tarif_ppn_persen, pa.tarif_ppn_persen) AS tarif_ppn_persen,
+              COALESCE(p.dpp_pembilang, pa.dpp_pembilang) AS dpp_pembilang,
+              COALESCE(p.dpp_penyebut, pa.dpp_penyebut) AS dpp_penyebut,
+              p.dasar_hukum_ppn,
               pa.nama_apj, pa.nomor_sipa
        FROM penjualan p
        JOIN pengguna u ON u.id = p.kasir_id
@@ -883,9 +891,10 @@ export async function ambilStrukPenjualanLayanan(pengguna: KonteksPengguna, id: 
         status_pkp: statusPkp,
         ...(statusPkp ? { npwp: p.npwp ?? '', nama_pkp: p.nama_pkp ?? '' } : {}),
         harga_termasuk_ppn: p.harga_termasuk_ppn !== false,
-        tarif_ppn_persen: p.tarif_ppn_persen ?? 12,
+        tarif_ppn_persen: p.tarif_ppn_persen !== null ? Number(p.tarif_ppn_persen) : 12,
         dpp_pembilang: p.dpp_pembilang ?? 11,
         dpp_penyebut: p.dpp_penyebut ?? 12,
+        dasar_hukum_ppn: p.dasar_hukum_ppn ?? '',
         nama_apj: p.nama_apj ?? '',
         nomor_sipa: p.nomor_sipa ?? '',
       },

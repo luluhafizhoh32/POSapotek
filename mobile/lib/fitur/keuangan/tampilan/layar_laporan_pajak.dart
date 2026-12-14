@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app/komponen.dart';
 import '../../../app/komponen_v2.dart';
 import '../../../app/token.dart';
+import '../../../data/logika/pajak_logika.dart';
 import '../../../inti/format.dart';
 import '../../../inti/galat.dart';
 import '../../../inti/klien_api.dart';
@@ -187,7 +188,7 @@ class _LayarLaporanPajakState extends ConsumerState<LayarLaporanPajak> {
                                 Row(
                                   children: [
                                     const Expanded(
-                                      child: SectionHeader(judul: 'PPN (PMK 131/2024)'),
+                                      child: SectionHeader(judul: 'PPN'),
                                     ),
                                     StatusBadge(
                                       label: statusPkp ? 'PKP' : 'Non-PKP',
@@ -200,7 +201,7 @@ class _LayarLaporanPajakState extends ConsumerState<LayarLaporanPajak> {
                                 const SizedBox(height: 4),
                                 Text(
                                   statusPkp
-                                      ? 'NPWP: ${(d?['npwp'] ?? '-')} · Tarif 12% × DPP 11/12 (efektif 11%)'
+                                      ? 'NPWP: ${(d?['npwp'] ?? '-')} · ${d?['dasar_hukum_ppn'] ?? '-'}'
                                       : 'Apotek berstatus Non-PKP. PPN tidak dipungut pada transaksi pelanggan.',
                                   style: TokenTipografi.keterangan,
                                 ),
@@ -210,7 +211,7 @@ class _LayarLaporanPajakState extends ConsumerState<LayarLaporanPajak> {
                                   formatRupiah((ppn['omzet_kena_ppn'] as num?)?.toInt() ?? 0),
                                 ),
                                 _baris(
-                                  'Total DPP Nilai Lain (11/12)',
+                                  'Total DPP Nilai Lain (${d?['dpp_pembilang'] ?? 1}/${d?['dpp_penyebut'] ?? 1})',
                                   formatRupiah((ppn['dpp_nilai_lain'] as num?)?.toInt() ?? 0),
                                 ),
                                 _baris(
@@ -272,8 +273,11 @@ class _LayarLaporanPajakState extends ConsumerState<LayarLaporanPajak> {
                               children: [
                                 Row(
                                   children: [
-                                    const Expanded(
-                                      child: SectionHeader(judul: 'PPh Final UMKM 0,5%'),
+                                    Expanded(
+                                      child: SectionHeader(
+                                        judul:
+                                            'PPh Final UMKM ${formatPersenRingkas((pph['tarif_persen'] as num?) ?? tarifPphAcuanBawaan)}',
+                                      ),
                                     ),
                                     StatusBadge(
                                       label: pph['aktif'] == true ? 'Aktif' : 'Nonaktif',
@@ -285,9 +289,24 @@ class _LayarLaporanPajakState extends ConsumerState<LayarLaporanPajak> {
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  'Dasar hukum: PP 20/2026 · Bentuk usaha: ${pph['bentuk_usaha'] == 'orang_pribadi' ? 'Orang Pribadi (bebas s.d. Rp 500 jt/thn)' : 'PT Perorangan / Badan'}',
+                                  'Dasar hukum: ${d?['dasar_hukum_pph'] ?? '-'} · Bentuk usaha: ${pph['bentuk_usaha'] == 'orang_pribadi' ? 'Orang Pribadi (bebas s.d. ${formatRupiah((pph['batas_bebas_tahunan'] as num?)?.toInt() ?? 0)}/thn)' : 'PT Perorangan / Badan'}',
                                   style: TokenTipografi.keterangan,
                                 ),
+                                if (pph['peringatan_batas_umkm'] == 'melewati_100') ...[
+                                  const SizedBox(height: TokenJarak.j2),
+                                  PesanPos(
+                                    jenis: JenisPesan.bahaya,
+                                    teks:
+                                        'Omzet kumulatif tahun ini (${pph['persen_batas_umkm']}%) telah melewati batas UMKM ${formatRupiah((pph['batas_omzet_umkm'] as num?)?.toInt() ?? batasOmzetUmkmAcuanBawaan)}/tahun. Konsultasikan peralihan ke PKP & PPh umum dengan konsultan pajak.',
+                                  ),
+                                ] else if (pph['peringatan_batas_umkm'] == 'mendekati_80') ...[
+                                  const SizedBox(height: TokenJarak.j2),
+                                  PesanPos(
+                                    jenis: JenisPesan.peringatan,
+                                    teks:
+                                        'Omzet kumulatif tahun ini sudah mencapai ${pph['persen_batas_umkm']}% dari batas UMKM ${formatRupiah((pph['batas_omzet_umkm'] as num?)?.toInt() ?? batasOmzetUmkmAcuanBawaan)}/tahun. Siapkan administrasi PKP.',
+                                  ),
+                                ],
                                 const Divider(height: 18, color: AppColors.border),
                                 _baris(
                                   'Omzet Bruto Bulan Ini',
@@ -309,7 +328,7 @@ class _LayarLaporanPajakState extends ConsumerState<LayarLaporanPajak> {
                                 ),
                                 const Divider(height: 14, color: AppColors.border),
                                 _baris(
-                                  'PPh Final Terutang (0,5%)',
+                                  'PPh Final Terutang (${formatPersenRingkas((pph['tarif_persen'] as num?) ?? tarifPphAcuanBawaan)})',
                                   formatRupiah((pph['pph_terutang'] as num?)?.toInt() ?? 0),
                                   bold: true,
                                   warna: AppColors.danger,

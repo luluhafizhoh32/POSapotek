@@ -252,10 +252,48 @@
             "omzet_bulan_ini": "number",
             "omzet_kumulatif_tahun_berjalan": "number",
             "batas_bebas_tahunan": "number",
+            "batas_omzet_umkm": "number",
+            "persen_batas_umkm": "number",
+            "peringatan_batas_umkm": "string",
             "dasar_pengenaan": "number",
             "tarif_persen": "number",
             "pph_terutang": "number",
             "sudah_dijurnal": "boolean"
+          }
+        }
+      }
+    },
+    "GET /tarif-pajak": {
+      "tipe": "object",
+      "field": {
+        "tanggal_acuan": "string",
+        "aktif_ppn": {
+          "tipe": "object",
+          "field": {
+            "jenis": "string",
+            "tarif_persen": "number",
+            "berlaku_mulai": "string",
+            "dasar_hukum": "string"
+          }
+        },
+        "aktif_pph_final": {
+          "tipe": "object",
+          "field": {
+            "jenis": "string",
+            "tarif_persen": "number",
+            "berlaku_mulai": "string",
+            "dasar_hukum": "string"
+          }
+        },
+        "riwayat": {
+          "tipe": "array",
+          "elemen": {
+            "id": "number",
+            "jenis": "string",
+            "tarif_persen": "number",
+            "berlaku_mulai": "string",
+            "dasar_hukum": "string",
+            "bisa_diubah": "boolean"
           }
         }
       }

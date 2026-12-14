@@ -1,10 +1,37 @@
 /**
- * Logika pajak apotek Indonesia (acuan per Desember 2026) — identik dengan mobile/lib/data/logika/pajak_logika.dart:
- * 1. PPN — PMK 131/2024: tarif formal 12%, DPP Nilai Lain = 11/12 × Harga Jual → tarif efektif 11%.
- * 2. PPh Final UMKM — PP 20/2026: tarif 0,5% dari peredaran bruto (omzet tanpa PPN).
- *    - Orang Pribadi: bebas pajak untuk omzet kumulatif sampai Rp 500.000.000/tahun.
- *    - PT Perorangan / Badan UMKM: dikenakan 0,5% atas seluruh omzet bruto.
+ * Acuan awal tarif pajak Indonesia (dipakai untuk seed bawaan & tombol Kembalikan Bawaan).
+ * Pada runtime, seluruh perhitungan mengambil tarif aktif dari tabel `tarif_pajak`.
  */
+export const TARIF_PPN_ACUAN = 12;
+export const DPP_PEMBILANG_ACUAN = 11;
+export const DPP_PENYEBUT_ACUAN = 12;
+export const DASAR_HUKUM_PPN_ACUAN = 'PMK 131/2024';
+
+export const TARIF_PPH_ACUAN = 0.5;
+export const BATAS_BEBAS_OP_ACUAN = 500_000_000;
+export const BATAS_OMZET_UMKM_ACUAN = 4_800_000_000;
+export const DASAR_HUKUM_PPH_ACUAN = 'PP 20/2026';
+
+export function formatPersenRingkas(nilai: number): string {
+  if (Number.isInteger(nilai)) return `${nilai}%`;
+  return `${Number(nilai.toFixed(2)).toString().replace('.', ',')}%`;
+}
+
+export function formatRingkasanTarifPpn(params: {
+  tarifPersen: number;
+  dppPembilang: number;
+  dppPenyebut: number;
+  dasarHukum?: string | null;
+}): string {
+  const penyebut = params.dppPenyebut <= 0 ? 1 : params.dppPenyebut;
+  const efektif = (params.tarifPersen * params.dppPembilang) / penyebut;
+  const bagian =
+    params.dppPembilang === penyebut
+      ? `DPP penuh (${formatPersenRingkas(params.tarifPersen)})`
+      : `${formatPersenRingkas(params.tarifPersen)} × DPP ${params.dppPembilang}/${penyebut} = efektif ${formatPersenRingkas(efektif)}`;
+  const dh = params.dasarHukum?.trim();
+  return dh ? `${dh} (${bagian})` : bagian;
+}
 
 export interface RincianPpn {
   status_pkp: boolean;
@@ -30,9 +57,9 @@ export function hitungPpn(params: {
     nominal,
     statusPkp,
     hargaTermasukPpn = true,
-    tarifPpnPersen = 12,
-    dppPembilang = 11,
-    dppPenyebut = 12,
+    tarifPpnPersen = TARIF_PPN_ACUAN,
+    dppPembilang = DPP_PEMBILANG_ACUAN,
+    dppPenyebut = DPP_PENYEBUT_ACUAN,
   } = params;
 
   if (nominal <= 0) {
@@ -63,7 +90,7 @@ export function hitungPpn(params: {
     };
   }
 
-  const penyebut = dppPenyebut <= 0 ? 12 : dppPenyebut;
+  const penyebut = dppPenyebut <= 0 ? 1 : dppPenyebut;
   const tarifEfektif = (tarifPpnPersen / 100) * (dppPembilang / penyebut);
 
   if (hargaTermasukPpn) {
@@ -104,6 +131,9 @@ export interface RincianPphFinal {
   omzet_bulan_ini: number;
   omzet_kumulatif_tahun_berjalan: number;
   batas_bebas_tahunan: number;
+  batas_omzet_umkm: number;
+  persen_batas_umkm: number;
+  peringatan_batas_umkm: 'aman' | 'mendekati_80' | 'melewati_100';
   dasar_pengenaan: number;
   tarif_persen: number;
   pph_terutang: number;
@@ -114,17 +144,31 @@ export function hitungPphFinalBulanan(params: {
   bentukUsaha: string;
   omzetBulanIni: number;
   omzetKumulatifSebelumBulanIni?: number;
+  tarifPersen?: number;
+  batasBebasTahunanOp?: number;
+  batasOmzetUmkm?: number;
 }): RincianPphFinal {
   const {
     aktif,
     bentukUsaha,
     omzetBulanIni,
     omzetKumulatifSebelumBulanIni = 0,
+    tarifPersen = TARIF_PPH_ACUAN,
+    batasBebasTahunanOp = BATAS_BEBAS_OP_ACUAN,
+    batasOmzetUmkm = BATAS_OMZET_UMKM_ACUAN,
   } = params;
 
-  const batasOp = 500_000_000;
+  const batasOp = Math.max(0, batasBebasTahunanOp);
+  const batasUmkm = batasOmzetUmkm <= 0 ? BATAS_OMZET_UMKM_ACUAN : batasOmzetUmkm;
   const kumulatif = omzetKumulatifSebelumBulanIni + omzetBulanIni;
   const isOp = bentukUsaha === 'orang_pribadi';
+  const persenUmkm = Number(((kumulatif / batasUmkm) * 100).toFixed(1));
+  const peringatan: 'aman' | 'mendekati_80' | 'melewati_100' =
+    kumulatif >= batasUmkm
+      ? 'melewati_100'
+      : kumulatif >= batasUmkm * 0.8
+        ? 'mendekati_80'
+        : 'aman';
 
   if (!aktif || omzetBulanIni <= 0) {
     return {
@@ -133,27 +177,33 @@ export function hitungPphFinalBulanan(params: {
       omzet_bulan_ini: omzetBulanIni,
       omzet_kumulatif_tahun_berjalan: kumulatif,
       batas_bebas_tahunan: isOp ? batasOp : 0,
+      batas_omzet_umkm: batasUmkm,
+      persen_batas_umkm: persenUmkm,
+      peringatan_batas_umkm: peringatan,
       dasar_pengenaan: 0,
-      tarif_persen: 0.5,
+      tarif_persen: tarifPersen,
       pph_terutang: 0,
     };
   }
 
   let dasarPengenaan = omzetBulanIni;
-  if (isOp) {
+  if (isOp && batasOp > 0) {
     const sisaBebas = Math.max(0, Math.min(batasOp, batasOp - omzetKumulatifSebelumBulanIni));
     dasarPengenaan = Math.max(0, Math.min(omzetBulanIni, omzetBulanIni - sisaBebas));
   }
 
-  const pphTerutang = Math.round(dasarPengenaan * 0.005);
+  const pphTerutang = Math.round(dasarPengenaan * (tarifPersen / 100));
   return {
     aktif: true,
     bentuk_usaha: bentukUsaha,
     omzet_bulan_ini: omzetBulanIni,
     omzet_kumulatif_tahun_berjalan: kumulatif,
     batas_bebas_tahunan: isOp ? batasOp : 0,
+    batas_omzet_umkm: batasUmkm,
+    persen_batas_umkm: persenUmkm,
+    peringatan_batas_umkm: peringatan,
     dasar_pengenaan: dasarPengenaan,
-    tarif_persen: 0.5,
+    tarif_persen: tarifPersen,
     pph_terutang: pphTerutang,
   };
 }

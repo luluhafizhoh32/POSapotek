@@ -361,6 +361,26 @@ class AdapterLokalPos implements HttpClientAdapter {
         final periode = (_bodyMap(options.data)['periode'] ?? _hariIni().substring(0, 7)).toString();
         return await _handleJurnalPphFinal(apotekId, userId, periode);
       }
+      if (method == 'GET' && path == '/tarif-pajak') {
+        return await _handleDaftarTarifPajak(apotekId);
+      }
+      if (method == 'POST' && path == '/tarif-pajak') {
+        if (peran != 'pemilik') return _galat(403, 'TIDAK_DIIZINKAN', 'Hanya pemilik yang dapat mengatur tarif pajak.');
+        return await _handleTambahTarifPajak(apotekId, userId, _bodyMap(options.data));
+      }
+      if (method == 'POST' && path == '/tarif-pajak/kembalikan-bawaan') {
+        if (peran != 'pemilik') return _galat(403, 'TIDAK_DIIZINKAN', 'Hanya pemilik yang dapat mengatur tarif pajak.');
+        return await _handleKembalikanTarifBawaan(apotekId, userId);
+      }
+      final mTarif = RegExp(r'^/tarif-pajak/(\d+)$').firstMatch(path);
+      if (method == 'PUT' && mTarif != null) {
+        if (peran != 'pemilik') return _galat(403, 'TIDAK_DIIZINKAN', 'Hanya pemilik yang dapat mengatur tarif pajak.');
+        return await _handleUbahTarifPajak(apotekId, userId, int.parse(mTarif.group(1)!), _bodyMap(options.data));
+      }
+      if (method == 'DELETE' && mTarif != null) {
+        if (peran != 'pemilik') return _galat(403, 'TIDAK_DIIZINKAN', 'Hanya pemilik yang dapat mengatur tarif pajak.');
+        return await _handleHapusTarifPajak(apotekId, userId, int.parse(mTarif.group(1)!));
+      }
       if (method == 'POST' && path == '/jurnal-manual') {
         if (peran != 'pemilik') return _galat(403, 'TIDAK_DIIZINKAN', 'Hanya pemilik.');
         return await _handleJurnalManual(apotekId, userId, _bodyMap(options.data));
@@ -588,7 +608,7 @@ class AdapterLokalPos implements HttpClientAdapter {
       }
       if (method == 'GET' && path == '/laporan-bulanan') {
         final tutupRows = await db.customSelect(
-          'SELECT periode, ditutup_pada FROM periode_tutup WHERE apotek_id = ? ORDER BY periode DESC',
+          "SELECT periode, ditutup_pada FROM periode_akuntansi WHERE apotek_id = ? AND status = 'ditutup' ORDER BY periode DESC",
           variables: [Variable.withInt(apotekId)],
         ).get();
         final peta = <String, Map<String, dynamic>>{};
@@ -1200,6 +1220,11 @@ class AdapterLokalPos implements HttpClientAdapter {
          WHERE a.id = ?''',
       variables: [Variable.withInt(apotekId)],
     ).get();
+    final snapRows = await db.customSelect(
+      'SELECT tarif_ppn_persen, dpp_pembilang, dpp_penyebut, dasar_hukum_ppn FROM penjualan WHERE id = ? AND apotek_id = ?',
+      variables: [Variable.withInt(id), Variable.withInt(apotekId)],
+    ).get();
+    final snap = snapRows.isNotEmpty ? snapRows.first : null;
     final s = setRows.isNotEmpty ? setRows.first : null;
     final statusPkp = det['status_pkp_saat_transaksi'] == true ||
         (s != null && s.read<int>('status_pkp') == 1 && (det['ppn_nominal'] as num? ?? 0) > 0);
@@ -1215,9 +1240,13 @@ class AdapterLokalPos implements HttpClientAdapter {
           if (statusPkp) 'npwp': s?.readNullable<String>('npwp') ?? '',
           if (statusPkp) 'nama_pkp': s?.readNullable<String>('nama_pkp') ?? '',
           'harga_termasuk_ppn': (s?.read<int>('harga_termasuk_ppn') ?? 1) == 1,
-          'tarif_ppn_persen': s?.read<int>('tarif_ppn_persen') ?? 12,
-          'dpp_pembilang': s?.read<int>('dpp_pembilang') ?? 11,
-          'dpp_penyebut': s?.read<int>('dpp_penyebut') ?? 12,
+          'tarif_ppn_persen': snap?.readNullable<double>('tarif_ppn_persen') ??
+              (s?.readNullable<int>('tarif_ppn_persen')?.toDouble() ?? tarifPpnAcuanBawaan),
+          'dpp_pembilang': snap?.readNullable<int>('dpp_pembilang') ??
+              (s?.readNullable<int>('dpp_pembilang') ?? dppPembilangAcuanBawaan),
+          'dpp_penyebut': snap?.readNullable<int>('dpp_penyebut') ??
+              (s?.readNullable<int>('dpp_penyebut') ?? dppPenyebutAcuanBawaan),
+          'dasar_hukum_ppn': snap?.readNullable<String>('dasar_hukum_ppn') ?? '',
           'nama_apj': s?.readNullable<String>('nama_apj') ?? '',
           'nomor_sipa': s?.readNullable<String>('nomor_sipa') ?? '',
         },
@@ -1347,13 +1376,14 @@ class AdapterLokalPos implements HttpClientAdapter {
         rencana.add((brgId: brgId, qty: qty, harga: harga, sub: sub, ambil: alokasi.pengambilan));
       }
 
+      final tarifPpnAktif = await _ambilTarifAktif(apotekId, 'ppn', hariIni);
       final rincianPpn = hitungPpn(
         nominal: subtotalItems,
         statusPkp: pajak.statusPkp,
         hargaTermasukPpn: pajak.hargaTermasukPpn,
-        tarifPpnPersen: pajak.tarifPpnPersen,
-        dppPembilang: pajak.dppPembilang,
-        dppPenyebut: pajak.dppPenyebut,
+        tarifPpnPersen: tarifPpnAktif.tarifPersen,
+        dppPembilang: tarifPpnAktif.dppPembilang ?? 1,
+        dppPenyebut: tarifPpnAktif.dppPenyebut ?? 1,
       );
       final total = rincianPpn.totalDibayar;
       final kembalian = caraBayar == 'tunai' ? ((uangDiterima ?? total) - total) : null;
@@ -1364,8 +1394,8 @@ class AdapterLokalPos implements HttpClientAdapter {
       final nomor = await db.buatNomorUrut('PJ', waktu: _sekarang());
       final penId = await db.customInsert(
         '''INSERT INTO penjualan
-           (uuid, apotek_id, nomor, kunci_idempoten, waktu, kasir_id, cara_bayar, total, total_hpp, dpp_nilai_lain, ppn_nominal, status_pkp_saat_transaksi, uang_diterima, kembalian, referensi_pembayaran, bank_edc, resep_nomor, resep_pasien, resep_dokter)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+           (uuid, apotek_id, nomor, kunci_idempoten, waktu, kasir_id, cara_bayar, total, total_hpp, dpp_nilai_lain, ppn_nominal, status_pkp_saat_transaksi, tarif_ppn_persen, dpp_pembilang, dpp_penyebut, dasar_hukum_ppn, uang_diterima, kembalian, referensi_pembayaran, bank_edc, resep_nomor, resep_pasien, resep_dokter)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
         variables: [
           Variable.withString(_uuid.v4()),
           Variable.withInt(apotekId),
@@ -1379,6 +1409,10 @@ class AdapterLokalPos implements HttpClientAdapter {
           Variable.withInt(rincianPpn.dppNilaiLain),
           Variable.withInt(rincianPpn.ppn),
           Variable.withInt(pajak.statusPkp ? 1 : 0),
+          Variable.withReal(rincianPpn.tarifPpnPersen),
+          Variable.withInt(rincianPpn.dppPembilang),
+          Variable.withInt(rincianPpn.dppPenyebut),
+          Variable.withString(tarifPpnAktif.dasarHukum),
           uangDiterima == null ? const Variable<int>(null) : Variable.withInt(uangDiterima),
           kembalian == null ? const Variable<int>(null) : Variable.withInt(kembalian),
           body['referensi_pembayaran'] == null
@@ -1514,12 +1548,15 @@ class AdapterLokalPos implements HttpClientAdapter {
     final nowIso = _sekarang().toIso8601String();
 
     final pajak = await _ambilPengaturanPajak(apotekId);
+    final tarifPpnAktif = await _ambilTarifAktif(apotekId, 'ppn', _hariIni());
     final pmkRows = await db.customSelect(
       'SELECT status_pkp FROM pemasok WHERE id = ? AND apotek_id = ?',
       variables: [Variable.withInt(pemasokId), Variable.withInt(apotekId)],
     ).get();
     final pemasokPkp = pmkRows.isEmpty ? true : (pmkRows.first.readNullable<int>('status_pkp') ?? 1) == 1;
-    final tarifEfektif = (pajak.tarifPpnPersen / 100.0) * (pajak.dppPembilang / pajak.dppPenyebut);
+    final dppPemb = tarifPpnAktif.dppPembilang ?? 1;
+    final dppPeny = tarifPpnAktif.dppPenyebut ?? 1;
+    final tarifEfektif = (tarifPpnAktif.tarifPersen / 100.0) * (dppPemb / dppPeny);
 
     final hasil = await db.transaction(() async {
       int subtotalSebelumPpn = 0;
@@ -1530,16 +1567,16 @@ class AdapterLokalPos implements HttpClientAdapter {
         subtotalSebelumPpn: subtotalSebelumPpn,
         apotekPkp: pajak.statusPkp,
         pemasokPkp: pemasokPkp,
-        tarifPpnPersen: pajak.tarifPpnPersen,
-        dppPembilang: pajak.dppPembilang,
-        dppPenyebut: pajak.dppPenyebut,
+        tarifPpnPersen: tarifPpnAktif.tarifPersen,
+        dppPembilang: dppPemb,
+        dppPenyebut: dppPeny,
       );
       final ppnMasukan = rincianBeli.ppnMasukanDikreditkan;
       final total = rincianBeli.totalFaktur;
       final nomor = await db.buatNomorUrut('PO', waktu: _sekarang());
       final pId = await db.customInsert(
-        '''INSERT INTO penerimaan (uuid, apotek_id, nomor, kunci_idempoten, pemasok_id, nomor_faktur, tanggal_faktur, waktu, total, ppn_masukan, lampiran_id, dibuat_oleh)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+        '''INSERT INTO penerimaan (uuid, apotek_id, nomor, kunci_idempoten, pemasok_id, nomor_faktur, tanggal_faktur, waktu, total, ppn_masukan, tarif_ppn_persen, dpp_pembilang, dpp_penyebut, dasar_hukum_ppn, lampiran_id, dibuat_oleh)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
         variables: [
           Variable.withString(_uuid.v4()),
           Variable.withInt(apotekId),
@@ -1551,6 +1588,10 @@ class AdapterLokalPos implements HttpClientAdapter {
           Variable.withString(nowIso),
           Variable.withInt(total),
           Variable.withInt(ppnMasukan),
+          Variable.withReal(tarifPpnAktif.tarifPersen),
+          Variable.withInt(dppPemb),
+          Variable.withInt(dppPeny),
+          Variable.withString(tarifPpnAktif.dasarHukum),
           body['lampiran_id'] == null ? const Variable<String>(null) : Variable.withString('${body['lampiran_id']}'),
           Variable.withInt(userId),
         ],
@@ -2989,12 +3030,22 @@ class AdapterLokalPos implements HttpClientAdapter {
     ).get()).first;
     final omzetSebelum = kumRow.read<int>('omzet_sebelum');
 
+    final tglAcuanPeriode = akhirBulanDariPeriode(periode);
+    final tarifPpnAktif = await _ambilTarifAktif(apotekId, 'ppn', tglAcuanPeriode);
+    final tarifPphAktif = await _ambilTarifAktif(apotekId, 'pph_final', tglAcuanPeriode);
+
     final pphFinal = hitungPphFinalBulanan(
       aktif: pajak.pphFinalAktif,
       bentukUsaha: pajak.bentukUsaha,
       omzetBulanIni: omzetNeto,
       omzetKumulatifSebelumBulanIni: omzetSebelum,
+      tarifPersen: tarifPphAktif.tarifPersen,
+      batasBebasTahunanOp: tarifPphAktif.batasBebasTahunanOp ?? 0,
+      batasOmzetUmkm: tarifPphAktif.batasOmzetUmkm ?? batasOmzetUmkmAcuanBawaan,
     );
+
+    final pemb = tarifPpnAktif.dppPembilang ?? dppPembilangAcuanBawaan;
+    final peny = tarifPpnAktif.dppPenyebut ?? dppPenyebutAcuanBawaan;
 
     return _json({
       'data': {
@@ -3002,11 +3053,17 @@ class AdapterLokalPos implements HttpClientAdapter {
         'status_pkp': pajak.statusPkp,
         'npwp': pajak.npwp ?? '',
         'nama_pkp': pajak.namaPkp ?? '',
-        'tarif_ppn_persen': pajak.tarifPpnPersen,
-        'dpp_pembilang': pajak.dppPembilang,
-        'dpp_penyebut': pajak.dppPenyebut,
-        'dasar_hukum_ppn': 'PMK 131/2024 (12% × DPP 11/12 = efektif 11%)',
-        'dasar_hukum_pph': 'PP 20/2026 (PPh Final UMKM 0,5%)',
+        'tarif_ppn_persen': tarifPpnAktif.tarifPersen,
+        'dpp_pembilang': pemb,
+        'dpp_penyebut': peny,
+        'dasar_hukum_ppn': formatRingkasanTarifPpn(
+          tarifPersen: tarifPpnAktif.tarifPersen,
+          dppPembilang: pemb,
+          dppPenyebut: peny,
+          dasarHukum: tarifPpnAktif.dasarHukum,
+        ),
+        'dasar_hukum_pph':
+            '${tarifPphAktif.dasarHukum} (PPh Final UMKM ${formatPersenRingkas(tarifPphAktif.tarifPersen)})',
         'ppn': {
           'jumlah_transaksi': jumlahTrx,
           'jumlah_faktur_masukan': jumlahFaktur,
@@ -3097,6 +3154,8 @@ class AdapterLokalPos implements HttpClientAdapter {
     if (baris.isEmpty) {
       return _galat(400, 'PPH_NOL', 'PPh Final terutang periode $periode bernilai Rp 0.');
     }
+    final tarifPphStr = formatPersenRingkas(((lapData['pph_final'] as Map)['tarif_persen'] as num?) ?? tarifPphAcuanBawaan);
+    final dasarPphStr = (lapData['dasar_hukum_pph'] ?? dasarHukumPphAcuanBawaan).toString();
     final tglAkhir = akhirBulanDariPeriode(periode);
     final noJu = await db.buatNomorUrut('JU', waktu: DateTime.parse(tglAkhir));
     final jId = await db.customInsert(
@@ -3108,7 +3167,7 @@ class AdapterLokalPos implements HttpClientAdapter {
         Variable.withString(tglAkhir),
         Variable.withString(periode),
         Variable.withString('pph_final'),
-        Variable.withString('PPh Final UMKM 0,5% Masa $periode (PP 20/2026)'),
+        Variable.withString('PPh Final UMKM $tarifPphStr Masa $periode ($dasarPphStr)'),
         Variable.withInt(userId),
       ],
     );
@@ -3127,12 +3186,402 @@ class AdapterLokalPos implements HttpClientAdapter {
     return _json({'data': {'status': 'berhasil', 'periode': periode, 'pph_terutang': pph}}, 201);
   }
 
+  Future<({
+    int? id,
+    String jenis,
+    double tarifPersen,
+    int? dppPembilang,
+    int? dppPenyebut,
+    int? batasBebasTahunanOp,
+    int? batasOmzetUmkm,
+    String berlakuMulai,
+    String dasarHukum,
+    String? catatan,
+  })> _ambilTarifAktif(int apotekId, String jenis, String tanggalYmd) async {
+    final rows = await db.customSelect(
+      '''SELECT id, jenis, tarif_persen, dpp_pembilang, dpp_penyebut,
+                batas_bebas_tahunan_op, batas_omzet_umkm, berlaku_mulai, dasar_hukum, catatan
+         FROM tarif_pajak
+         WHERE apotek_id = ? AND jenis = ? AND berlaku_mulai <= ?
+         ORDER BY berlaku_mulai DESC
+         LIMIT 1''',
+      variables: [
+        Variable.withInt(apotekId),
+        Variable.withString(jenis),
+        Variable.withString(tanggalYmd),
+      ],
+    ).get();
+    if (rows.isNotEmpty) {
+      final r = rows.first;
+      return (
+        id: r.read<int>('id'),
+        jenis: r.read<String>('jenis'),
+        tarifPersen: r.read<double>('tarif_persen'),
+        dppPembilang: r.readNullable<int>('dpp_pembilang'),
+        dppPenyebut: r.readNullable<int>('dpp_penyebut'),
+        batasBebasTahunanOp: r.readNullable<int>('batas_bebas_tahunan_op'),
+        batasOmzetUmkm: r.readNullable<int>('batas_omzet_umkm'),
+        berlakuMulai: r.read<String>('berlaku_mulai'),
+        dasarHukum: r.read<String>('dasar_hukum'),
+        catatan: r.readNullable<String>('catatan'),
+      );
+    }
+    if (jenis == 'ppn') {
+      return (
+        id: null,
+        jenis: 'ppn',
+        tarifPersen: tarifPpnAcuanBawaan,
+        dppPembilang: dppPembilangAcuanBawaan,
+        dppPenyebut: dppPenyebutAcuanBawaan,
+        batasBebasTahunanOp: null,
+        batasOmzetUmkm: null,
+        berlakuMulai: '2025-01-01',
+        dasarHukum: dasarHukumPpnAcuanBawaan,
+        catatan: null,
+      );
+    }
+    return (
+      id: null,
+      jenis: 'pph_final',
+      tarifPersen: tarifPphAcuanBawaan,
+      dppPembilang: null,
+      dppPenyebut: null,
+      batasBebasTahunanOp: batasBebasOpAcuanBawaan,
+      batasOmzetUmkm: batasOmzetUmkmAcuanBawaan,
+      berlakuMulai: '2026-01-01',
+      dasarHukum: dasarHukumPphAcuanBawaan,
+      catatan: null,
+    );
+  }
+
+  Future<ResponseBody?> _validasiTarifPajakLokal(
+    int apotekId,
+    Map<String, dynamic> body, {
+    int? abaikanId,
+  }) async {
+    final jenis = (body['jenis'] ?? '').toString().trim();
+    if (jenis != 'ppn' && jenis != 'pph_final') {
+      return _galat(400, 'VALIDASI_GAGAL', 'Jenis tarif harus ppn atau pph_final.');
+    }
+    final tarif = (body['tarif_persen'] as num?)?.toDouble();
+    if (tarif == null || tarif < 0 || (jenis == 'ppn' && tarif > 25) || (jenis == 'pph_final' && tarif > 5)) {
+      return _galat(
+        400,
+        'VALIDASI_GAGAL',
+        jenis == 'ppn' ? 'Tarif PPN harus antara 0% sampai 25%.' : 'Tarif PPh Final harus antara 0% sampai 5%.',
+      );
+    }
+    if (jenis == 'ppn') {
+      final pemb = (body['dpp_pembilang'] as num?)?.toInt() ?? 1;
+      final peny = (body['dpp_penyebut'] as num?)?.toInt() ?? 1;
+      if (peny <= 0 || pemb <= 0 || pemb > peny) {
+        return _galat(400, 'VALIDASI_GAGAL', 'Pembilang DPP harus > 0 dan tidak melebihi penyebut.');
+      }
+    }
+    final berlakuMulai = (body['berlaku_mulai'] ?? '').toString().trim();
+    if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(berlakuMulai)) {
+      return _galat(400, 'VALIDASI_GAGAL', 'Format tanggal berlaku mulai harus YYYY-MM-DD.');
+    }
+    final dasarHukum = (body['dasar_hukum'] ?? '').toString().trim();
+    if (dasarHukum.length < 2) {
+      return _galat(400, 'VALIDASI_GAGAL', 'Dasar hukum wajib diisi (minimal 2 karakter).');
+    }
+    // Cek periode ditutup
+    final periode = berlakuMulai.substring(0, 7);
+    final tutupRows = await db.customSelect(
+      "SELECT periode FROM periode_akuntansi WHERE apotek_id = ? AND status = 'ditutup' AND periode >= ? LIMIT 1",
+      variables: [Variable.withInt(apotekId), Variable.withString(periode)],
+    ).get();
+    if (tutupRows.isNotEmpty) {
+      return _galat(
+        409,
+        'PERIODE_DITUTUP',
+        'Tanggal berlaku $berlakuMulai berada pada atau sebelum periode yang sudah ditutup (${tutupRows.first.read<String>('periode')}).',
+      );
+    }
+    // Cek duplikat tanggal per jenis
+    final dupRows = abaikanId == null
+        ? await db.customSelect(
+            'SELECT id FROM tarif_pajak WHERE apotek_id = ? AND jenis = ? AND berlaku_mulai = ?',
+            variables: [
+              Variable.withInt(apotekId),
+              Variable.withString(jenis),
+              Variable.withString(berlakuMulai),
+            ],
+          ).get()
+        : await db.customSelect(
+            'SELECT id FROM tarif_pajak WHERE apotek_id = ? AND jenis = ? AND berlaku_mulai = ? AND id <> ?',
+            variables: [
+              Variable.withInt(apotekId),
+              Variable.withString(jenis),
+              Variable.withString(berlakuMulai),
+              Variable.withInt(abaikanId),
+            ],
+          ).get();
+    if (dupRows.isNotEmpty) {
+      return _galat(
+        409,
+        'DUPLIKAT',
+        'Sudah ada tarif ${jenis.toUpperCase()} untuk tanggal mulai $berlakuMulai.',
+      );
+    }
+    return null;
+  }
+
+  Future<ResponseBody> _handleDaftarTarifPajak(int apotekId) async {
+    final hariIni = _hariIni();
+    final rows = await db.customSelect(
+      '''SELECT id, jenis, tarif_persen, dpp_pembilang, dpp_penyebut,
+                batas_bebas_tahunan_op, batas_omzet_umkm, berlaku_mulai, dasar_hukum, catatan, dibuat_pada
+         FROM tarif_pajak
+         WHERE apotek_id = ?
+         ORDER BY jenis ASC, berlaku_mulai DESC''',
+      variables: [Variable.withInt(apotekId)],
+    ).get();
+    final aktifPpn = await _ambilTarifAktif(apotekId, 'ppn', hariIni);
+    final aktifPph = await _ambilTarifAktif(apotekId, 'pph_final', hariIni);
+
+    Map<String, dynamic> mapAktif(
+      ({
+        int? id,
+        String jenis,
+        double tarifPersen,
+        int? dppPembilang,
+        int? dppPenyebut,
+        int? batasBebasTahunanOp,
+        int? batasOmzetUmkm,
+        String berlakuMulai,
+        String dasarHukum,
+        String? catatan,
+      }) t,
+    ) =>
+        {
+          'id': t.id,
+          'jenis': t.jenis,
+          'tarif_persen': t.tarifPersen,
+          'dpp_pembilang': t.dppPembilang,
+          'dpp_penyebut': t.dppPenyebut,
+          'batas_bebas_tahunan_op': t.batasBebasTahunanOp,
+          'batas_omzet_umkm': t.batasOmzetUmkm,
+          'berlaku_mulai': t.berlakuMulai,
+          'dasar_hukum': t.dasarHukum,
+          'catatan': t.catatan,
+        };
+
+    return _json({
+      'data': {
+        'tanggal_acuan': hariIni,
+        'aktif_ppn': mapAktif(aktifPpn),
+        'aktif_pph_final': mapAktif(aktifPph),
+        'riwayat': rows.map((r) {
+          final tgl = r.read<String>('berlaku_mulai');
+          return {
+            'id': r.read<int>('id'),
+            'jenis': r.read<String>('jenis'),
+            'tarif_persen': r.read<double>('tarif_persen'),
+            'dpp_pembilang': r.readNullable<int>('dpp_pembilang'),
+            'dpp_penyebut': r.readNullable<int>('dpp_penyebut'),
+            'batas_bebas_tahunan_op': r.readNullable<int>('batas_bebas_tahunan_op'),
+            'batas_omzet_umkm': r.readNullable<int>('batas_omzet_umkm'),
+            'berlaku_mulai': tgl,
+            'dasar_hukum': r.read<String>('dasar_hukum'),
+            'catatan': r.readNullable<String>('catatan'),
+            'bisa_diubah': tgl.compareTo(hariIni) > 0,
+            'dibuat_pada': r.read<String>('dibuat_pada'),
+          };
+        }).toList(),
+      }
+    });
+  }
+
+  Future<ResponseBody> _handleTambahTarifPajak(
+    int apotekId,
+    int userId,
+    Map<String, dynamic> body,
+  ) async {
+    final err = await _validasiTarifPajakLokal(apotekId, body);
+    if (err != null) return err;
+
+    final jenis = body['jenis'].toString().trim();
+    final tarif = (body['tarif_persen'] as num).toDouble();
+    final pemb = jenis == 'ppn' ? ((body['dpp_pembilang'] as num?)?.toInt() ?? 1) : 1;
+    final peny = jenis == 'ppn' ? ((body['dpp_penyebut'] as num?)?.toInt() ?? 1) : 1;
+    final batasOp = jenis == 'pph_final'
+        ? ((body['batas_bebas_tahunan_op'] as num?)?.toInt() ?? 0)
+        : batasBebasOpAcuanBawaan;
+    final batasUmkm = jenis == 'pph_final'
+        ? ((body['batas_omzet_umkm'] as num?)?.toInt() ?? batasOmzetUmkmAcuanBawaan)
+        : batasOmzetUmkmAcuanBawaan;
+    final berlakuMulai = body['berlaku_mulai'].toString().trim();
+    final dasarHukum = body['dasar_hukum'].toString().trim();
+    final catatan = body['catatan']?.toString().trim();
+    final nowIso = _sekarang().toIso8601String();
+
+    final id = await db.customInsert(
+      '''INSERT INTO tarif_pajak
+         (apotek_id, jenis, tarif_persen, dpp_pembilang, dpp_penyebut,
+          batas_bebas_tahunan_op, batas_omzet_umkm, berlaku_mulai, dasar_hukum, catatan, dibuat_oleh, dibuat_pada)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+      variables: [
+        Variable.withInt(apotekId),
+        Variable.withString(jenis),
+        Variable.withReal(tarif),
+        Variable.withInt(pemb),
+        Variable.withInt(peny),
+        Variable.withInt(batasOp),
+        Variable.withInt(batasUmkm),
+        Variable.withString(berlakuMulai),
+        Variable.withString(dasarHukum),
+        catatan == null || catatan.isEmpty ? const Variable<String>(null) : Variable.withString(catatan),
+        Variable.withInt(userId),
+        Variable.withString(nowIso),
+      ],
+    );
+    await db.catatAuditLokal(
+      apotekId: apotekId,
+      penggunaId: userId,
+      aksi: 'TAMBAH_TARIF_PAJAK',
+      entitas: 'tarif_pajak',
+      entitasId: '$id',
+      detail: body,
+      waktu: _sekarang(),
+    );
+    return _json({'data': {'id': id, ...body}}, 201);
+  }
+
+  Future<ResponseBody> _handleUbahTarifPajak(
+    int apotekId,
+    int userId,
+    int id,
+    Map<String, dynamic> body,
+  ) async {
+    final hariIni = _hariIni();
+    final lama = await db.customSelect(
+      'SELECT berlaku_mulai FROM tarif_pajak WHERE id = ? AND apotek_id = ?',
+      variables: [Variable.withInt(id), Variable.withInt(apotekId)],
+    ).get();
+    if (lama.isEmpty) return _galat(404, 'TIDAK_DITEMUKAN', 'Tarif pajak tidak ditemukan.');
+    final tglLama = lama.first.read<String>('berlaku_mulai');
+    if (tglLama.compareTo(hariIni) <= 0) {
+      return _galat(
+        400,
+        'VALIDASI_GAGAL',
+        'Tarif yang sudah berlaku tidak boleh diubah. Tambahkan tarif baru dengan tanggal berlaku baru.',
+      );
+    }
+    final err = await _validasiTarifPajakLokal(apotekId, body, abaikanId: id);
+    if (err != null) return err;
+
+    final jenis = body['jenis'].toString().trim();
+    final tarif = (body['tarif_persen'] as num).toDouble();
+    final pemb = jenis == 'ppn' ? ((body['dpp_pembilang'] as num?)?.toInt() ?? 1) : 1;
+    final peny = jenis == 'ppn' ? ((body['dpp_penyebut'] as num?)?.toInt() ?? 1) : 1;
+    final batasOp = jenis == 'pph_final'
+        ? ((body['batas_bebas_tahunan_op'] as num?)?.toInt() ?? 0)
+        : batasBebasOpAcuanBawaan;
+    final batasUmkm = jenis == 'pph_final'
+        ? ((body['batas_omzet_umkm'] as num?)?.toInt() ?? batasOmzetUmkmAcuanBawaan)
+        : batasOmzetUmkmAcuanBawaan;
+    final berlakuMulai = body['berlaku_mulai'].toString().trim();
+    final dasarHukum = body['dasar_hukum'].toString().trim();
+    final catatan = body['catatan']?.toString().trim();
+
+    await db.customStatement(
+      '''UPDATE tarif_pajak
+         SET jenis = ?, tarif_persen = ?, dpp_pembilang = ?, dpp_penyebut = ?,
+             batas_bebas_tahunan_op = ?, batas_omzet_umkm = ?,
+             berlaku_mulai = ?, dasar_hukum = ?, catatan = ?
+         WHERE id = ? AND apotek_id = ?''',
+      [jenis, tarif, pemb, peny, batasOp, batasUmkm, berlakuMulai, dasarHukum, catatan, id, apotekId],
+    );
+    await db.catatAuditLokal(
+      apotekId: apotekId,
+      penggunaId: userId,
+      aksi: 'UBAH_TARIF_PAJAK',
+      entitas: 'tarif_pajak',
+      entitasId: '$id',
+      detail: body,
+      waktu: _sekarang(),
+    );
+    return _json({'data': {'id': id, ...body}});
+  }
+
+  Future<ResponseBody> _handleHapusTarifPajak(int apotekId, int userId, int id) async {
+    final hariIni = _hariIni();
+    final lama = await db.customSelect(
+      'SELECT berlaku_mulai, jenis FROM tarif_pajak WHERE id = ? AND apotek_id = ?',
+      variables: [Variable.withInt(id), Variable.withInt(apotekId)],
+    ).get();
+    if (lama.isEmpty) return _galat(404, 'TIDAK_DITEMUKAN', 'Tarif pajak tidak ditemukan.');
+    final tglLama = lama.first.read<String>('berlaku_mulai');
+    if (tglLama.compareTo(hariIni) <= 0) {
+      return _galat(
+        400,
+        'VALIDASI_GAGAL',
+        'Tarif yang sudah atau sedang berlaku tidak boleh dihapus demi keutuhan riwayat pajak.',
+      );
+    }
+    await db.customStatement('DELETE FROM tarif_pajak WHERE id = ? AND apotek_id = ?', [id, apotekId]);
+    await db.catatAuditLokal(
+      apotekId: apotekId,
+      penggunaId: userId,
+      aksi: 'HAPUS_TARIF_PAJAK',
+      entitas: 'tarif_pajak',
+      entitasId: '$id',
+      detail: {'berlaku_mulai': tglLama, 'jenis': lama.first.read<String>('jenis')},
+      waktu: _sekarang(),
+    );
+    return _json({'data': {'status': 'dihapus', 'id': id}});
+  }
+
+  Future<ResponseBody> _handleKembalikanTarifBawaan(int apotekId, int userId) async {
+    final hariIni = _hariIni();
+    final periode = hariIni.substring(0, 7);
+    final tutup = await db.customSelect(
+      "SELECT periode FROM periode_akuntansi WHERE apotek_id = ? AND status = 'ditutup' AND periode >= ? LIMIT 1",
+      variables: [Variable.withInt(apotekId), Variable.withString(periode)],
+    ).get();
+    if (tutup.isNotEmpty) {
+      return _galat(409, 'PERIODE_DITUTUP', 'Periode $periode sudah ditutup.');
+    }
+    final nowIso = _sekarang().toIso8601String();
+    await db.customStatement(
+      '''INSERT INTO tarif_pajak (apotek_id, jenis, tarif_persen, dpp_pembilang, dpp_penyebut, berlaku_mulai, dasar_hukum, catatan, dibuat_oleh, dibuat_pada)
+         VALUES (?, 'ppn', ?, ?, ?, ?, ?, 'Dikembalikan ke acuan bawaan', ?, ?)
+         ON CONFLICT(apotek_id, jenis, berlaku_mulai) DO UPDATE SET
+           tarif_persen = excluded.tarif_persen, dpp_pembilang = excluded.dpp_pembilang,
+           dpp_penyebut = excluded.dpp_penyebut, dasar_hukum = excluded.dasar_hukum, catatan = excluded.catatan''',
+      [apotekId, tarifPpnAcuanBawaan, dppPembilangAcuanBawaan, dppPenyebutAcuanBawaan, hariIni, dasarHukumPpnAcuanBawaan, userId, nowIso],
+    );
+    await db.customStatement(
+      '''INSERT INTO tarif_pajak (apotek_id, jenis, tarif_persen, batas_bebas_tahunan_op, batas_omzet_umkm, berlaku_mulai, dasar_hukum, catatan, dibuat_oleh, dibuat_pada)
+         VALUES (?, 'pph_final', ?, ?, ?, ?, ?, 'Dikembalikan ke acuan bawaan', ?, ?)
+         ON CONFLICT(apotek_id, jenis, berlaku_mulai) DO UPDATE SET
+           tarif_persen = excluded.tarif_persen, batas_bebas_tahunan_op = excluded.batas_bebas_tahunan_op,
+           batas_omzet_umkm = excluded.batas_omzet_umkm, dasar_hukum = excluded.dasar_hukum, catatan = excluded.catatan''',
+      [apotekId, tarifPphAcuanBawaan, batasBebasOpAcuanBawaan, batasOmzetUmkmAcuanBawaan, hariIni, dasarHukumPphAcuanBawaan, userId, nowIso],
+    );
+    await db.catatAuditLokal(
+      apotekId: apotekId,
+      penggunaId: userId,
+      aksi: 'KEMBALIKAN_TARIF_BAWAAN',
+      entitas: 'tarif_pajak',
+      entitasId: hariIni,
+      detail: {'berlaku_mulai': hariIni},
+      waktu: _sekarang(),
+    );
+    return _json({'data': {'status': 'berhasil', 'berlaku_mulai': hariIni}}, 201);
+  }
+
   Future<ResponseBody> _handleAmbilPengaturan(int apotekId) async {
     final r = (await db.customSelect(
       '''SELECT a.kode, a.nama, a.alamat, a.telepon, p.*
          FROM apotek a JOIN pengaturan_apotek p ON p.apotek_id = a.id WHERE a.id = ?''',
       variables: [Variable.withInt(apotekId)],
     ).get()).first;
+    final hariIni = _hariIni();
+    final tarifPpnAktif = await _ambilTarifAktif(apotekId, 'ppn', hariIni);
+    final tarifPphAktif = await _ambilTarifAktif(apotekId, 'pph_final', hariIni);
     return _json({
       'data': {
         'apotek': {
@@ -3153,11 +3602,16 @@ class AdapterLokalPos implements HttpClientAdapter {
         'npwp': r.readNullable<String>('npwp') ?? '',
         'nama_pkp': r.readNullable<String>('nama_pkp') ?? '',
         'harga_termasuk_ppn': (r.readNullable<int>('harga_termasuk_ppn') ?? 1) == 1,
-        'tarif_ppn_persen': r.readNullable<int>('tarif_ppn_persen') ?? 12,
-        'dpp_pembilang': r.readNullable<int>('dpp_pembilang') ?? 11,
-        'dpp_penyebut': r.readNullable<int>('dpp_penyebut') ?? 12,
-        'tanggal_berlaku_ppn': r.readNullable<String>('tanggal_berlaku_ppn') ?? '2025-01-01',
+        'tarif_ppn_persen': tarifPpnAktif.tarifPersen,
+        'dpp_pembilang': tarifPpnAktif.dppPembilang ?? 1,
+        'dpp_penyebut': tarifPpnAktif.dppPenyebut ?? 1,
+        'dasar_hukum_ppn': tarifPpnAktif.dasarHukum,
+        'tanggal_berlaku_ppn': tarifPpnAktif.berlakuMulai,
         'pph_final_aktif': (r.readNullable<int>('pph_final_aktif') ?? 1) == 1,
+        'tarif_pph_persen': tarifPphAktif.tarifPersen,
+        'batas_bebas_tahunan_op': tarifPphAktif.batasBebasTahunanOp ?? 0,
+        'batas_omzet_umkm': tarifPphAktif.batasOmzetUmkm ?? batasOmzetUmkmAcuanBawaan,
+        'dasar_hukum_pph': tarifPphAktif.dasarHukum,
         'bentuk_usaha': r.readNullable<String>('bentuk_usaha') ?? 'pt_perorangan',
         'nama_apj': r.readNullable<String>('nama_apj') ?? '',
         'nomor_sipa': r.readNullable<String>('nomor_sipa') ?? '',

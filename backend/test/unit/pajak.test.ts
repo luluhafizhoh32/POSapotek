@@ -148,4 +148,38 @@ describe('Pajak Indonesia (shared/fixture_pajak.json — identik Mode Lokal & Mo
     expect(pmkNonPkp.ppn_faktur).toBe(0);
     expect(pmkNonPkp.total_faktur).toBe(100_000);
   });
+
+  it('Tarif dinamis (PPN 12% DPP penuh 1/1, PPh 0,75%) & peringatan batas omzet UMKM 80%/100%', () => {
+    const ppnPenuh = hitungPpn({
+      nominal: 100_000,
+      statusPkp: true,
+      hargaTermasukPpn: false,
+      tarifPpnPersen: 12,
+      dppPembilang: 1,
+      dppPenyebut: 1,
+    });
+    expect(ppnPenuh.ppn).toBe(12_000);
+    expect(ppnPenuh.total_dibayar).toBe(112_000);
+
+    const pphBaru = hitungPphFinalBulanan({
+      aktif: true,
+      bentukUsaha: 'pt_perorangan',
+      omzetBulanIni: 100_000_000,
+      omzetKumulatifSebelumBulanIni: 3_800_000_000,
+      tarifPersen: 0.75,
+      batasOmzetUmkm: 4_800_000_000,
+    });
+    expect(pphBaru.pph_terutang).toBe(750_000);
+    expect(pphBaru.peringatan_batas_umkm).toBe('mendekati_80');
+
+    const pphLewat = hitungPphFinalBulanan({
+      aktif: true,
+      bentukUsaha: 'pt_perorangan',
+      omzetBulanIni: 200_000_000,
+      omzetKumulatifSebelumBulanIni: 4_700_000_000,
+      tarifPersen: 0.5,
+      batasOmzetUmkm: 4_800_000_000,
+    });
+    expect(pphLewat.peringatan_batas_umkm).toBe('melewati_100');
+  });
 });

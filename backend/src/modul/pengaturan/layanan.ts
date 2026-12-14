@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { withApotek } from '../../db/withApotek.js';
+import { Jam } from '../../lib/jam.js';
+import { ambilTarifAktifDiClient } from '../pajak/layanan.js';
 import { catatAudit } from '../../lib/audit.js';
 import type { KonteksPengguna } from '../../lib/authMiddleware.js';
 import { GalatAplikasi } from '../../lib/galat.js';
@@ -92,10 +94,9 @@ export async function ambilPengaturanLayanan(apotekId: number) {
       throw new GalatAplikasi('TIDAK_DITEMUKAN');
     }
 
-    const tglPpn =
-      row.tanggal_berlaku_ppn instanceof Date
-        ? row.tanggal_berlaku_ppn.toISOString().slice(0, 10)
-        : (row.tanggal_berlaku_ppn ?? '2025-01-01');
+    const hariIni = Jam.hariIniWib();
+    const tarifPpnAktif = await ambilTarifAktifDiClient(client, 'ppn', hariIni);
+    const tarifPphAktif = await ambilTarifAktifDiClient(client, 'pph_final', hariIni);
 
     return {
       apotek: {
@@ -116,11 +117,16 @@ export async function ambilPengaturanLayanan(apotekId: number) {
       npwp: row.npwp ?? '',
       nama_pkp: row.nama_pkp ?? '',
       harga_termasuk_ppn: row.harga_termasuk_ppn !== false,
-      tarif_ppn_persen: row.tarif_ppn_persen ?? 12,
-      dpp_pembilang: row.dpp_pembilang ?? 11,
-      dpp_penyebut: row.dpp_penyebut ?? 12,
-      tanggal_berlaku_ppn: tglPpn,
+      tarif_ppn_persen: tarifPpnAktif.tarif_persen,
+      dpp_pembilang: tarifPpnAktif.dpp_pembilang ?? 1,
+      dpp_penyebut: tarifPpnAktif.dpp_penyebut ?? 1,
+      dasar_hukum_ppn: tarifPpnAktif.dasar_hukum,
+      tanggal_berlaku_ppn: tarifPpnAktif.berlaku_mulai,
       pph_final_aktif: row.pph_final_aktif !== false,
+      tarif_pph_persen: tarifPphAktif.tarif_persen,
+      batas_bebas_tahunan_op: tarifPphAktif.batas_bebas_tahunan_op ?? 0,
+      batas_omzet_umkm: tarifPphAktif.batas_omzet_umkm ?? 4_800_000_000,
+      dasar_hukum_pph: tarifPphAktif.dasar_hukum,
       bentuk_usaha: row.bentuk_usaha ?? 'pt_perorangan',
       nama_apj: row.nama_apj ?? '',
       nomor_sipa: row.nomor_sipa ?? '',

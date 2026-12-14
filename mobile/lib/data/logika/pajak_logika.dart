@@ -1,9 +1,39 @@
-/// Logika pajak apotek Indonesia (acuan per Desember 2026):
-/// 1. PPN — PMK 131/2024: tarif formal 12%, DPP Nilai Lain = 11/12 × Harga Jual → tarif efektif 11%.
-///    Hanya berlaku jika apotek berstatus PKP (Pengusaha Kena Pajak).
-/// 2. PPh Final UMKM — PP 20/2026: tarif 0,5% dari peredaran bruto (omzet tanpa PPN).
-///    - Wajib Pajak Orang Pribadi: bebas pajak untuk omzet kumulatif sampai Rp 500.000.000/tahun.
-///    - PT Perorangan / Badan UMKM: dikenakan 0,5% atas seluruh omzet bruto.
+/// Acuan awal tarif pajak Indonesia (hanya dipakai untuk seed awal / tombol Kembalikan Bawaan).
+/// Pada runtime, seluruh perhitungan mengambil tarif aktif dari tabel `tarif_pajak`.
+const double tarifPpnAcuanBawaan = 12.0;
+const int dppPembilangAcuanBawaan = 11;
+const int dppPenyebutAcuanBawaan = 12;
+const String dasarHukumPpnAcuanBawaan = 'PMK 131/2024';
+
+const double tarifPphAcuanBawaan = 0.5;
+const int batasBebasOpAcuanBawaan = 500000000;
+const int batasOmzetUmkmAcuanBawaan = 4800000000;
+const String dasarHukumPphAcuanBawaan = 'PP 20/2026';
+
+String formatPersenRingkas(num nilai) {
+  final d = nilai.toDouble();
+  if (d == d.roundToDouble()) return '${d.toInt()}%';
+  final s = d.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
+  return '${s.replaceAll('.', ',')}%';
+}
+
+String formatRingkasanTarifPpn({
+  required double tarifPersen,
+  required int dppPembilang,
+  required int dppPenyebut,
+  String? dasarHukum,
+}) {
+  final penyebut = dppPenyebut <= 0 ? 1 : dppPenyebut;
+  final efektif = tarifPersen * dppPembilang / penyebut;
+  final bagian = dppPembilang == penyebut
+      ? 'DPP penuh (${formatPersenRingkas(tarifPersen)})'
+      : '${formatPersenRingkas(tarifPersen)} × DPP $dppPembilang/$penyebut = efektif ${formatPersenRingkas(efektif)}';
+  if (dasarHukum != null && dasarHukum.trim().isNotEmpty) {
+    return '${dasarHukum.trim()} ($bagian)';
+  }
+  return bagian;
+}
+
 class RincianPpn {
   final bool statusPkp;
   final bool hargaTermasukPpn;
@@ -11,7 +41,7 @@ class RincianPpn {
   final int dppNilaiLain;
   final int ppn;
   final int totalDibayar;
-  final int tarifPpnPersen;
+  final double tarifPpnPersen;
   final int dppPembilang;
   final int dppPenyebut;
 
@@ -22,9 +52,9 @@ class RincianPpn {
     required this.dppNilaiLain,
     required this.ppn,
     required this.totalDibayar,
-    this.tarifPpnPersen = 12,
-    this.dppPembilang = 11,
-    this.dppPenyebut = 12,
+    this.tarifPpnPersen = tarifPpnAcuanBawaan,
+    this.dppPembilang = dppPembilangAcuanBawaan,
+    this.dppPenyebut = dppPenyebutAcuanBawaan,
   });
 
   Map<String, dynamic> toJson() => {
@@ -40,27 +70,15 @@ class RincianPpn {
       };
 }
 
-/// Menghitung rincian PPN berdasarkan PMK 131/2024 (tarif formal 12%, DPP nilai lain 11/12 → efektif 11%).
-///
-/// - Jika [statusPkp] == false: tidak ada PPN; `subtotalHargaJual == nominal`, `ppn == 0`, `dppNilaiLain == 0`.
-/// - Jika [statusPkp] == true dan [hargaTermasukPpn] == true (default ritel):
-///   `nominal` adalah total yang dibayar pelanggan (sudah termasuk PPN).
-///   `hargaJual = round(nominal / (1 + tarifEfektif))`
-///   `dppNilaiLain = round(hargaJual * dppPembilang / dppPenyebut)`
-///   `ppn = nominal - hargaJual` (menjamin `hargaJual + ppn == totalDibayar` tepat sampai rupiah).
-/// - Jika [statusPkp] == true dan [hargaTermasukPpn] == false:
-///   `nominal` adalah Harga Jual sebelum PPN.
-///   `dppNilaiLain = round(nominal * dppPembilang / dppPenyebut)`
-///   `ppn = round(nominal * tarifEfektif)`
-///   `totalDibayar = nominal + ppn`.
 RincianPpn hitungPpn({
   required int nominal,
   required bool statusPkp,
   bool hargaTermasukPpn = true,
-  int tarifPpnPersen = 12,
-  int dppPembilang = 11,
-  int dppPenyebut = 12,
+  num tarifPpnPersen = tarifPpnAcuanBawaan,
+  int dppPembilang = dppPembilangAcuanBawaan,
+  int dppPenyebut = dppPenyebutAcuanBawaan,
 }) {
+  final tarif = tarifPpnPersen.toDouble();
   if (nominal <= 0) {
     return RincianPpn(
       statusPkp: statusPkp,
@@ -69,7 +87,7 @@ RincianPpn hitungPpn({
       dppNilaiLain: 0,
       ppn: 0,
       totalDibayar: 0,
-      tarifPpnPersen: tarifPpnPersen,
+      tarifPpnPersen: tarif,
       dppPembilang: dppPembilang,
       dppPenyebut: dppPenyebut,
     );
@@ -83,14 +101,14 @@ RincianPpn hitungPpn({
       dppNilaiLain: 0,
       ppn: 0,
       totalDibayar: nominal,
-      tarifPpnPersen: tarifPpnPersen,
+      tarifPpnPersen: tarif,
       dppPembilang: dppPembilang,
       dppPenyebut: dppPenyebut,
     );
   }
 
-  final penyebut = dppPenyebut <= 0 ? 12 : dppPenyebut;
-  final tarifEfektif = (tarifPpnPersen / 100.0) * (dppPembilang / penyebut);
+  final penyebut = dppPenyebut <= 0 ? 1 : dppPenyebut;
+  final tarifEfektif = (tarif / 100.0) * (dppPembilang / penyebut);
 
   if (hargaTermasukPpn) {
     final hargaJual = (nominal / (1.0 + tarifEfektif)).round();
@@ -103,7 +121,7 @@ RincianPpn hitungPpn({
       dppNilaiLain: dppNilaiLain,
       ppn: ppn,
       totalDibayar: nominal,
-      tarifPpnPersen: tarifPpnPersen,
+      tarifPpnPersen: tarif,
       dppPembilang: dppPembilang,
       dppPenyebut: penyebut,
     );
@@ -117,7 +135,7 @@ RincianPpn hitungPpn({
       dppNilaiLain: dppNilaiLain,
       ppn: ppn,
       totalDibayar: nominal + ppn,
-      tarifPpnPersen: tarifPpnPersen,
+      tarifPpnPersen: tarif,
       dppPembilang: dppPembilang,
       dppPenyebut: penyebut,
     );
@@ -130,6 +148,9 @@ class RincianPphFinal {
   final int omzetBulanIni;
   final int omzetKumulatifTahunBerjalan;
   final int batasBebasTahunan;
+  final int batasOmzetUmkm;
+  final double persenBatasUmkm;
+  final String peringatanBatasUmkm; // 'aman' | 'mendekati_80' | 'melewati_100'
   final int dasarPengenaan;
   final double tarifPersen;
   final int pphTerutang;
@@ -140,6 +161,9 @@ class RincianPphFinal {
     required this.omzetBulanIni,
     required this.omzetKumulatifTahunBerjalan,
     required this.batasBebasTahunan,
+    required this.batasOmzetUmkm,
+    required this.persenBatasUmkm,
+    required this.peringatanBatasUmkm,
     required this.dasarPengenaan,
     required this.tarifPersen,
     required this.pphTerutang,
@@ -151,24 +175,33 @@ class RincianPphFinal {
         'omzet_bulan_ini': omzetBulanIni,
         'omzet_kumulatif_tahun_berjalan': omzetKumulatifTahunBerjalan,
         'batas_bebas_tahunan': batasBebasTahunan,
+        'batas_omzet_umkm': batasOmzetUmkm,
+        'persen_batas_umkm': persenBatasUmkm,
+        'peringatan_batas_umkm': peringatanBatasUmkm,
         'dasar_pengenaan': dasarPengenaan,
         'tarif_persen': tarifPersen,
         'pph_terutang': pphTerutang,
       };
 }
 
-/// Menghitung PPh Final UMKM 0,5% bulanan sesuai PP 20/2026.
-/// - [omzetBulanIni] adalah peredaran bruto bulan berjalan (tanpa PPN jika PKP).
-/// - [omzetKumulatifSebelumBulanIni] adalah akumulasi omzet Januari s.d. bulan sebelumnya di tahun yang sama.
+/// Menghitung PPh Final UMKM bulanan berdasarkan parameter tarif dinamis dari tabel `tarif_pajak`.
 RincianPphFinal hitungPphFinalBulanan({
   required bool aktif,
   required String bentukUsaha,
   required int omzetBulanIni,
   int omzetKumulatifSebelumBulanIni = 0,
+  double tarifPersen = tarifPphAcuanBawaan,
+  int batasBebasTahunanOp = batasBebasOpAcuanBawaan,
+  int batasOmzetUmkm = batasOmzetUmkmAcuanBawaan,
 }) {
-  const batasOp = 500000000;
+  final batasOp = batasBebasTahunanOp < 0 ? 0 : batasBebasTahunanOp;
+  final batasUmkm = batasOmzetUmkm <= 0 ? batasOmzetUmkmAcuanBawaan : batasOmzetUmkm;
   final kumulatif = omzetKumulatifSebelumBulanIni + omzetBulanIni;
   final isOp = bentukUsaha == 'orang_pribadi';
+  final persenUmkm = double.parse(((kumulatif / batasUmkm) * 100.0).toStringAsFixed(1));
+  final peringatan = kumulatif >= batasUmkm
+      ? 'melewati_100'
+      : (kumulatif >= (batasUmkm * 0.8) ? 'mendekati_80' : 'aman');
 
   if (!aktif || omzetBulanIni <= 0) {
     return RincianPphFinal(
@@ -177,27 +210,33 @@ RincianPphFinal hitungPphFinalBulanan({
       omzetBulanIni: omzetBulanIni,
       omzetKumulatifTahunBerjalan: kumulatif,
       batasBebasTahunan: isOp ? batasOp : 0,
+      batasOmzetUmkm: batasUmkm,
+      persenBatasUmkm: persenUmkm,
+      peringatanBatasUmkm: peringatan,
       dasarPengenaan: 0,
-      tarifPersen: 0.5,
+      tarifPersen: tarifPersen,
       pphTerutang: 0,
     );
   }
 
   int dasarPengenaan = omzetBulanIni;
-  if (isOp) {
+  if (isOp && batasOp > 0) {
     final sisaBebas = (batasOp - omzetKumulatifSebelumBulanIni).clamp(0, batasOp);
     dasarPengenaan = (omzetBulanIni - sisaBebas).clamp(0, omzetBulanIni);
   }
 
-  final pphTerutang = (dasarPengenaan * 0.005).round();
+  final pphTerutang = (dasarPengenaan * (tarifPersen / 100.0)).round();
   return RincianPphFinal(
     aktif: true,
     bentukUsaha: bentukUsaha,
     omzetBulanIni: omzetBulanIni,
     omzetKumulatifTahunBerjalan: kumulatif,
     batasBebasTahunan: isOp ? batasOp : 0,
+    batasOmzetUmkm: batasUmkm,
+    persenBatasUmkm: persenUmkm,
+    peringatanBatasUmkm: peringatan,
     dasarPengenaan: dasarPengenaan,
-    tarifPersen: 0.5,
+    tarifPersen: tarifPersen,
     pphTerutang: pphTerutang,
   );
 }
@@ -235,9 +274,9 @@ RincianPpnPembelian hitungPpnPembelian({
   required int subtotalSebelumPpn,
   required bool apotekPkp,
   required bool pemasokPkp,
-  int tarifPpnPersen = 12,
-  int dppPembilang = 11,
-  int dppPenyebut = 12,
+  num tarifPpnPersen = tarifPpnAcuanBawaan,
+  int dppPembilang = dppPembilangAcuanBawaan,
+  int dppPenyebut = dppPenyebutAcuanBawaan,
 }) {
   if (subtotalSebelumPpn <= 0 || !pemasokPkp) {
     final sub = subtotalSebelumPpn < 0 ? 0 : subtotalSebelumPpn;

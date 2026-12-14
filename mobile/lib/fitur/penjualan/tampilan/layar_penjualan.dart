@@ -89,9 +89,9 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
   bool _statusPkp = false;
   String _npwp = '';
   bool _hargaTermasukPpn = true;
-  int _tarifPpnPersen = 12;
-  int _dppPembilang = 11;
-  int _dppPenyebut = 12;
+  double _tarifPpnPersen = tarifPpnAcuanBawaan;
+  int _dppPembilang = dppPembilangAcuanBawaan;
+  int _dppPenyebut = dppPenyebutAcuanBawaan;
 
   @override
   void initState() {
@@ -117,9 +117,9 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
         _statusPkp = d['status_pkp'] == true;
         _npwp = (d['npwp'] ?? '').toString();
         _hargaTermasukPpn = d['harga_termasuk_ppn'] != false;
-        _tarifPpnPersen = (d['tarif_ppn_persen'] as num?)?.toInt() ?? 12;
-        _dppPembilang = (d['dpp_pembilang'] as num?)?.toInt() ?? 11;
-        _dppPenyebut = (d['dpp_penyebut'] as num?)?.toInt() ?? 12;
+        _tarifPpnPersen = (d['tarif_ppn_persen'] as num?)?.toDouble() ?? tarifPpnAcuanBawaan;
+        _dppPembilang = (d['dpp_pembilang'] as num?)?.toInt() ?? dppPembilangAcuanBawaan;
+        _dppPenyebut = (d['dpp_penyebut'] as num?)?.toInt() ?? dppPenyebutAcuanBawaan;
       });
     } catch (e) {
       // Pengaturan struk/PPN kasir opsional; fallback ke nilai default jika gagal dimuat

@@ -8,10 +8,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/komponen.dart';
 import '../../../app/komponen_v2.dart';
 import '../../../app/token.dart';
+import '../../../data/logika/pajak_logika.dart';
 import '../../../inti/aturan_isian.dart';
+import '../../../inti/format.dart';
 import '../../../inti/galat.dart';
 import '../../../inti/klien_api.dart';
 import 'kartu_mode_lokal.dart';
+import 'layar_tarif_pajak.dart';
 
 class LayarPengaturan extends ConsumerStatefulWidget {
   const LayarPengaturan({super.key});
@@ -32,13 +35,21 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
   final _bankNomorCtrl = TextEditingController();
   final _bankAtasNamaCtrl = TextEditingController();
 
-  // Pengaturan Pajak & APJ (PMK 131/2024 & PP 20/2026)
+  // Pengaturan Pajak & APJ (tarif aktif dibaca dinamis dari tabel tarif_pajak)
   bool _statusPkp = false;
   final _npwpCtrl = TextEditingController();
   final _namaPkpCtrl = TextEditingController();
   bool _hargaTermasukPpn = true;
   bool _pphFinalAktif = true;
   String _bentukUsaha = 'pt_perorangan';
+  double _tarifPpnAktif = tarifPpnAcuanBawaan;
+  int _dppPembilangAktif = dppPembilangAcuanBawaan;
+  int _dppPenyebutAktif = dppPenyebutAcuanBawaan;
+  String _dasarHukumPpnAktif = dasarHukumPpnAcuanBawaan;
+  String _tglBerlakuPpnAktif = '';
+  double _tarifPphAktif = tarifPphAcuanBawaan;
+  int _batasOpAktif = batasBebasOpAcuanBawaan;
+  String _dasarHukumPphAktif = dasarHukumPphAcuanBawaan;
   final _namaApjCtrl = TextEditingController();
   final _nomorSipaCtrl = TextEditingController();
 
@@ -105,7 +116,15 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
       _npwpCtrl.text = (d['npwp'] ?? '') as String;
       _namaPkpCtrl.text = (d['nama_pkp'] ?? '') as String;
       _hargaTermasukPpn = d['harga_termasuk_ppn'] != false;
+      _tarifPpnAktif = (d['tarif_ppn_persen'] as num?)?.toDouble() ?? tarifPpnAcuanBawaan;
+      _dppPembilangAktif = (d['dpp_pembilang'] as num?)?.toInt() ?? dppPembilangAcuanBawaan;
+      _dppPenyebutAktif = (d['dpp_penyebut'] as num?)?.toInt() ?? dppPenyebutAcuanBawaan;
+      _dasarHukumPpnAktif = (d['dasar_hukum_ppn'] ?? dasarHukumPpnAcuanBawaan).toString();
+      _tglBerlakuPpnAktif = (d['tanggal_berlaku_ppn'] ?? '').toString();
       _pphFinalAktif = d['pph_final_aktif'] != false;
+      _tarifPphAktif = (d['tarif_pph_persen'] as num?)?.toDouble() ?? tarifPphAcuanBawaan;
+      _batasOpAktif = (d['batas_bebas_tahunan_op'] as num?)?.toInt() ?? batasBebasOpAcuanBawaan;
+      _dasarHukumPphAktif = (d['dasar_hukum_pph'] ?? dasarHukumPphAcuanBawaan).toString();
       final bu = (d['bentuk_usaha'] ?? 'pt_perorangan').toString();
       _bentukUsaha =
           (bu == 'orang_pribadi' || bu == 'pt_perorangan') ? bu : 'pt_perorangan';
@@ -354,9 +373,6 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
             'npwp': _npwpCtrl.text.trim(),
             'nama_pkp': rapikanTeks(_namaPkpCtrl.text),
             'harga_termasuk_ppn': _hargaTermasukPpn,
-            'tarif_ppn_persen': 12,
-            'dpp_pembilang': 11,
-            'dpp_penyebut': 12,
             'pph_final_aktif': _pphFinalAktif,
             'bentuk_usaha': _bentukUsaha,
             'nama_apj': rapikanTeks(_namaApjCtrl.text),
@@ -639,8 +655,21 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
                               judul: 'Pajak & Apoteker Penanggung Jawab'),
                           const SizedBox(height: 6),
                           Text(
-                            'Acuan pajak Indonesia: PPN PMK 131/2024 (12% × DPP 11/12 = efektif 11%) & PPh Final UMKM 0,5% (PP 20/2026).',
+                            'Tarif aktif: PPN ${formatRingkasanTarifPpn(tarifPersen: _tarifPpnAktif, dppPembilang: _dppPembilangAktif, dppPenyebut: _dppPenyebutAktif, dasarHukum: _dasarHukumPpnAktif)} & PPh Final UMKM ${formatPersenRingkas(_tarifPphAktif)} ($_dasarHukumPphAktif).',
                             style: TokenTipografi.keterangan,
+                          ),
+                          const SizedBox(height: TokenJarak.j2),
+                          OutlinedButton.icon(
+                            onPressed: () async {
+                              await Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const LayarTarifPajak(),
+                                ),
+                              );
+                              await _muat();
+                            },
+                            icon: const Icon(LucideIcons.percent, size: 16),
+                            label: const Text('Atur Tarif & Riwayat Pajak'),
                           ),
                           const SizedBox(height: TokenJarak.j3),
                           SwitchListTile(
@@ -704,16 +733,17 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
                               onChanged: (v) =>
                                   setState(() => _hargaTermasukPpn = v),
                             ),
-                            const PesanPos(
+                            PesanPos(
                               jenis: JenisPesan.informasi,
                               teks:
-                                  'Tarif PPN aktif: 12% × DPP Nilai Lain 11/12 (efektif 11% · berlaku sejak 2025-01-01).',
+                                  'Tarif PPN aktif: ${formatRingkasanTarifPpn(tarifPersen: _tarifPpnAktif, dppPembilang: _dppPembilangAktif, dppPenyebut: _dppPenyebutAktif, dasarHukum: _dasarHukumPpnAktif)}${_tglBerlakuPpnAktif.isNotEmpty ? ' · berlaku sejak $_tglBerlakuPpnAktif' : ''}.',
                             ),
                           ],
                           const Divider(height: 24, color: AppColors.border),
                           SwitchListTile(
                             contentPadding: EdgeInsets.zero,
-                            title: const Text('PPh Final UMKM 0,5% (PP 20/2026)'),
+                            title: Text(
+                                'PPh Final UMKM ${formatPersenRingkas(_tarifPphAktif)} ($_dasarHukumPphAktif)'),
                             subtitle: const Text(
                               'Dicatat sebagai beban bulanan, tidak ditampilkan di struk pelanggan',
                             ),
@@ -728,18 +758,18 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
                               decoration: const InputDecoration(
                                 labelText: 'Bentuk Usaha Wajib Pajak',
                               ),
-                              items: const [
+                              items: [
                                 DropdownMenuItem(
                                   value: 'pt_perorangan',
                                   child: Text(
-                                    'PT Perorangan / Badan (0,5% seluruh omzet)',
+                                    'PT Perorangan / Badan (${formatPersenRingkas(_tarifPphAktif)} seluruh omzet)',
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
                                 DropdownMenuItem(
                                   value: 'orang_pribadi',
                                   child: Text(
-                                    'Orang Pribadi (bebas s.d. Rp 500 jt/thn)',
+                                    'Orang Pribadi (bebas s.d. ${formatRupiah(_batasOpAktif)}/thn)',
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),

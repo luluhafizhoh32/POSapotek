@@ -7,6 +7,7 @@ import { hitungHashPermintaan } from '../../lib/idempotensi.js';
 import { Jam } from '../../lib/jam.js';
 import { buatNomorDokumen } from '../../lib/nomor.js';
 import { hitungPpnPembelian } from '../../lib/pajak.js';
+import { ambilTarifAktifDiClient } from '../pajak/layanan.js';
 import { keUangBulat } from '../../lib/uang.js';
 import {
   skemaJumlah,
@@ -417,12 +418,8 @@ export async function simpanPenerimaanLayanan(
 
       const pajakRes = await client.query<{
         status_pkp: boolean;
-        tarif_ppn_persen: number;
-        dpp_pembilang: number;
-        dpp_penyebut: number;
       }>(
-        `SELECT status_pkp, tarif_ppn_persen, dpp_pembilang, dpp_penyebut
-         FROM pengaturan_apotek WHERE apotek_id = $1`,
+        `SELECT status_pkp FROM pengaturan_apotek WHERE apotek_id = $1`,
         [pengguna.apotekId],
       );
       const pajakCfg = pajakRes.rows[0];
@@ -432,9 +429,10 @@ export async function simpanPenerimaanLayanan(
       );
       const pemasokPkp = pmkPkpRes.rows[0]?.status_pkp !== false;
       const apotekPkp = Boolean(pajakCfg?.status_pkp);
-      const tarifPpn = pajakCfg?.tarif_ppn_persen ?? 12;
-      const dppPembilang = pajakCfg?.dpp_pembilang ?? 11;
-      const dppPenyebut = pajakCfg?.dpp_penyebut ?? 12;
+      const tarifPpnAktif = await ambilTarifAktifDiClient(client, 'ppn', hariIni);
+      const tarifPpn = tarifPpnAktif.tarif_persen;
+      const dppPembilang = tarifPpnAktif.dpp_pembilang ?? 1;
+      const dppPenyebut = tarifPpnAktif.dpp_penyebut ?? 1;
       const tarifEfektif = (tarifPpn / 100) * (dppPembilang / dppPenyebut);
 
       const rincianBeli = hitungPpnPembelian({
@@ -466,8 +464,10 @@ export async function simpanPenerimaanLayanan(
       const pbRes = await client.query<{ id: string }>(
         `INSERT INTO penerimaan_barang
           (apotek_id, nomor, kunci_idempoten, hash_permintaan, pemasok_id,
-           nomor_faktur, tanggal_faktur, total, ppn_masukan, lampiran_id, waktu, waktu_perangkat, dibuat_oleh)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+           nomor_faktur, tanggal_faktur, total, ppn_masukan,
+           tarif_ppn_persen, dpp_pembilang, dpp_penyebut, dasar_hukum_ppn,
+           lampiran_id, waktu, waktu_perangkat, dibuat_oleh)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
          RETURNING id`,
         [
           pengguna.apotekId,
@@ -479,6 +479,10 @@ export async function simpanPenerimaanLayanan(
           input.tanggal_faktur,
           totalFaktur,
           ppnMasukan,
+          tarifPpn,
+          dppPembilang,
+          dppPenyebut,
+          tarifPpnAktif.dasar_hukum,
           input.lampiran_id,
           waktuIso,
           input.waktu_perangkat ?? null,
