@@ -42,6 +42,8 @@ class MesinLokalDb extends GeneratedDatabase {
         },
         onUpgrade: (m, from, to) async {
           await _catatLogMigrasi('Memulai migrasi database lokal v$from -> v$to...');
+          // Pastikan semua tabel & kolom baru tersedia terlebih dahulu sebelum migrasi data
+          await periksaDanLengkapiSkema();
           if (from < 2) {
             await _migrasiV2QrisRekening();
           }
@@ -51,7 +53,6 @@ class MesinLokalDb extends GeneratedDatabase {
           if (from < 4) {
             await _migrasiV4TarifPajak();
           }
-          await periksaDanLengkapiSkema();
           await _catatLogMigrasi('Migrasi database lokal v$from -> v$to selesai.');
         },
         beforeOpen: (details) async {
@@ -235,6 +236,7 @@ class MesinLokalDb extends GeneratedDatabase {
         tarif_ppn_persen REAL NOT NULL DEFAULT 12,
         dpp_pembilang INTEGER NOT NULL DEFAULT 11,
         dpp_penyebut INTEGER NOT NULL DEFAULT 12,
+        dasar_hukum_ppn TEXT,
         lampiran_id TEXT,
         dibuat_oleh INTEGER NOT NULL
       )''',

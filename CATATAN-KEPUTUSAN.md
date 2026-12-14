@@ -154,3 +154,26 @@
 5. **NPWP Demo 16 Digit & Validasi**:
    - Mengganti NPWP demo di Mode Lokal dan Mode Server menjadi format fiktif 16 digit (`9999000012340000`).
    - Validasi NPWP menerima 16 digit (dan tetap menerima format lama 15 digit dengan peringatan non-blokir `"format lama"`).
+
+
+---
+
+## Perbaikan Unggah QRIS, Migrasi DB Lokal Sistemik, Audit `catch (_) {}`, & Tarif Pajak Dinamis (2026-12-14)
+
+1. **Migrasi Database Lokal Sistemik (`versiSkemaSaatIni = 4`)** (`6d3c4185`):
+   - Memperbaiki skema lokal `MesinLokalDb` dengan langkah `onUpgrade` bernomor (`v2`, `v3`, `v4`) dan pemeriksaan otomatis `periksaDanLengkapiSkema()` berbasis `PRAGMA table_info` pada setiap `beforeOpen`.
+   - Membangun ulang tabel `lampiran` secara transaksional apabila `CHECK (jenis IN ...)` versi lama belum menyertakan `'qris'`, tanpa menghapus data lama.
+   - Diverifikasi dengan `mobile/test/migrasi_db_lokal_test.dart` pada berkas SQLite v1 lawas.
+
+2. **Perbaikan Unggah QRIS (Lokal, Backend, Pengaturan, Kasir)** (`a1d23fcb`):
+   - **Akar masalah yang ditemukan**: (1) DB lokal lama belum memiliki kolom `qris_lampiran_id` & `versiSkemaSaatIni` masih `1`; (2) tabel `lampiran` lama menolak `jenis = 'qris'`; (3) `AdapterLokalPos._handleUnggahLampiran` memanggil `mf.finalize()` ulang setelah Dio sudah men-finalize stream multipart (memicu `Bad state: The MultipartFile has already been finalized`), dan galat tersebut ditelan oleh `_unggahQris` karena hanya menangkap `GalatApi`; (4) RBAC backend `POST /lampiran` hanya mengizinkan `staf_gudang` (menolak `pemilik` dengan 403) dan `GET /lampiran/:id` belum mengizinkan `kasir`.
+   - Memperbaiki parsing multipart lokal langsung dari `requestStream`, validasi magic bytes gambar (PNG/JPG/WebP) + batas 5 MB, RBAC backend `POST /lampiran` (`['staf_gudang','pemilik']`) & `GET /lampiran/:id` (`['staf_gudang','apa','pemilik','kasir']`), pilihan Galeri & Kamera di Pengaturan, pratinjau besar + tombol **Ganti QRIS** & **Hapus QRIS**, serta pemuatan ulang QRIS di Kasir dengan tombol **Muat Ulang QRIS** bila gagal. Diverifikasi oleh `mobile/test/unggah_qris_test.dart` & `backend/test/unit/lampiran.test.ts`.
+
+3. **Audit 33 `catch (_) {}` & Penghapusan Stub Kosong** (`7568941f`):
+   - Seluruh 33 blok `catch (_) {}` senyap di `mobile/lib/` diaudit: layar data/aksi pengguna (`layar_pengaturan`, `layar_keuangan`, `layar_laporan`, `layar_pengguna`, `layar_penerimaan`, `layar_pengajuan`, `layar_riwayat_penjualan`) kini menampilkan pesan galat + tombol coba lagi / SnackBar, sementara catch latar belakang yang aman diabaikan diberi komentar alasan jelas + `debugPrint`.
+   - Mengganti stub kosong `GET /pantau/apotek` dan `GET /laporan-bulanan` di `AdapterLokalPos` dengan query nyata ke tabel `apotek`, `periode_akuntansi`, dan `penjualan`.
+
+4. **Tarif Pajak Dinamis & Riwayat Tarif (`tarif_pajak`)** (`c81b8b27`):
+   - Menambahkan tabel `tarif_pajak` (`backend/migrations/0015_tarif_pajak.sql` & `mesin_lokal_db.dart`) + kolom snapshot (`tarif_ppn_persen`, `dpp_pembilang`, `dpp_penyebut`, `dasar_hukum_ppn`) pada `penjualan` dan `penerimaan` agar perubahan tarif di masa depan tidak mengubah struk/faktur lama.
+   - Menyediakan endpoint `GET/POST /tarif-pajak`, `PUT/DELETE /tarif-pajak/:id`, `POST /tarif-pajak/kembalikan-bawaan` (backend & lokal) dengan validasi periode ditutup, edit/hapus khusus jadwal masa depan, dan jejak audit.
+   - Menambahkan layar Owner `LayarTarifPajak` (pratinjau langsung, tambah/ubah/hapus jadwal masa depan, kembalikan acuan bawaan), menghapus angka/teks tarif hardcode dari UI, dan menambahkan banner peringatan batas omzet UMKM 80% & 100% (Rp 4,8 M/thn) di `LayarLaporanPajak`. Diverifikasi oleh `mobile/test/tarif_pajak_test.dart` & `backend/test/unit/pajak.test.ts`.

@@ -1,7 +1,9 @@
+import 'dart:io';
 import 'dart:typed_data';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:drift/native.dart';
 import 'package:flutter_localizations/flutter_localizations.dart' as fl;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +11,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart' as mui;
 import 'package:material_ui/material_ui.dart';
 import 'package:pharmapos_mobile/app/tema.dart';
+import 'package:pharmapos_mobile/data/logika/sandi_lokal.dart';
 import 'package:pharmapos_mobile/data/lokal/adapter_lokal_pos.dart';
 import 'package:pharmapos_mobile/data/lokal/generator_demo_lokal.dart';
 import 'package:pharmapos_mobile/data/lokal/mesin_lokal_db.dart';
@@ -25,6 +28,7 @@ import 'package:pharmapos_mobile/fitur/opname/tampilan/layar_opname.dart';
 import 'package:pharmapos_mobile/fitur/penerimaan/tampilan/layar_penerimaan.dart';
 import 'package:pharmapos_mobile/fitur/pengajuan/tampilan/layar_pengajuan.dart';
 import 'package:pharmapos_mobile/fitur/pengaturan/tampilan/layar_pengaturan.dart';
+import 'package:pharmapos_mobile/fitur/pengaturan/tampilan/layar_tarif_pajak.dart';
 import 'package:pharmapos_mobile/fitur/pengguna/tampilan/layar_pengguna.dart';
 import 'package:pharmapos_mobile/fitur/penjualan/tampilan/layar_ditahan.dart';
 import 'package:pharmapos_mobile/fitur/penjualan/tampilan/layar_penjualan.dart';
@@ -32,6 +36,8 @@ import 'package:pharmapos_mobile/inti/drift_db.dart';
 import 'package:pharmapos_mobile/inti/klien_api.dart';
 import 'package:pharmapos_mobile/inti/mode_aplikasi.dart';
 import 'package:pharmapos_mobile/inti/sesi.dart';
+// ignore: depend_on_referenced_packages
+import 'package:sqlite3/sqlite3.dart' as sq;
 
 class _PenyimpanMemori implements PenyimpanAman {
   final Map<String, String> data;
@@ -456,8 +462,8 @@ void main() {
         akun: owner,
         layar: const LayarLaporanPajak(),
         interaksi: (t) async {
-          expect(find.textContaining('PMK 131/2024'), findsOneWidget);
-          expect(find.textContaining('PPh Final UMKM 0,5%'), findsOneWidget);
+          expect(find.textContaining('PMK 131/2024'), findsAtLeastNWidgets(1));
+          expect(find.textContaining('PPh Final UMKM 0,5%'), findsAtLeastNWidgets(1));
         },
       );
       await kunjungiLayar(
@@ -498,6 +504,47 @@ void main() {
       await kunjungiLayar(
         tester,
         peran: 'Owner',
+        namaLayar: 'Tarif & Riwayat Pajak (Dinamis)',
+        akun: owner,
+        layar: const LayarTarifPajak(),
+        interaksi: (t) async {
+          expect(find.text('PPN Aktif Saat Ini'), findsOneWidget);
+          expect(find.text('PPh Final UMKM Aktif'), findsOneWidget);
+        },
+      );
+      // Verifikasi alur unggah QRIS (PNG aset) di Owner -> terbaca di Kasir
+      await tester.runAsync(() async {
+        final dioOwner = buatDioAuth(owner.tokenAkses, owner.audit);
+        final pngBytes = await File('test/aset/qris_contoh.png').readAsBytes();
+        final up = await dioOwner.post(
+          '/lampiran',
+          data: FormData.fromMap({
+            'jenis': 'qris',
+            'berkas': MultipartFile.fromBytes(pngBytes, filename: 'qris_contoh.png'),
+          }),
+        );
+        expect(up.statusCode, 201);
+        final qrisId = up.data['data']['id'] as String;
+        final putRes = await dioOwner.put('/pengaturan', data: {'qris_lampiran_id': qrisId});
+        expect(putRes.statusCode, 200);
+
+        final dioKasir = buatDioAuth(kasir.tokenAkses, kasir.audit);
+        final setKasir = await dioKasir.get('/pengaturan');
+        expect(setKasir.data['data']['qris_lampiran_id'], qrisId);
+        final imgKasir = await dioKasir.get<List<int>>(
+          '/lampiran/$qrisId',
+          options: Options(responseType: ResponseType.bytes),
+        );
+        expect(imgKasir.data, equals(pngBytes));
+      });
+      logKunjungan.add((
+        peran: 'Owner->Kasir',
+        layar: 'Unggah QRIS (qris_contoh.png) -> Tampil di Kasir',
+        status: 'OK',
+      ));
+      await kunjungiLayar(
+        tester,
+        peran: 'Owner',
         namaLayar: 'Manajemen Pengguna',
         akun: owner,
         layar: const LayarPengguna(),
@@ -511,5 +558,142 @@ void main() {
       );
     },
     timeout: const Timeout(Duration(minutes: 3)),
+  );
+
+  testWidgets(
+    'Uji jelajah kedua (DB lama v1 hasil migrasi otomatis -> v4): Pengaturan, Unggah QRIS, Tarif Pajak, Laporan Pajak & Kasir tanpa galat',
+    (tester) async {
+      final tmpDir = (await tester.runAsync(
+        () => Directory.systemTemp.createTemp('pharmapos_jelajah_mig_'),
+      ))!;
+      final dbFile = File('${tmpDir.path}/lama_v1.sqlite');
+      addTearDown(() async {
+        if (tmpDir.existsSync()) await tmpDir.delete(recursive: true);
+      });
+
+      // Buat DB v1 lawas tanpa qris_lampiran_id, tanpa kolom pajak, lampiran CHECK tanpa 'qris'
+      await tester.runAsync(() async {
+        final raw = sq.sqlite3.open(dbFile.path);
+        raw.execute('PRAGMA user_version = 1;');
+        raw.execute('''
+          CREATE TABLE apotek (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            uuid TEXT NOT NULL UNIQUE, kode TEXT NOT NULL UNIQUE,
+            nama TEXT NOT NULL, alamat TEXT, telepon TEXT,
+            aktif INTEGER NOT NULL DEFAULT 1, dibuat_pada TEXT NOT NULL
+          );
+          CREATE TABLE pengaturan_apotek (
+            apotek_id INTEGER PRIMARY KEY,
+            batas_near_expired_hari INTEGER NOT NULL DEFAULT 90,
+            laporan_bulanan_tanggal INTEGER NOT NULL DEFAULT 3,
+            kepala_struk TEXT NOT NULL DEFAULT 'Apotek Migrasi',
+            kaki_struk TEXT NOT NULL DEFAULT 'Terima kasih'
+          );
+          CREATE TABLE pengguna (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            uuid TEXT NOT NULL UNIQUE, apotek_id INTEGER NOT NULL,
+            username TEXT NOT NULL UNIQUE, nama_lengkap TEXT NOT NULL,
+            kata_sandi_hash TEXT NOT NULL, peran TEXT NOT NULL,
+            aktif INTEGER NOT NULL DEFAULT 1, wajib_ganti_sandi INTEGER NOT NULL DEFAULT 0,
+            dibuat_pada TEXT NOT NULL
+          );
+          CREATE TABLE lampiran (
+            id TEXT PRIMARY KEY, apotek_id INTEGER NOT NULL,
+            jenis TEXT NOT NULL CHECK (jenis IN ('faktur','bukti_pengurangan')),
+            nama_berkas TEXT NOT NULL, tipe_mime TEXT NOT NULL,
+            data_base64 TEXT NOT NULL, dibuat_pada TEXT NOT NULL
+          );
+        ''');
+        final hash = SandiLokal.hashKataSandi('Demo12345');
+        raw.execute(
+          "INSERT INTO apotek (uuid, kode, nama, dibuat_pada) VALUES ('ap-mig', 'MIG01', 'Apotek Lama Migrasi', '2025-01-01T00:00:00Z')",
+        );
+        raw.execute('INSERT INTO pengaturan_apotek (apotek_id) VALUES (1)');
+        raw.execute(
+          "INSERT INTO pengguna (uuid, apotek_id, username, nama_lengkap, kata_sandi_hash, peran, dibuat_pada) VALUES ('u-ow', 1, 'pemilik1', 'Owner Migrasi', '$hash', 'pemilik', '2025-01-01T00:00:00Z')",
+        );
+        raw.execute(
+          "INSERT INTO pengguna (uuid, apotek_id, username, nama_lengkap, kata_sandi_hash, peran, dibuat_pada) VALUES ('u-ks', 1, 'kasir1', 'Kasir Migrasi', '$hash', 'kasir', '2025-01-01T00:00:00Z')",
+        );
+        raw.close();
+      });
+
+      final dbMig = MesinLokalDb(NativeDatabase(dbFile));
+      addTearDown(() async => dbMig.close());
+      final adapterMig = AdapterLokalPos(dbMig, jam: () => acuan);
+
+      // Login pada DB hasil migrasi -> otomatis memicu onUpgrade v1 -> v4 + self-check
+      final auditOw = _AdapterAuditHttp(adapterMig);
+      final dioOw = Dio(BaseOptions(baseUrl: 'http://lokal/api/v1'))..httpClientAdapter = auditOw;
+      final resLogin = (await tester.runAsync(
+        () => dioOw.post('/auth/masuk', data: {'username': 'pemilik1', 'kata_sandi': 'Demo12345'}),
+      ))!;
+      expect(resLogin.statusCode, 200);
+      final d = resLogin.data['data'] as Map<String, dynamic>;
+      final p = d['pengguna'] as Map<String, dynamic>;
+      final a = p['apotek'] as Map<String, dynamic>;
+      final akunOw = (
+        pengguna: PenggunaSesi(
+          id: (p['id'] as num).toInt(),
+          username: p['username'] as String,
+          namaLengkap: p['nama_lengkap'] as String,
+          peran: p['peran'] as String,
+          wajibGantiSandi: false,
+          apotekId: (a['id'] as num).toInt(),
+          apotekKode: a['kode'] as String,
+          apotekNama: a['nama'] as String,
+        ),
+        tokenAkses: d['token_akses'] as String,
+        tokenSegar: d['token_segar'] as String,
+        audit: auditOw,
+      );
+
+      // Unggah QRIS pada DB hasil migrasi (menguji rebuild CHECK lampiran + kolom qris_lampiran_id)
+      await tester.runAsync(() async {
+        final dioAuth = buatDioAuth(akunOw.tokenAkses, auditOw);
+        final pngBytes = await File('test/aset/qris_contoh.png').readAsBytes();
+        final up = await dioAuth.post(
+          '/lampiran',
+          data: FormData.fromMap({
+            'jenis': 'qris',
+            'berkas': MultipartFile.fromBytes(pngBytes, filename: 'qris_contoh.png'),
+          }),
+        );
+        expect(up.statusCode, 201);
+        final qrisId = up.data['data']['id'] as String;
+        final put = await dioAuth.put('/pengaturan', data: {'qris_lampiran_id': qrisId});
+        expect(put.statusCode, 200);
+      });
+
+      await kunjungiLayar(
+        tester,
+        peran: 'Migrasi v1->v4',
+        namaLayar: 'Pengaturan Apotek (setelah migrasi + QRIS)',
+        akun: akunOw,
+        layar: const LayarPengaturan(),
+      );
+      await kunjungiLayar(
+        tester,
+        peran: 'Migrasi v1->v4',
+        namaLayar: 'Tarif & Riwayat Pajak (setelah migrasi)',
+        akun: akunOw,
+        layar: const LayarTarifPajak(),
+      );
+      await kunjungiLayar(
+        tester,
+        peran: 'Migrasi v1->v4',
+        namaLayar: 'Laporan Pajak Bulanan (setelah migrasi)',
+        akun: akunOw,
+        layar: const LayarLaporanPajak(),
+      );
+      await kunjungiLayar(
+        tester,
+        peran: 'Migrasi v1->v4',
+        namaLayar: 'Apotek Pantau & Laporan Bulanan',
+        akun: akunOw,
+        layar: const LayarPantauBulanan(),
+      );
+    },
+    timeout: const Timeout(Duration(minutes: 2)),
   );
 }

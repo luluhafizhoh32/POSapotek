@@ -1099,13 +1099,17 @@ class _LayarPantauBulananState extends ConsumerState<LayarPantauBulanan> {
                     ],
                     if (_apotekList.isNotEmpty)
                       DropdownButtonFormField<int>(
+                        isExpanded: true,
                         initialValue: _apotekId,
                         decoration:
                             const InputDecoration(labelText: 'Pilih Apotek'),
                         items: _apotekList
                             .map((a) => DropdownMenuItem<int>(
                                   value: (a['id'] as num).toInt(),
-                                  child: Text('${a['nama']} (${a['kode']})'),
+                                  child: Text(
+                                    '${a['nama']} (${a['kode']})',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ))
                             .toList(),
                         onChanged: (v) {

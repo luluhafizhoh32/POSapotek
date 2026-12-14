@@ -623,7 +623,7 @@ class AdapterLokalPos implements HttpClientAdapter {
         final jualRows = await db.customSelect(
           '''SELECT DISTINCT substr(waktu, 1, 7) AS periode
              FROM penjualan
-             WHERE apotek_id = ? AND status = 'selesai'
+             WHERE apotek_id = ?
              ORDER BY periode DESC''',
           variables: [Variable.withInt(apotekId)],
         ).get();
