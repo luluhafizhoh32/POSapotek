@@ -1969,6 +1969,7 @@ class _PanelPembayaranState extends ConsumerState<_PanelPembayaran> {
   // Data pengaturan pembayaran apotek (QRIS statis & rekening bank)
   String? _qrisLampiranId;
   Uint8List? _qrisBytes;
+  String? _galatGambarQris;
   String? _bankNama;
   String? _bankNomor;
   String? _bankAtasNama;
@@ -1980,6 +1981,12 @@ class _PanelPembayaranState extends ConsumerState<_PanelPembayaran> {
   }
 
   Future<void> _muatPengaturanPembayaran() async {
+    if (mounted) {
+      setState(() {
+        _memuatPengaturan = true;
+        _galatGambarQris = null;
+      });
+    }
     try {
       final k = ref.read(klienApiProvider);
       final res = await k.kirim(() => k.dio.get('/pengaturan'));
@@ -1998,14 +2005,22 @@ class _PanelPembayaranState extends ConsumerState<_PanelPembayaran> {
               '/lampiran/$qrisId',
               options: Options(responseType: ResponseType.bytes),
             );
-            if (mounted && imgRes.data != null) {
+            if (mounted && imgRes.data != null && imgRes.data!.isNotEmpty) {
               setState(() => _qrisBytes = Uint8List.fromList(imgRes.data!));
+            } else if (mounted) {
+              setState(() => _galatGambarQris = 'Gambar QRIS kosong atau tidak ditemukan.');
             }
-          } catch (_) {}
+          } catch (e, st) {
+            debugPrint('Gagal memuat gambar QRIS di Kasir: $e\n$st');
+            if (mounted) {
+              setState(() => _galatGambarQris = 'Gambar QRIS gagal dimuat. Coba lagi.');
+            }
+          }
         }
       }
-    } catch (_) {
-      // Abaikan jika offline atau mock test tidak menyediakan /pengaturan
+    } catch (e, st) {
+      // Tetap izinkan pembayaran tunai/debit jika /pengaturan gagal dimuat
+      debugPrint('Gagal memuat pengaturan pembayaran di Kasir: $e\n$st');
     } finally {
       if (mounted) setState(() => _memuatPengaturan = false);
     }
@@ -2258,7 +2273,18 @@ class _PanelPembayaranState extends ConsumerState<_PanelPembayaran> {
                             fit: BoxFit.contain,
                           ),
                         )
-                      else
+                      else if (_galatGambarQris != null) ...[
+                        PesanPos(
+                          jenis: JenisPesan.bahaya,
+                          teks: _galatGambarQris!,
+                        ),
+                        const SizedBox(height: TokenJarak.j2),
+                        TombolPos(
+                          label: 'Muat Ulang QRIS',
+                          jenis: JenisTombol.sekunder,
+                          onPressed: _muatPengaturanPembayaran,
+                        ),
+                      ] else
                         const Padding(
                           padding: EdgeInsets.symmetric(vertical: 20),
                           child: Text('Memuat gambar QRIS...'),

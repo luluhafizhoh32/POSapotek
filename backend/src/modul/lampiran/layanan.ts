@@ -100,6 +100,7 @@ export async function unggahLampiranLayanan(
     id: uuid,
     jenis,
     nama_berkas: namaAman,
+    tipe_mime: tipe.mime,
     ukuran: buffer.length,
   };
 }

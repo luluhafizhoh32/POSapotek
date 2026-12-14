@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 import 'package:dio/dio.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -47,6 +48,7 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
   bool _menyimpan = false;
   String? _pesan;
   bool _pesanGalat = false;
+  String? _galatMuat;
   bool _memuat = true;
 
   @override
@@ -73,6 +75,10 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
   }
 
   Future<void> _muat() async {
+    setState(() {
+      _memuat = true;
+      _galatMuat = null;
+    });
     try {
       final k = ref.read(klienApiProvider);
       final res = await k.kirim(() => k.dio.get('/pengaturan'));
@@ -106,41 +112,126 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
       _namaApjCtrl.text = (d['nama_apj'] ?? '') as String;
       _nomorSipaCtrl.text = (d['nomor_sipa'] ?? '') as String;
       final qrisId = d['qris_lampiran_id'] as String?;
-      _qrisLampiranId = qrisId;
+      _qrisLampiranId = (qrisId != null && qrisId.isNotEmpty) ? qrisId : null;
+      _qrisBytes = null;
 
-      if (qrisId != null && qrisId.isNotEmpty) {
+      if (_qrisLampiranId != null) {
         try {
           final img = await k.dio.get<List<int>>(
-            '/lampiran/$qrisId',
+            '/lampiran/$_qrisLampiranId',
             options: Options(responseType: ResponseType.bytes),
           );
-          if (mounted && img.data != null) {
+          if (mounted && img.data != null && img.data!.isNotEmpty) {
             setState(() => _qrisBytes = Uint8List.fromList(img.data!));
           }
-        } catch (_) {}
+        } catch (e, st) {
+          debugPrint('[Pengaturan] Gagal memuat pratinjau gambar QRIS: $e\n$st');
+        }
       }
-    } catch (_) {
+    } on GalatApi catch (g) {
+      debugPrint('[Pengaturan] GalatApi muat pengaturan: ${g.kode} - ${g.pesan}');
+      if (mounted) setState(() => _galatMuat = g.pesan);
+    } catch (e, st) {
+      debugPrint('[Pengaturan] Gagal memuat pengaturan: $e\n$st');
+      if (mounted) {
+        setState(() => _galatMuat = 'Gagal memuat pengaturan apotek. Periksa koneksi lalu coba lagi.');
+      }
     } finally {
       if (mounted) setState(() => _memuat = false);
     }
   }
 
-  Future<void> _unggahQris() async {
-    final file = await ImagePicker()
-        .pickImage(source: ImageSource.gallery, imageQuality: 85);
-    if (file == null) return;
+  Future<void> _pilihSumberDanUnggahQris() async {
+    final sumber = await showModalBottomSheet<ImageSource>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ListTile(
+              title: Text(
+                'Pilih Sumber Gambar QRIS',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+              subtitle: Text('Gunakan gambar QRIS yang tajam agar mudah dipindai pelanggan'),
+            ),
+            ListTile(
+              leading: const Icon(LucideIcons.image),
+              title: const Text('Pilih dari Galeri'),
+              onTap: () => Navigator.pop(ctx, ImageSource.gallery),
+            ),
+            ListTile(
+              leading: const Icon(LucideIcons.camera),
+              title: const Text('Ambil Foto dengan Kamera'),
+              onTap: () => Navigator.pop(ctx, ImageSource.camera),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (sumber == null || !mounted) return;
+    await _unggahQrisDariSumber(sumber);
+  }
+
+  Future<void> _unggahQrisDariSumber(ImageSource sumber) async {
+    try {
+      final file = await ImagePicker().pickImage(
+        source: sumber,
+        maxWidth: 1000,
+        imageQuality: 92,
+      );
+      if (file == null || !mounted) return;
+      final bytes = await file.readAsBytes();
+      final nama = file.name.isNotEmpty ? file.name : 'qris.png';
+      await unggahQrisBytes(bytes, nama);
+    } on PlatformException catch (e, st) {
+      debugPrint('[Pengaturan] Izin kamera/galeri ditolak: $e\n$st');
+      if (mounted) {
+        setState(() {
+          _pesanGalat = true;
+          _pesan =
+              'Izin akses ${sumber == ImageSource.camera ? 'kamera' : 'galeri'} ditolak. Aktifkan izin di Pengaturan HP lalu coba lagi.';
+        });
+      }
+    } catch (e, st) {
+      debugPrint('[Pengaturan] Gagal memilih gambar QRIS: $e\n$st');
+      if (mounted) {
+        setState(() {
+          _pesanGalat = true;
+          _pesan = 'Gagal membuka pemilih gambar: $e';
+        });
+      }
+    }
+  }
+
+  /// Unggah byte gambar QRIS (dipakai dari pemilih gambar maupun uji otomatis).
+  Future<void> unggahQrisBytes(Uint8List bytes, String namaBerkas) async {
+    if (bytes.isEmpty) {
+      setState(() {
+        _pesanGalat = true;
+        _pesan = 'Berkas gambar kosong atau tidak dapat dibaca.';
+      });
+      return;
+    }
+    if (bytes.length > 5 * 1024 * 1024) {
+      setState(() {
+        _pesanGalat = true;
+        _pesan = 'Ukuran gambar terlalu besar (maksimal 5 MB). Pilih gambar yang lebih kecil.';
+      });
+      return;
+    }
+
     setState(() {
       _mengunggahQris = true;
       _pesan = null;
     });
     try {
-      final bytes = await file.readAsBytes();
       final k = ref.read(klienApiProvider);
       final form = FormData.fromMap({
         'jenis': 'qris',
         'berkas': MultipartFile.fromBytes(
           bytes,
-          filename: file.name.isNotEmpty ? file.name : 'qris.png',
+          filename: namaBerkas.isNotEmpty ? namaBerkas : 'qris.png',
         ),
       });
       final up = await k.kirim(() => k.dio.post('/lampiran', data: form));
@@ -153,7 +244,67 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
           _qrisLampiranId = idBaru;
           _qrisBytes = bytes;
           _pesanGalat = false;
-          _pesan = 'Gambar QRIS apotek berhasil diunggah dan aktif di Kasir.';
+          _pesan = 'Gambar QRIS apotek berhasil diunggah dan aktif di layar pembayaran Kasir.';
+        });
+      }
+    } on GalatApi catch (g, st) {
+      debugPrint('[Pengaturan] GalatApi unggah QRIS: ${g.kode} - ${g.pesan}\n$st');
+      if (mounted) {
+        setState(() {
+          _pesanGalat = true;
+          _pesan = g.pesan;
+        });
+      }
+    } catch (e, st) {
+      debugPrint('[Pengaturan] Galat tak terduga saat unggah QRIS: $e\n$st');
+      if (mounted) {
+        setState(() {
+          _pesanGalat = true;
+          _pesan = 'Gagal mengunggah gambar QRIS: $e';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _mengunggahQris = false);
+    }
+  }
+
+  Future<void> _hapusQris() async {
+    final yakin = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Hapus Gambar QRIS?'),
+        content: const Text(
+          'Gambar QRIS tidak akan ditampilkan lagi pada layar pembayaran Kasir sampai Anda mengunggah yang baru.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Hapus QRIS'),
+          ),
+        ],
+      ),
+    );
+    if (yakin != true || !mounted) return;
+
+    setState(() {
+      _mengunggahQris = true;
+      _pesan = null;
+    });
+    try {
+      final k = ref.read(klienApiProvider);
+      await k.kirim(() => k.dio.put('/pengaturan', data: {
+            'qris_lampiran_id': null,
+          }));
+      if (mounted) {
+        setState(() {
+          _qrisLampiranId = null;
+          _qrisBytes = null;
+          _pesanGalat = false;
+          _pesan = 'Gambar QRIS berhasil dihapus.';
         });
       }
     } on GalatApi catch (g) {
@@ -161,6 +312,14 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
         setState(() {
           _pesanGalat = true;
           _pesan = g.pesan;
+        });
+      }
+    } catch (e, st) {
+      debugPrint('[Pengaturan] Gagal menghapus QRIS: $e\n$st');
+      if (mounted) {
+        setState(() {
+          _pesanGalat = true;
+          _pesan = 'Gagal menghapus gambar QRIS: $e';
         });
       }
     } finally {
@@ -227,7 +386,9 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
       appBar: AppBar(title: const Text('Pengaturan Apotek')),
       body: _memuat
           ? const SkeletonLoader(jumlahBaris: 5)
-          : PageContainer(
+          : _galatMuat != null
+              ? ErrorState(pesan: _galatMuat!, onCobaLagi: _muat)
+              : PageContainer(
               maxWidth: 720,
               child: Form(
                 key: _formKey,
@@ -354,32 +515,64 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
                           const SizedBox(height: TokenJarak.j3),
                           if (_qrisBytes != null) ...[
                             Center(
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(12),
-                                child: Image.memory(
-                                  _qrisBytes!,
-                                  height: 180,
-                                  fit: BoxFit.contain,
+                              child: Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(color: AppColors.border),
+                                ),
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: Image.memory(
+                                    _qrisBytes!,
+                                    height: 220,
+                                    fit: BoxFit.contain,
+                                  ),
                                 ),
                               ),
                             ),
+                            const SizedBox(height: 8),
+                            const PesanPos(
+                              jenis: JenisPesan.berhasil,
+                              teks: 'QRIS aktif di layar pembayaran Kasir.',
+                            ),
                             const SizedBox(height: 10),
                           ],
-                          OutlinedButton.icon(
-                            onPressed: _mengunggahQris ? null : _unggahQris,
-                            icon: Icon(
-                              _qrisLampiranId != null
-                                  ? LucideIcons.checkCircle2
-                                  : LucideIcons.qrCode,
-                              size: 18,
-                            ),
-                            label: Text(
-                              _mengunggahQris
-                                  ? 'Mengunggah QRIS...'
-                                  : _qrisLampiranId != null
-                                      ? 'Ganti Gambar QRIS Statis Apotek'
-                                      : 'Unggah Gambar QRIS Statis Apotek',
-                            ),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed: _mengunggahQris
+                                      ? null
+                                      : _pilihSumberDanUnggahQris,
+                                  icon: Icon(
+                                    _qrisLampiranId != null
+                                        ? LucideIcons.refreshCw
+                                        : LucideIcons.qrCode,
+                                    size: 18,
+                                  ),
+                                  label: Text(
+                                    _mengunggahQris
+                                        ? 'Memproses QRIS...'
+                                        : _qrisLampiranId != null
+                                            ? 'Ganti QRIS'
+                                            : 'Unggah Gambar QRIS',
+                                  ),
+                                ),
+                              ),
+                              if (_qrisLampiranId != null) ...[
+                                const SizedBox(width: 8),
+                                OutlinedButton.icon(
+                                  onPressed: _mengunggahQris ? null : _hapusQris,
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: AppColors.danger,
+                                  ),
+                                  icon: const Icon(LucideIcons.trash2, size: 16),
+                                  label: const Text('Hapus QRIS'),
+                                ),
+                              ],
+                            ],
                           ),
                           const SizedBox(height: TokenJarak.j4),
                           DropdownButtonFormField<String>(

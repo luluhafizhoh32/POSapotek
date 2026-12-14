@@ -10,7 +10,7 @@ const skemaUuidParam = z.object({ id: z.string().uuid() });
 export async function ruteLampiran(app: FastifyInstance): Promise<void> {
   app.post(
     '/lampiran',
-    { preHandler: [autentikasi, izinkanPeran(['staf_gudang'])] },
+    { preHandler: [autentikasi, izinkanPeran(['staf_gudang', 'pemilik'])] },
     async (request, reply) => {
       const file = await request.file();
       if (!file) {
@@ -32,7 +32,7 @@ export async function ruteLampiran(app: FastifyInstance): Promise<void> {
 
   app.get(
     '/lampiran/:id',
-    { preHandler: [autentikasi, izinkanPeran(['staf_gudang', 'apa', 'pemilik'])] },
+    { preHandler: [autentikasi, izinkanPeran(['staf_gudang', 'apa', 'pemilik', 'kasir'])] },
     async (request, reply) => {
       const { id } = validasiZod(skemaUuidParam, request.params);
       const hasil = await ambilLampiranLayanan(request.pengguna!.apotekId, id);
