@@ -1052,6 +1052,7 @@ class _LayarTutupPeriodeState extends ConsumerState<LayarTutupPeriode> {
   }
 
   Future<void> _muat() async {
+    if (mounted) setState(() => _pesanGalat = null);
     try {
       final k = ref.read(klienApiProvider);
       final res = await k.kirim(() => k.dio.get('/periode'));
@@ -1059,7 +1060,16 @@ class _LayarTutupPeriodeState extends ConsumerState<LayarTutupPeriode> {
         setState(() =>
             _daftar = (res.data['data'] as List).cast<Map<String, dynamic>>());
       }
-    } catch (_) {}
+    } catch (e, st) {
+      debugPrint('Gagal memuat daftar tutup periode: $e\n$st');
+      if (mounted) {
+        setState(() {
+          _pesanGalat = e is GalatApi
+              ? e.pesan
+              : 'Gagal memuat daftar periode. Coba lagi.';
+        });
+      }
+    }
   }
 
   @override

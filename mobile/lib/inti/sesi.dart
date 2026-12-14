@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'penyimpan_stub.dart' if (dart.library.js_interop) 'penyimpan_web.dart'
     as penyimpan_impl;
@@ -143,7 +144,10 @@ class SesiNotifier extends StateNotifier<SesiState> {
     if (pJson != null && pJson.isNotEmpty) {
       try {
         pengguna = PenggunaSesi.dariJson(jsonDecode(pJson) as Map<String, dynamic>);
-      } catch (_) {}
+      } catch (e) {
+        // Sesi tersimpan korup; anggap belum login agar pengguna masuk ulang
+        debugPrint('Gagal parse sesi pengguna tersimpan: $e');
+      }
     }
 
     state = SesiState(

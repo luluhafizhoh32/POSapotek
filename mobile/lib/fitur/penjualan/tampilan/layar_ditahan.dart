@@ -89,7 +89,10 @@ class _LayarDitahanState extends ConsumerState<LayarDitahan> {
                   List<dynamic> decoded = const [];
                   try {
                     decoded = jsonDecode(d.payloadJson) as List<dynamic>;
-                  } catch (_) {}
+                  } catch (e) {
+                    // Fallback jika payload keranjang ditahan lama tidak valid JSON
+                    debugPrint('Gagal parse payload keranjang ditahan: $e');
+                  }
                   final ringkasanObat = decoded
                       .take(3)
                       .map((e) =>

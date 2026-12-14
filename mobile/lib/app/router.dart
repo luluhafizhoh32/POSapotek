@@ -193,7 +193,10 @@ class _CangkangUtamaState extends ConsumerState<CangkangUtama>
       if (mounted) {
         setState(() => _jumlahNotif = (meta['total'] as num).toInt());
       }
-    } catch (_) {}
+    } catch (e) {
+      // Lencana notifikasi bersifat polling latar belakang; jangan ganggu navigasi utama
+      debugPrint('Gagal memuat jumlah notifikasi lencana: $e');
+    }
   }
 
   void _bukaNotifikasi() {

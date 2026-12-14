@@ -116,7 +116,10 @@ class _LayarOpnameState extends ConsumerState<LayarOpname> {
         final resR = await k.kirim(
             () => k.dio.get('/opname', queryParameters: {'per_halaman': 30}));
         riwayat = (resR.data['data'] as List).cast<Map<String, dynamic>>();
-      } catch (_) {}
+      } catch (e) {
+        // Tab riwayat opname bersifat sekunder; tab input opname utama tetap tampil
+        debugPrint('Gagal memuat riwayat opname: $e');
+      }
 
       if (mounted) {
         setState(() {

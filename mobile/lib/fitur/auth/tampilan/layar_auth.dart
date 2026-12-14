@@ -65,7 +65,10 @@ class _LayarMasukState extends ConsumerState<LayarMasuk>
       if (mounted && daftar.isNotEmpty) {
         setState(() => _akunDemo = daftar);
       }
-    } catch (_) {}
+    } catch (e) {
+      // Daftar akun demo cepat bersifat opsional; pengguna tetap bisa mengetik username manual
+      debugPrint('Gagal memuat daftar akun demo di layar login: $e');
+    }
   }
 
   @override

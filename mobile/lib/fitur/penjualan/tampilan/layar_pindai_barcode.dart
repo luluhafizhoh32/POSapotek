@@ -87,7 +87,10 @@ class _LayarPindaiBarcodeState extends State<LayarPindaiBarcode>
     try {
       await _controller!.start();
       if (mounted) setState(() {});
-    } catch (_) {}
+    } catch (e) {
+      // Kamera mungkin tidak tersedia di emulator/pengujian; pengguna bisa input barcode manual
+      debugPrint('Gagal memulai kamera pemindai barcode: $e');
+    }
   }
 
   Future<void> _bukaPengaturanAplikasi() async {

@@ -668,7 +668,10 @@ class MesinLokalDb extends GeneratedDatabase {
           );
         }
       }
-    } catch (_) {}
+    } catch (e) {
+      // Migrasi format JSON resep lama bersifat best-effort agar tidak memblokir startup
+      debugPrint('[PharmaPOS DB] Gagal normalisasi format resep lama: $e');
+    }
   }
 
   /// Apakah apotek lokal sudah pernah diinisialisasi.

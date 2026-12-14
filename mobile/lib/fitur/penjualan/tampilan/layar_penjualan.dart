@@ -121,7 +121,10 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
         _dppPembilang = (d['dpp_pembilang'] as num?)?.toInt() ?? 11;
         _dppPenyebut = (d['dpp_penyebut'] as num?)?.toInt() ?? 12;
       });
-    } catch (_) {}
+    } catch (e) {
+      // Pengaturan struk/PPN kasir opsional; fallback ke nilai default jika gagal dimuat
+      debugPrint('Gagal memuat pengaturan struk/PPN di kasir: $e');
+    }
   }
 
   int get _subtotalKeranjang =>
@@ -154,7 +157,10 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
               (res.data['data'] as List).cast<Map<String, dynamic>>();
         });
       }
-    } catch (_) {}
+    } catch (e) {
+      // Daftar resep siap tebus bersifat pelengkap; kasir tetap bisa melayani penjualan bebas
+      debugPrint('Gagal memuat daftar resep siap tebus: $e');
+    }
   }
 
   Future<void> _pilihResepTerverifikasi(Map<String, dynamic> r) async {
@@ -1121,7 +1127,10 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
         final k = ref.read(klienApiProvider);
         final resStruk = await k.kirim(() => k.dio.get('/penjualan/$penjualanId/struk'));
         strukData = (resStruk.data['data'] as Map?)?.cast<String, dynamic>();
-      } catch (_) {}
+      } catch (e) {
+        // Fallback ke ringkasan lokal bila endpoint /struk gagal dimuat
+        debugPrint('Gagal memuat data struk penjualan #$penjualanId: $e');
+      }
       if (!mounted) return;
       setState(() {
         _hasilBerhasil = hasil.penjualan;
@@ -1141,7 +1150,10 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
               data: {'penjualan_id': penjualanId},
             ),
           );
-        } catch (_) {}
+        } catch (e) {
+          // Penandaan resep ditebus pasca-bayar bersifat best-effort agar struk tetap tampil
+          debugPrint('Gagal menandai resep #$resepId sudah ditebus: $e');
+        }
       }
       _muatResepSiapTebus();
     }

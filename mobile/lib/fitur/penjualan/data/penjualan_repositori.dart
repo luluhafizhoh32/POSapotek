@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../inti/drift_db.dart';
 import '../../../inti/klien_api.dart';
@@ -175,7 +176,10 @@ class PenjualanRepositoriApi implements PenjualanRepositori {
       );
       final list = (res.data['data'] as List).cast<Map<String, dynamic>>();
       await _db.simpanCacheBarang(list);
-    } catch (_) {}
+    } catch (e) {
+      // Penyegaran cache katalog latar belakang; boleh gagal saat offline
+      debugPrint('Gagal menyegarkan cache katalog barang: $e');
+    }
   }
 
   @override

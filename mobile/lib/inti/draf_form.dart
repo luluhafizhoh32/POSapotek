@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'penyimpan_stub.dart' if (dart.library.js_interop) 'penyimpan_web.dart'
     as penyimpan_impl;
@@ -136,7 +137,10 @@ class DrafFormNotifier extends StateNotifier<DrafFormState> {
               )
             : state.opnameFisik,
       );
-    } catch (_) {}
+    } catch (e) {
+      // Draf form lokal bersifat best-effort; jika korup, mulai dari draf kosong
+      debugPrint('Gagal memuat draf form lokal: $e');
+    }
   }
 
   Future<void> simpanCekAi(DrafCekAi draf) async {

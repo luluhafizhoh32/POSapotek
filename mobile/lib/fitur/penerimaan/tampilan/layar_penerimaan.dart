@@ -119,28 +119,40 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
         final dataF = resF.data['data'] as Map<String, dynamic>;
         fefo = ((dataF['items'] as List?) ?? const [])
             .cast<Map<String, dynamic>>();
-      } catch (_) {}
+      } catch (e) {
+        // Daftar FEFO sekunder; form penerimaan utama tetap bisa dipakai
+        debugPrint('Gagal memuat daftar FEFO di gudang: $e');
+      }
 
       List<Map<String, dynamic>> riwayat = [];
       try {
         final resR = await k.kirim(() =>
             k.dio.get('/penerimaan', queryParameters: {'per_halaman': 30}));
         riwayat = (resR.data['data'] as List).cast<Map<String, dynamic>>();
-      } catch (_) {}
+      } catch (e) {
+        // Tab riwayat sekunder; tab utama tetap tampil
+        debugPrint('Gagal memuat riwayat penerimaan: $e');
+      }
 
       int menunggu = 0;
       try {
         final resPg = await k.kirim(() => k.dio.get('/pengajuan-pengurangan'));
         final listPg = (resPg.data['data'] as List).cast<Map<String, dynamic>>();
         menunggu = listPg.where((e) => e['status'] == 'menunggu').length;
-      } catch (_) {}
+      } catch (e) {
+        // Lencana pengajuan pengurangan opsional
+        debugPrint('Gagal memuat jumlah pengajuan pengurangan: $e');
+      }
 
       bool apotekPkp = _apotekPkp;
       try {
         final resSet = await k.kirim(() => k.dio.get('/pengaturan'));
         final dSet = resSet.data['data'] as Map<String, dynamic>;
         apotekPkp = dSet['status_pkp'] == true;
-      } catch (_) {}
+      } catch (e) {
+        // Status PKP opsional; fallback ke nilai terakhir
+        debugPrint('Gagal memuat status PKP di penerimaan: $e');
+      }
 
       if (mounted) {
         setState(() {
@@ -152,7 +164,15 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
           _apotekPkp = apotekPkp;
         });
       }
-    } catch (_) {
+    } catch (e, st) {
+      debugPrint('Gagal memuat data awal gudang/penerimaan: $e\n$st');
+      if (mounted) {
+        setState(() {
+          _pesanGalat = e is GalatApi
+              ? e.pesan
+              : 'Gagal memuat data gudang. Tarik ke bawah untuk mencoba lagi.';
+        });
+      }
     } finally {
       if (mounted) setState(() => _memuatAwal = false);
     }
@@ -180,7 +200,10 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
               : null;
         });
       }
-    } catch (_) {}
+    } catch (e) {
+      // Pengecekan duplikat faktur bersifat bantuan non-pemblokir
+      debugPrint('Gagal cek duplikat faktur: $e');
+    }
   }
 
   Future<Map<String, dynamic>?> _dialogTambahPemasokBaru(
@@ -747,7 +770,14 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
       final res =
           await k.kirim(() => k.dio.get('/barang/${b['id']}/batch'));
       batches = (res.data['data'] as List).cast<Map<String, dynamic>>();
-    } catch (_) {}
+    } catch (e, st) {
+      debugPrint('Gagal memuat batch barang ${b['id']}: $e\n$st');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Gagal memuat daftar batch obat.')),
+        );
+      }
+    }
     if (!mounted) return;
 
     await showModalBottomSheet<void>(
@@ -839,7 +869,17 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
                             data: {'aktif': false}));
                         if (ctx.mounted) Navigator.pop(ctx);
                         _muatSemua();
-                      } catch (_) {}
+                      } catch (e, st) {
+                        debugPrint('Gagal menonaktifkan barang: $e\n$st');
+                        if (mounted) {
+                          final msg = e is GalatApi
+                              ? e.pesan
+                              : 'Gagal menonaktifkan obat.';
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(msg)),
+                          );
+                        }
+                      }
                     },
                     icon: const Icon(LucideIcons.archive,
                         size: 16, color: AppColors.danger),
@@ -907,13 +947,28 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
       detail = res.data['data'] as Map<String, dynamic>;
       final lid = detail['lampiran_id'] as String?;
       if (lid != null && lid.isNotEmpty) {
-        final img = await k.dio.get<List<int>>(
-          '/lampiran/$lid',
-          options: Options(responseType: ResponseType.bytes),
-        );
-        if (img.data != null) fotoBytes = Uint8List.fromList(img.data!);
+        try {
+          final img = await k.dio.get<List<int>>(
+            '/lampiran/$lid',
+            options: Options(responseType: ResponseType.bytes),
+          );
+          if (img.data != null) fotoBytes = Uint8List.fromList(img.data!);
+        } catch (e) {
+          // Foto faktur gagal dimuat; tetap tampilkan rincian teks penerimaan
+          debugPrint('Gagal memuat foto faktur $lid: $e');
+        }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      debugPrint('Gagal memuat detail penerimaan ${p['id']}: $e\n$st');
+      if (mounted) {
+        final msg = e is GalatApi
+            ? e.pesan
+            : 'Gagal memuat detail penerimaan barang.';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(msg)),
+        );
+      }
+    }
     if (!mounted || detail == null) return;
 
     final baris = (detail['baris'] as List?) ?? const [];

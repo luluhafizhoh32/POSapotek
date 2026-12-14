@@ -1,4 +1,5 @@
 import 'dart:js_interop';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'sesi.dart';
 
@@ -45,16 +46,25 @@ class _PenyimpanWeb implements PenyimpanAman {
     }
     try {
       _localStorage?.setItem('$_prefix$key', value);
-    } catch (_) {}
+    } catch (e) {
+      // Fallback jika localStorage diblokir mode privasi browser
+      debugPrint('Gagal menulis localStorage web ($key): $e');
+    }
   }
 
   @override
   Future<void> delete({required String key}) async {
     try {
       await _secure.delete(key: key);
-    } catch (_) {}
+    } catch (e) {
+      // Fallback hapus dari secure storage web
+      debugPrint('Gagal menghapus secure storage web ($key): $e');
+    }
     try {
       _localStorage?.removeItem('$_prefix$key');
-    } catch (_) {}
+    } catch (e) {
+      // Fallback hapus dari localStorage web
+      debugPrint('Gagal menghapus localStorage web ($key): $e');
+    }
   }
 }

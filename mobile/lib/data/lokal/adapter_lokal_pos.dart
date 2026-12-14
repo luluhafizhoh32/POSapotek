@@ -570,8 +570,56 @@ class AdapterLokalPos implements HttpClientAdapter {
           }
         });
       }
-      if (method == 'GET' && (path == '/pantau/apotek' || path == '/laporan-bulanan')) {
-        return _json({'data': <dynamic>[]});
+      if (method == 'GET' && path == '/pantau/apotek') {
+        final rows = await db.customSelect(
+          'SELECT id, kode, nama FROM apotek WHERE id = ? ORDER BY nama ASC',
+          variables: [Variable.withInt(apotekId)],
+        ).get();
+        return _json({
+          'data': rows
+              .map((r) => {
+                    'id': r.read<int>('id'),
+                    'kode': r.read<String>('kode'),
+                    'nama': r.read<String>('nama'),
+                    'sendiri': true,
+                  })
+              .toList(),
+        });
+      }
+      if (method == 'GET' && path == '/laporan-bulanan') {
+        final tutupRows = await db.customSelect(
+          'SELECT periode, ditutup_pada FROM periode_tutup WHERE apotek_id = ? ORDER BY periode DESC',
+          variables: [Variable.withInt(apotekId)],
+        ).get();
+        final peta = <String, Map<String, dynamic>>{};
+        for (final r in tutupRows) {
+          final p = r.read<String>('periode');
+          peta[p] = {
+            'periode': p,
+            'status': 'terbit',
+            'diterbitkan_pada': r.read<String>('ditutup_pada'),
+          };
+        }
+        final jualRows = await db.customSelect(
+          '''SELECT DISTINCT substr(waktu, 1, 7) AS periode
+             FROM penjualan
+             WHERE apotek_id = ? AND status = 'selesai'
+             ORDER BY periode DESC''',
+          variables: [Variable.withInt(apotekId)],
+        ).get();
+        for (final r in jualRows) {
+          final p = r.readNullable<String>('periode');
+          if (p != null && p.length == 7 && !peta.containsKey(p)) {
+            peta[p] = {
+              'periode': p,
+              'status': 'draf',
+              'diterbitkan_pada': null,
+            };
+          }
+        }
+        final daftar = peta.values.toList()
+          ..sort((a, b) => (b['periode'] as String).compareTo(a['periode'] as String));
+        return _json({'data': daftar});
       }
       if (method == 'POST' && path == '/lampiran') {
         return await _handleUnggahLampiran(apotekId, options, requestStream);

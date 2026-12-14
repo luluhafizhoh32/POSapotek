@@ -142,7 +142,18 @@ class _LayarRiwayatPenjualanState extends ConsumerState<LayarRiwayatPenjualan> {
       if (res.data['data'] is Map) {
         detail = Map<String, dynamic>.from(res.data['data'] as Map);
       }
-    } catch (_) {}
+    } catch (e, st) {
+      // Tetap buka sheet menggunakan data ringkasan sambil memberi tahu pengguna
+      debugPrint('Gagal memuat detail penjualan #$id: $e\n$st');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+                'Rincian lengkap gagal dimuat, menampilkan ringkasan transaksi.'),
+          ),
+        );
+      }
+    }
 
     if (!mounted) return;
     await showModalBottomSheet<void>(

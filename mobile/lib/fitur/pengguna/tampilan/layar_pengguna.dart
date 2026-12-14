@@ -260,8 +260,27 @@ class _LayarPenggunaState extends ConsumerState<LayarPengguna> {
                                             ));
                                         if (context.mounted) {
                                           Navigator.pop(context);
+                                          ScaffoldMessenger.of(context)
+                                              .showSnackBar(
+                                            const SnackBar(
+                                              content: Text(
+                                                  'Kata sandi berhasil direset.'),
+                                            ),
+                                          );
                                         }
-                                      } on GalatApi catch (_) {}
+                                      } catch (e, st) {
+                                        debugPrint(
+                                            'Gagal reset sandi pengguna: $e\n$st');
+                                        if (context.mounted) {
+                                          final msg = e is GalatApi
+                                              ? e.pesan
+                                              : 'Gagal mereset kata sandi.';
+                                          ScaffoldMessenger.of(context)
+                                              .showSnackBar(
+                                            SnackBar(content: Text(msg)),
+                                          );
+                                        }
+                                      }
                                     },
                                   ),
                                 ],

@@ -294,7 +294,16 @@ class _LayarBuatPengajuanState extends ConsumerState<LayarBuatPengajuan> {
               (resB.data['data'] as List).cast<Map<String, dynamic>>();
         });
       }
-    } catch (_) {}
+    } catch (e, st) {
+      debugPrint('Gagal memuat daftar pemasok/barang pengajuan: $e\n$st');
+      if (mounted) {
+        setState(() {
+          _pesanGalat = e is GalatApi
+              ? e.pesan
+              : 'Gagal memuat daftar obat & pemasok. Coba lagi.';
+        });
+      }
+    }
   }
 
   Future<void> _muatBatchBarang(int barangId) async {
@@ -316,7 +325,16 @@ class _LayarBuatPengajuanState extends ConsumerState<LayarBuatPengajuan> {
           }
         });
       }
-    } catch (_) {}
+    } catch (e, st) {
+      debugPrint('Gagal memuat batch obat $barangId: $e\n$st');
+      if (mounted) {
+        setState(() {
+          _pesanGalat = e is GalatApi
+              ? e.pesan
+              : 'Gagal memuat daftar batch obat.';
+        });
+      }
+    }
   }
 
   @override
@@ -707,9 +725,20 @@ class _LayarDetailPengajuanState extends ConsumerState<LayarDetailPengajuan> {
           if (mounted && img.data != null) {
             setState(() => _fotoBukti = Uint8List.fromList(img.data!));
           }
-        } catch (_) {}
+        } catch (e) {
+          // Foto bukti gagal dimuat; detail pengajuan tetap ditampilkan
+          debugPrint('Gagal memuat foto bukti pengajuan: $e');
+        }
       }
-    } catch (_) {
+    } catch (e, st) {
+      debugPrint('Gagal memuat detail pengajuan: $e\n$st');
+      if (mounted) {
+        setState(() {
+          _pesanGalat = e is GalatApi
+              ? e.pesan
+              : 'Gagal memuat detail pengajuan. Coba lagi.';
+        });
+      }
     } finally {
       if (mounted) setState(() => _memuat = false);
     }

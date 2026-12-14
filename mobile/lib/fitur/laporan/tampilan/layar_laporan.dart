@@ -8,6 +8,7 @@ import '../../../app/komponen.dart';
 import '../../../app/komponen_v2.dart';
 import '../../../app/token.dart';
 import '../../../inti/format.dart';
+import '../../../inti/galat.dart';
 import '../../../inti/klien_api.dart';
 import '../../keuangan/tampilan/layar_keuangan.dart';
 import '../../near_expired/tampilan/layar_near_expired.dart';
@@ -49,7 +50,10 @@ class _LayarBerandaPemilikState extends ConsumerState<LayarBerandaPemilik> {
       try {
         final resIns = await k.kirim(() => k.dio.get('/ai/insight'));
         ins = resIns.data['data'] as Map<String, dynamic>?;
-      } catch (_) {}
+      } catch (e) {
+        // AI insight bersifat opsional; laporan utama tetap tampil walau AI gagal
+        debugPrint('AI insight opsional gagal dimuat: $e');
+      }
       if (mounted) {
         setState(() {
           _data = res.data['data'] as Map<String, dynamic>;
@@ -1008,6 +1012,8 @@ class _LayarPantauBulananState extends ConsumerState<LayarPantauBulanan> {
   List<Map<String, dynamic>> _apotekList = [];
   int? _apotekId;
   List<Map<String, dynamic>> _laporanList = [];
+  bool _memuat = true;
+  String? _galat;
 
   @override
   void initState() {
@@ -1016,30 +1022,63 @@ class _LayarPantauBulananState extends ConsumerState<LayarPantauBulanan> {
   }
 
   Future<void> _muatApotek() async {
+    if (mounted) {
+      setState(() {
+        _memuat = true;
+        _galat = null;
+      });
+    }
     try {
       final k = ref.read(klienApiProvider);
       final res = await k.kirim(() => k.dio.get('/pantau/apotek'));
       final list = (res.data['data'] as List).cast<Map<String, dynamic>>();
-      if (mounted && list.isNotEmpty) {
+      if (mounted) {
         setState(() {
           _apotekList = list;
-          _apotekId = (list.first['id'] as num).toInt();
+          _apotekId = list.isNotEmpty ? (list.first['id'] as num).toInt() : null;
         });
-        await _muatLaporan();
+        if (_apotekId != null) {
+          await _muatLaporan();
+        }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      debugPrint('Gagal memuat daftar apotek pantau: $e\n$st');
+      if (mounted) {
+        setState(() {
+          _galat = e is GalatApi
+              ? e.pesan
+              : 'Gagal memuat data apotek pantau. Coba lagi.';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _memuat = false);
+    }
   }
 
   Future<void> _muatLaporan() async {
     if (_apotekId == null) return;
-    final k = ref.read(klienApiProvider);
-    final res = await k.kirim(
-      () => k.dio
-          .get('/laporan-bulanan', queryParameters: {'apotek_id': _apotekId}),
-    );
-    if (mounted) {
-      setState(() => _laporanList =
-          (res.data['data'] as List).cast<Map<String, dynamic>>());
+    try {
+      final k = ref.read(klienApiProvider);
+      final res = await k.kirim(
+        () => k.dio
+            .get('/laporan-bulanan', queryParameters: {'apotek_id': _apotekId}),
+      );
+      if (mounted) {
+        setState(() {
+          _laporanList =
+              (res.data['data'] as List).cast<Map<String, dynamic>>();
+          _galat = null;
+        });
+      }
+    } catch (e, st) {
+      debugPrint('Gagal memuat laporan bulanan: $e\n$st');
+      if (mounted) {
+        setState(() {
+          _galat = e is GalatApi
+              ? e.pesan
+              : 'Gagal memuat daftar laporan bulanan. Coba lagi.';
+        });
+      }
     }
   }
 
@@ -1047,32 +1086,50 @@ class _LayarPantauBulananState extends ConsumerState<LayarPantauBulanan> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Apotek Pantau & Laporan Bulanan')),
-      body: ListView(
-        padding: const EdgeInsets.all(TokenJarak.j4),
-        children: [
-          if (_apotekList.isNotEmpty)
-            DropdownButtonFormField<int>(
-              initialValue: _apotekId,
-              decoration: const InputDecoration(labelText: 'Pilih Apotek'),
-              items: _apotekList
-                  .map((a) => DropdownMenuItem<int>(
-                        value: (a['id'] as num).toInt(),
-                        child: Text('${a['nama']} (${a['kode']})'),
-                      ))
-                  .toList(),
-              onChanged: (v) {
-                setState(() => _apotekId = v);
-                _muatLaporan();
-              },
-            ),
-          const SizedBox(height: TokenJarak.j4),
-          ..._laporanList.map((l) => ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text('Periode ${l['periode']}'),
-                trailing: LencanaStatusPos(status: l['status'] as String),
-              )),
-        ],
-      ),
+      body: _memuat
+          ? const Center(child: CircularProgressIndicator())
+          : _galat != null && _apotekList.isEmpty
+              ? ErrorState(pesan: _galat!, onCobaLagi: _muatApotek)
+              : ListView(
+                  padding: const EdgeInsets.all(TokenJarak.j4),
+                  children: [
+                    if (_galat != null) ...[
+                      PesanPos(jenis: JenisPesan.bahaya, teks: _galat!),
+                      const SizedBox(height: TokenJarak.j3),
+                    ],
+                    if (_apotekList.isNotEmpty)
+                      DropdownButtonFormField<int>(
+                        initialValue: _apotekId,
+                        decoration:
+                            const InputDecoration(labelText: 'Pilih Apotek'),
+                        items: _apotekList
+                            .map((a) => DropdownMenuItem<int>(
+                                  value: (a['id'] as num).toInt(),
+                                  child: Text('${a['nama']} (${a['kode']})'),
+                                ))
+                            .toList(),
+                        onChanged: (v) {
+                          setState(() => _apotekId = v);
+                          _muatLaporan();
+                        },
+                      ),
+                    const SizedBox(height: TokenJarak.j4),
+                    if (_laporanList.isEmpty)
+                      const EmptyState(
+                        ikon: LucideIcons.fileSpreadsheet,
+                        judul: 'Belum ada laporan bulanan',
+                        keterangan:
+                            'Laporan bulanan otomatis muncul setelah ada transaksi atau periode yang ditutup.',
+                      )
+                    else
+                      ..._laporanList.map((l) => ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text('Periode ${l['periode']}'),
+                            trailing: LencanaStatusPos(
+                                status: l['status'] as String),
+                          )),
+                  ],
+                ),
     );
   }
 }
