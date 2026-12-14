@@ -574,7 +574,7 @@ class AdapterLokalPos implements HttpClientAdapter {
         return _json({'data': <dynamic>[]});
       }
       if (method == 'POST' && path == '/lampiran') {
-        return await _handleUnggahLampiran(apotekId, options.data);
+        return await _handleUnggahLampiran(apotekId, options, requestStream);
       }
       final mLamp = RegExp(r'^/lampiran/([^/]+)$').firstMatch(path);
       if (method == 'GET' && mLamp != null) {
@@ -3122,13 +3122,16 @@ class AdapterLokalPos implements HttpClientAdapter {
       await db.customStatement('UPDATE apotek SET nama = ? WHERE id = ?', [body['nama'], apotekId]);
     }
     int? boolToInt(dynamic v) => v == null ? null : (v == true || v == 1 ? 1 : 0);
+    final hapusQris = body.containsKey('qris_lampiran_id') &&
+        (body['qris_lampiran_id'] == null ||
+            body['qris_lampiran_id'].toString().trim().isEmpty);
     await db.customStatement(
       '''UPDATE pengaturan_apotek
          SET batas_near_expired_hari = COALESCE(?, batas_near_expired_hari),
              laporan_bulanan_tanggal = COALESCE(?, laporan_bulanan_tanggal),
              kepala_struk = COALESCE(?, kepala_struk),
              kaki_struk = COALESCE(?, kaki_struk),
-             qris_lampiran_id = COALESCE(?, qris_lampiran_id),
+             qris_lampiran_id = CASE WHEN ? = 1 THEN NULL ELSE COALESCE(?, qris_lampiran_id) END,
              bank_nama = COALESCE(?, bank_nama),
              bank_nomor_rekening = COALESCE(?, bank_nomor_rekening),
              bank_atas_nama = COALESCE(?, bank_atas_nama),
@@ -3150,7 +3153,8 @@ class AdapterLokalPos implements HttpClientAdapter {
         body['laporan_bulanan_tanggal'],
         body['kepala_struk'],
         body['kaki_struk'],
-        body['qris_lampiran_id'],
+        hapusQris ? 1 : 0,
+        hapusQris ? null : body['qris_lampiran_id'],
         body['bank_nama'],
         body['bank_nomor_rekening'],
         body['bank_atas_nama'],
@@ -3332,22 +3336,135 @@ class AdapterLokalPos implements HttpClientAdapter {
     return _json({'data': {'id': id}}, 201);
   }
 
-  Future<ResponseBody> _handleUnggahLampiran(int apotekId, dynamic data) async {
+  static const int _maksUkuranLampiranBytes = 5 * 1024 * 1024; // 5 MB
+
+  /// Deteksi tipe MIME gambar sebenarnya dari magic bytes (bukan ekstensi nama berkas).
+  static String? _deteksiMimeGambar(Uint8List bytes) {
+    if (bytes.length < 4) return null;
+    // PNG: 89 50 4E 47
+    if (bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47) {
+      return 'image/png';
+    }
+    // JPEG: FF D8 FF
+    if (bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF) {
+      return 'image/jpeg';
+    }
+    // WebP: RIFF....WEBP
+    if (bytes.length >= 12 &&
+        bytes[0] == 0x52 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46 &&
+        bytes[3] == 0x46 &&
+        bytes[8] == 0x57 &&
+        bytes[9] == 0x45 &&
+        bytes[10] == 0x42 &&
+        bytes[11] == 0x50) {
+      return 'image/webp';
+    }
+    return null;
+  }
+
+  /// Cari urutan byte [needle] di dalam [haystack] mulai indeks [start].
+  static int _indexOfBytes(Uint8List haystack, List<int> needle, [int start = 0]) {
+    if (needle.isEmpty || start < 0 || start + needle.length > haystack.length) return -1;
+    for (int i = start; i <= haystack.length - needle.length; i++) {
+      bool cocok = true;
+      for (int j = 0; j < needle.length; j++) {
+        if (haystack[i + j] != needle[j]) {
+          cocok = false;
+          break;
+        }
+      }
+      if (cocok) return i;
+    }
+    return -1;
+  }
+
+  Future<ResponseBody> _handleUnggahLampiran(
+    int apotekId,
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+  ) async {
     final id = _uuid.v4();
     String jenis = 'faktur';
     String nama = 'lampiran.jpg';
     Uint8List bytes = Uint8List(0);
+
+    final data = options.data;
     if (data is FormData) {
       for (final f in data.fields) {
         if (f.key == 'jenis') jenis = f.value;
       }
       if (data.files.isNotEmpty) {
-        final mf = data.files.first.value;
-        nama = mf.filename ?? nama;
-        final chunks = await mf.finalize().toList();
-        bytes = Uint8List.fromList(chunks.expand((c) => c).toList());
+        nama = data.files.first.value.filename ?? nama;
       }
     }
+
+    // Baca byte langsung dari requestStream (karena Dio sudah mem-finalize FormData ke requestStream!)
+    if (requestStream != null) {
+      final rawChunks = await requestStream.toList();
+      final rawBody = Uint8List.fromList(rawChunks.expand((c) => c).toList());
+      String? boundary;
+      if (data is FormData) {
+        boundary = data.boundary;
+      } else {
+        final ct = options.contentType ?? options.headers[Headers.contentTypeHeader]?.toString() ?? '';
+        final m = RegExp(r'boundary=([^;\s]+)').firstMatch(ct);
+        boundary = m?.group(1);
+      }
+
+      if (boundary != null && boundary.isNotEmpty) {
+        final sep = utf8.encode('--$boundary');
+        final crlf2 = [13, 10, 13, 10];
+        int pos = _indexOfBytes(rawBody, sep, 0);
+        while (pos >= 0) {
+          final partStart = pos + sep.length;
+          if (partStart + 2 <= rawBody.length &&
+              rawBody[partStart] == 45 &&
+              rawBody[partStart + 1] == 45) {
+            break; // --boundary-- akhir multipart
+          }
+          final nextPos = _indexOfBytes(rawBody, sep, partStart);
+          if (nextPos < 0) break;
+          final headerEnd = _indexOfBytes(rawBody, crlf2, partStart);
+          if (headerEnd > partStart && headerEnd < nextPos) {
+            final headerStr = utf8.decode(rawBody.sublist(partStart, headerEnd), allowMalformed: true);
+            var bodyEnd = nextPos;
+            if (bodyEnd >= 2 && rawBody[bodyEnd - 2] == 13 && rawBody[bodyEnd - 1] == 10) {
+              bodyEnd -= 2;
+            }
+            final partBytes = rawBody.sublist(headerEnd + 4, bodyEnd);
+            if (headerStr.contains('filename=')) {
+              bytes = partBytes;
+              final fn = RegExp(r'filename="([^"]+)"').firstMatch(headerStr);
+              if (fn != null) nama = fn.group(1)!;
+            } else if (headerStr.contains('name="jenis"')) {
+              jenis = utf8.decode(partBytes, allowMalformed: true).trim();
+            }
+          }
+          pos = nextPos;
+        }
+      }
+    }
+
+    if (jenis != 'faktur' && jenis != 'bukti_pengurangan' && jenis != 'qris') {
+      return _galat(400, 'VALIDASI_GAGAL', 'Jenis lampiran tidak valid.');
+    }
+    if (bytes.isEmpty) {
+      return _galat(400, 'BERKAS_KOSONG', 'Berkas gambar kosong atau gagal dibaca.');
+    }
+    if (bytes.length > _maksUkuranLampiranBytes) {
+      return _galat(413, 'BERKAS_TERLALU_BESAR', 'Ukuran gambar maksimal 5 MB.');
+    }
+    final mime = _deteksiMimeGambar(bytes);
+    if (mime == null) {
+      return _galat(
+        400,
+        'FORMAT_TIDAK_DIDUKUNG',
+        'Berkas bukan gambar yang didukung. Gunakan format PNG, JPG, atau WebP.',
+      );
+    }
+
     await db.customInsert(
       'INSERT INTO lampiran (id, apotek_id, jenis, nama_berkas, tipe_mime, data_base64, dibuat_pada) VALUES (?, ?, ?, ?, ?, ?, ?)',
       variables: [
@@ -3355,11 +3472,11 @@ class AdapterLokalPos implements HttpClientAdapter {
         Variable.withInt(apotekId),
         Variable.withString(jenis),
         Variable.withString(nama),
-        Variable.withString('image/jpeg'),
+        Variable.withString(mime),
         Variable.withString(base64Encode(bytes)),
         Variable.withString(_sekarang().toIso8601String()),
       ],
     );
-    return _json({'data': {'id': id}}, 201);
+    return _json({'data': {'id': id, 'tipe_mime': mime, 'ukuran': bytes.length}}, 201);
   }
 }

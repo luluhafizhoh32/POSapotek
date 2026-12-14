@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import '../logika/sandi_lokal.dart';
@@ -8,7 +9,8 @@ import 'mesin_lokal_exec_web.dart'
     if (dart.library.io) 'mesin_lokal_exec_native.dart' as exec_impl;
 
 /// Database SQLite lokal penuh untuk Mode Lokal (Offline Tanpa Server).
-/// Mencerminkan tabel inti PostgreSQL 0001–0011 beserta CHECK constraints.
+/// Mencerminkan tabel inti PostgreSQL 0001–0015 beserta CHECK constraints,
+/// dengan migrasi berversi (onUpgrade) + pemeriksaan skema otomatis via PRAGMA table_info.
 class MesinLokalDb extends GeneratedDatabase {
   MesinLokalDb(super.executor);
 
@@ -16,7 +18,15 @@ class MesinLokalDb extends GeneratedDatabase {
       MesinLokalDb(exec_impl.buatExecutorBerkas());
   factory MesinLokalDb.memori() => MesinLokalDb(exec_impl.buatExecutorMemori());
 
-  static const int versiSkemaSaatIni = 1;
+  /// Versi skema lokal:
+  /// - v1: skema dasar (apotek, barang, penjualan, penerimaan, opname, jurnal)
+  /// - v2: QRIS & rekening bank di pengaturan_apotek + rebuild lampiran CHECK ('qris')
+  /// - v3: pajak PKP/PPh Final, pemasok.status_pkp, 5 akun pajak COA, format resep terstruktur
+  /// - v4: riwayat tarif_pajak dinamis + snapshot tarif pada penjualan & penerimaan
+  static const int versiSkemaSaatIni = 4;
+
+  /// Catatan hasil migrasi/pemeriksaan skema terakhir untuk diagnostik & log.
+  final List<String> logMigrasi = [];
 
   @override
   int get schemaVersion => versiSkemaSaatIni;
@@ -28,14 +38,34 @@ class MesinLokalDb extends GeneratedDatabase {
   MigrationStrategy get migration => MigrationStrategy(
         onCreate: (m) async {
           await _buatSemuaTabel();
+          await _catatLogMigrasi('Skema lokal v$versiSkemaSaatIni dibuat baru.');
         },
         onUpgrade: (m, from, to) async {
-          await _buatSemuaTabel();
+          await _catatLogMigrasi('Memulai migrasi database lokal v$from -> v$to...');
+          if (from < 2) {
+            await _migrasiV2QrisRekening();
+          }
+          if (from < 3) {
+            await _migrasiV3PajakPemasok();
+          }
+          if (from < 4) {
+            await _migrasiV4TarifPajak();
+          }
+          await periksaDanLengkapiSkema();
+          await _catatLogMigrasi('Migrasi database lokal v$from -> v$to selesai.');
+        },
+        beforeOpen: (details) async {
+          await periksaDanLengkapiSkema();
         },
       );
 
-  Future<void> _buatSemuaTabel() async {
-    const ddl = <String>[
+  Future<void> _catatLogMigrasi(String pesan) async {
+    logMigrasi.add(pesan);
+    debugPrint('[PharmaPOS DB] $pesan');
+  }
+
+  /// Definisi DDL kanonik seluruh tabel (sumber kebenaran tunggal untuk CREATE TABLE & PRAGMA self-check).
+  static const List<String> _ddlKanonik = <String>[
       '''CREATE TABLE IF NOT EXISTS apotek (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         uuid TEXT NOT NULL UNIQUE,
@@ -106,6 +136,7 @@ class MesinLokalDb extends GeneratedDatabase {
         harga_jual INTEGER NOT NULL CHECK (harga_jual >= 0),
         stok_minimum INTEGER NOT NULL DEFAULT 10 CHECK (stok_minimum >= 0),
         pemasok_utama_id INTEGER,
+        lokasi_rak TEXT,
         aktif INTEGER NOT NULL DEFAULT 1
       )''',
       '''CREATE TABLE IF NOT EXISTS batch_barang (
@@ -138,6 +169,13 @@ class MesinLokalDb extends GeneratedDatabase {
         cara_bayar TEXT NOT NULL,
         total INTEGER NOT NULL CHECK (total >= 0),
         total_hpp INTEGER NOT NULL CHECK (total_hpp >= 0),
+        dpp_nilai_lain INTEGER NOT NULL DEFAULT 0,
+        ppn_nominal INTEGER NOT NULL DEFAULT 0,
+        status_pkp_saat_transaksi INTEGER NOT NULL DEFAULT 0,
+        tarif_ppn_persen REAL NOT NULL DEFAULT 12,
+        dpp_pembilang INTEGER NOT NULL DEFAULT 11,
+        dpp_penyebut INTEGER NOT NULL DEFAULT 12,
+        dasar_hukum_ppn TEXT DEFAULT 'PMK 131/2024',
         uang_diterima INTEGER,
         kembalian INTEGER,
         referensi_pembayaran TEXT,
@@ -193,6 +231,10 @@ class MesinLokalDb extends GeneratedDatabase {
         tanggal_faktur TEXT NOT NULL,
         waktu TEXT NOT NULL,
         total INTEGER NOT NULL CHECK (total >= 0),
+        ppn_masukan INTEGER NOT NULL DEFAULT 0,
+        tarif_ppn_persen REAL NOT NULL DEFAULT 12,
+        dpp_pembilang INTEGER NOT NULL DEFAULT 11,
+        dpp_penyebut INTEGER NOT NULL DEFAULT 12,
         lampiran_id TEXT,
         dibuat_oleh INTEGER NOT NULL
       )''',
@@ -347,38 +389,207 @@ class MesinLokalDb extends GeneratedDatabase {
         akun_kode TEXT NOT NULL,
         nominal_anggaran INTEGER NOT NULL
       )''',
+      '''CREATE TABLE IF NOT EXISTS tarif_pajak (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        apotek_id INTEGER NOT NULL,
+        jenis TEXT NOT NULL CHECK (jenis IN ('ppn','pph_final')),
+        tarif_persen REAL NOT NULL CHECK (tarif_persen >= 0),
+        dpp_pembilang INTEGER NOT NULL DEFAULT 1,
+        dpp_penyebut INTEGER NOT NULL DEFAULT 1,
+        batas_bebas_tahunan_op INTEGER NOT NULL DEFAULT 500000000,
+        batas_omzet_umkm INTEGER NOT NULL DEFAULT 4800000000,
+        berlaku_mulai TEXT NOT NULL,
+        dasar_hukum TEXT NOT NULL,
+        catatan TEXT,
+        dibuat_oleh INTEGER,
+        dibuat_pada TEXT NOT NULL,
+        UNIQUE(apotek_id, jenis, berlaku_mulai)
+      )''',
     ];
-    for (final sql in ddl) {
+
+  Future<void> _buatSemuaTabel() async {
+    for (final sql in _ddlKanonik) {
       await customStatement(sql);
-    }
-    for (final alter in const [
-      'ALTER TABLE penjualan ADD COLUMN resep_nomor TEXT',
-      'ALTER TABLE penjualan ADD COLUMN resep_pasien TEXT',
-      'ALTER TABLE penjualan ADD COLUMN resep_dokter TEXT',
-      'ALTER TABLE penjualan ADD COLUMN dpp_nilai_lain INTEGER NOT NULL DEFAULT 0',
-      'ALTER TABLE penjualan ADD COLUMN ppn_nominal INTEGER NOT NULL DEFAULT 0',
-      'ALTER TABLE penjualan ADD COLUMN status_pkp_saat_transaksi INTEGER NOT NULL DEFAULT 0',
-      'ALTER TABLE penerimaan ADD COLUMN ppn_masukan INTEGER NOT NULL DEFAULT 0',
-      'ALTER TABLE pemasok ADD COLUMN status_pkp INTEGER NOT NULL DEFAULT 1',
-      'ALTER TABLE pengaturan_apotek ADD COLUMN status_pkp INTEGER NOT NULL DEFAULT 0',
-      'ALTER TABLE pengaturan_apotek ADD COLUMN npwp TEXT',
-      'ALTER TABLE pengaturan_apotek ADD COLUMN nama_pkp TEXT',
-      'ALTER TABLE pengaturan_apotek ADD COLUMN harga_termasuk_ppn INTEGER NOT NULL DEFAULT 1',
-      'ALTER TABLE pengaturan_apotek ADD COLUMN tarif_ppn_persen INTEGER NOT NULL DEFAULT 12',
-      'ALTER TABLE pengaturan_apotek ADD COLUMN dpp_pembilang INTEGER NOT NULL DEFAULT 11',
-      'ALTER TABLE pengaturan_apotek ADD COLUMN dpp_penyebut INTEGER NOT NULL DEFAULT 12',
-      "ALTER TABLE pengaturan_apotek ADD COLUMN tanggal_berlaku_ppn TEXT DEFAULT '2025-01-01'",
-      'ALTER TABLE pengaturan_apotek ADD COLUMN pph_final_aktif INTEGER NOT NULL DEFAULT 1',
-      "ALTER TABLE pengaturan_apotek ADD COLUMN bentuk_usaha TEXT NOT NULL DEFAULT 'pt_perorangan'",
-      'ALTER TABLE pengaturan_apotek ADD COLUMN nama_apj TEXT',
-      'ALTER TABLE pengaturan_apotek ADD COLUMN nomor_sipa TEXT',
-    ]) {
-      try {
-        await customStatement(alter);
-      } catch (_) {}
     }
     await migrasikanFormatResepLama();
     await pastikanAkunPajakTersedia();
+    await pastikanTarifPajakBawaanTersedia();
+  }
+
+  Future<void> _migrasiV2QrisRekening() async {
+    await _bangunUlangLampiranJikaPerlu();
+  }
+
+  Future<void> _migrasiV3PajakPemasok() async {
+    await migrasikanFormatResepLama();
+    await pastikanAkunPajakTersedia();
+  }
+
+  Future<void> _migrasiV4TarifPajak() async {
+    await customStatement(_ddlKanonik.last);
+    await pastikanTarifPajakBawaanTersedia();
+  }
+
+  static String? _ekstrakNamaTabel(String ddl) {
+    final m = RegExp(
+      r'CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([a-zA-Z_][a-zA-Z0-9_]*)',
+      caseSensitive: false,
+    ).firstMatch(ddl);
+    return m?.group(1);
+  }
+
+  static List<({String nama, String definisiAlter})> _ekstrakKolomDariDdl(String ddl) {
+    final start = ddl.indexOf('(');
+    final end = ddl.lastIndexOf(')');
+    if (start < 0 || end <= start) return const [];
+    final isi = ddl.substring(start + 1, end);
+
+    final bagian = <String>[];
+    int kedalaman = 0;
+    bool dalamKutip = false;
+    int awal = 0;
+    for (int i = 0; i < isi.length; i++) {
+      final ch = isi[i];
+      if (ch == "'") {
+        dalamKutip = !dalamKutip;
+      } else if (!dalamKutip) {
+        if (ch == '(') {
+          kedalaman++;
+        } else if (ch == ')') {
+          kedalaman--;
+        } else if (ch == ',' && kedalaman == 0) {
+          bagian.add(isi.substring(awal, i).trim());
+          awal = i + 1;
+        }
+      }
+    }
+    final sisa = isi.substring(awal).trim();
+    if (sisa.isNotEmpty) bagian.add(sisa);
+
+    final hasil = <({String nama, String definisiAlter})>[];
+    for (final b in bagian) {
+      final upper = b.toUpperCase();
+      if (upper.startsWith('PRIMARY KEY') ||
+          upper.startsWith('UNIQUE') ||
+          upper.startsWith('CHECK') ||
+          upper.startsWith('FOREIGN KEY') ||
+          upper.startsWith('CONSTRAINT')) {
+        continue;
+      }
+      final m = RegExp(r'^([a-zA-Z_][a-zA-Z0-9_]*)\s+(.+)$', dotAll: true).firstMatch(b);
+      if (m == null) continue;
+      final nama = m.group(1)!;
+      var def = m.group(2)!.trim();
+      def = def.replaceAll(RegExp(r'\bPRIMARY\s+KEY(?:\s+AUTOINCREMENT)?', caseSensitive: false), '');
+      def = def.replaceAll(RegExp(r'\bUNIQUE\b', caseSensitive: false), '');
+      def = def.trim();
+      if (RegExp(r'\bNOT\s+NULL\b', caseSensitive: false).hasMatch(def) &&
+          !RegExp(r'\bDEFAULT\b', caseSensitive: false).hasMatch(def)) {
+        if (def.toUpperCase().startsWith('INTEGER') || def.toUpperCase().startsWith('REAL')) {
+          def = '$def DEFAULT 0';
+        } else {
+          def = "$def DEFAULT ''";
+        }
+      }
+      hasil.add((nama: nama, definisiAlter: def));
+    }
+    return hasil;
+  }
+
+  /// Bangun ulang tabel `lampiran` di dalam transaksi jika CHECK constraint lama belum mengizinkan 'qris'.
+  Future<void> _bangunUlangLampiranJikaPerlu() async {
+    final rows = await customSelect(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'lampiran'",
+    ).get();
+    if (rows.isEmpty) return;
+    final sqlLama = rows.first.readNullable<String>('sql') ?? '';
+    if (sqlLama.contains("'qris'")) return;
+
+    await transaction(() async {
+      await customStatement('DROP TABLE IF EXISTS lampiran_migrasi_baru');
+      await customStatement('''CREATE TABLE lampiran_migrasi_baru (
+        id TEXT PRIMARY KEY,
+        apotek_id INTEGER NOT NULL,
+        jenis TEXT NOT NULL CHECK (jenis IN ('faktur','bukti_pengurangan','qris')),
+        nama_berkas TEXT NOT NULL,
+        tipe_mime TEXT NOT NULL,
+        data_base64 TEXT NOT NULL,
+        dibuat_pada TEXT NOT NULL
+      )''');
+      await customStatement('''INSERT INTO lampiran_migrasi_baru
+        (id, apotek_id, jenis, nama_berkas, tipe_mime, data_base64, dibuat_pada)
+        SELECT id, apotek_id, jenis, nama_berkas, tipe_mime, data_base64, dibuat_pada
+        FROM lampiran''');
+      await customStatement('DROP TABLE lampiran');
+      await customStatement('ALTER TABLE lampiran_migrasi_baru RENAME TO lampiran');
+    });
+    await _catatLogMigrasi("Tabel 'lampiran' dibangun ulang agar mendukung jenis 'qris' (data lama dipertahankan).");
+  }
+
+  /// Pemeriksaan otomatis skema setiap aplikasi dibuka:
+  /// 1. Pastikan seluruh tabel di `_ddlKanonik` ada.
+  /// 2. Bangun ulang tabel `lampiran` bila CHECK constraint lama belum mengizinkan 'qris'.
+  /// 3. Bandingkan `PRAGMA table_info` tiap tabel terhadap DDL kanonik; kolom yang hilang ditambah otomatis.
+  /// 4. Migrasikan resep lama, akun pajak COA, dan tarif pajak bawaan.
+  Future<void> periksaDanLengkapiSkema() async {
+    for (final sql in _ddlKanonik) {
+      await customStatement(sql);
+    }
+
+    await _bangunUlangLampiranJikaPerlu();
+
+    for (final sql in _ddlKanonik) {
+      final namaTabel = _ekstrakNamaTabel(sql);
+      if (namaTabel == null) continue;
+      final kolomDiharapkan = _ekstrakKolomDariDdl(sql);
+      final infoRows = await customSelect('PRAGMA table_info($namaTabel)').get();
+      final kolomAda = infoRows.map((r) => r.read<String>('name').toLowerCase()).toSet();
+
+      for (final kol in kolomDiharapkan) {
+        if (!kolomAda.contains(kol.nama.toLowerCase())) {
+          final alterSql = 'ALTER TABLE $namaTabel ADD COLUMN ${kol.nama} ${kol.definisiAlter}';
+          await customStatement(alterSql);
+          await _catatLogMigrasi('Menambahkan kolom $namaTabel.${kol.nama}');
+        }
+      }
+    }
+
+    await migrasikanFormatResepLama();
+    await pastikanAkunPajakTersedia();
+    await pastikanTarifPajakBawaanTersedia();
+  }
+
+  /// Pastikan setiap apotek memiliki tarif pajak bawaan di tabel `tarif_pajak`.
+  Future<void> pastikanTarifPajakBawaanTersedia() async {
+    final apoteks = await customSelect('SELECT id FROM apotek').get();
+    final nowIso = DateTime.now().toIso8601String();
+    for (final a in apoteks) {
+      final aId = a.read<int>('id');
+      final cekPpn = await customSelect(
+        "SELECT COUNT(*) AS c FROM tarif_pajak WHERE apotek_id = ? AND jenis = 'ppn'",
+        variables: [Variable.withInt(aId)],
+      ).get();
+      if (cekPpn.first.read<int>('c') == 0) {
+        await customStatement(
+          '''INSERT OR IGNORE INTO tarif_pajak
+             (apotek_id, jenis, tarif_persen, dpp_pembilang, dpp_penyebut, batas_bebas_tahunan_op, batas_omzet_umkm, berlaku_mulai, dasar_hukum, catatan, dibuat_pada)
+             VALUES (?, 'ppn', 12, 11, 12, 0, 4800000000, '2025-01-01', 'PMK 131/2024', 'Tarif PPN 12% dengan DPP Nilai Lain 11/12 (efektif 11%)', ?)''',
+          [aId, nowIso],
+        );
+      }
+      final cekPph = await customSelect(
+        "SELECT COUNT(*) AS c FROM tarif_pajak WHERE apotek_id = ? AND jenis = 'pph_final'",
+        variables: [Variable.withInt(aId)],
+      ).get();
+      if (cekPph.first.read<int>('c') == 0) {
+        await customStatement(
+          '''INSERT OR IGNORE INTO tarif_pajak
+             (apotek_id, jenis, tarif_persen, dpp_pembilang, dpp_penyebut, batas_bebas_tahunan_op, batas_omzet_umkm, berlaku_mulai, dasar_hukum, catatan, dibuat_pada)
+             VALUES (?, 'pph_final', 0.5, 1, 1, 500000000, 4800000000, '2026-01-01', 'PP 20/2026', 'PPh Final UMKM 0,5% (OP bebas s.d. Rp 500 jt/tahun)', ?)''',
+          [aId, nowIso],
+        );
+      }
+    }
   }
 
   /// Pastikan 5 akun pajak standar (PPN Masukan, Utang PPN Keluaran, Utang PPN,
@@ -403,7 +614,10 @@ class MesinLokalDb extends GeneratedDatabase {
           );
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      debugPrint('[PharmaPOS DB] Gagal memastikan akun pajak: $e\n$st');
+      rethrow;
+    }
   }
 
   /// Migrasi data resep lama yang elemen daftar_obat/peringatan_ai masih berupa teks polos
@@ -649,6 +863,7 @@ class MesinLokalDb extends GeneratedDatabase {
 
       return aId;
     });
+    await pastikanTarifPajakBawaanTersedia();
     if (isiDataDemo) {
       await GeneratorDemoLokal(this).jalankan(
         apotekId: apotekId,
