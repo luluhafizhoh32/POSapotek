@@ -297,6 +297,209 @@
           }
         }
       }
+    },
+    "GET /barang": {
+      "tipe": "array",
+      "elemen": {
+        "id": "number",
+        "kode": "string",
+        "barcode": "string?",
+        "nama": "string",
+        "kategori": "string",
+        "golongan": "string",
+        "satuan": "string",
+        "harga_jual": "number",
+        "stok_minimum": "number",
+        "stok_total": "number",
+        "aktif": "boolean"
+      }
+    },
+    "GET /pemasok": {
+      "tipe": "array",
+      "elemen": {
+        "id": "number",
+        "kode": "string",
+        "nama": "string",
+        "aktif": "boolean",
+        "status_pkp": "boolean"
+      }
+    },
+    "GET /pengguna": {
+      "tipe": "array",
+      "elemen": {
+        "id": "number",
+        "username": "string",
+        "nama_lengkap": "string",
+        "peran": "string",
+        "aktif": "boolean",
+        "wajib_ganti_sandi": "boolean"
+      }
+    },
+    "GET /notifikasi": {
+      "tipe": "array",
+      "elemen": {
+        "id": "number",
+        "judul": "string",
+        "pesan": "string",
+        "dibaca": "boolean",
+        "dibuat_pada": "string"
+      }
+    },
+    "GET /pengaturan": {
+      "tipe": "object",
+      "field": {
+        "apotek": {
+          "tipe": "object",
+          "field": {
+            "kode": "string",
+            "nama": "string"
+          }
+        },
+        "batas_near_expired_hari": "number",
+        "laporan_bulanan_tanggal": "number",
+        "kepala_struk": "string",
+        "kaki_struk": "string",
+        "qris_lampiran_id": "string?",
+        "status_pkp": "boolean",
+        "harga_termasuk_ppn": "boolean",
+        "tarif_ppn_persen": "number",
+        "dpp_pembilang": "number",
+        "dpp_penyebut": "number",
+        "pph_final_aktif": "boolean",
+        "bentuk_usaha": "string"
+      }
+    },
+    "GET /resep-terverifikasi": {
+      "tipe": "array",
+      "elemen": {
+        "id": "number",
+        "nomor_resep": "string",
+        "nama_pasien": "string",
+        "status": "string",
+        "daftar_obat": "array",
+        "peringatan_ai": "array"
+      }
+    },
+    "GET /penjualan": {
+      "tipe": "array",
+      "elemen": {
+        "id": "number",
+        "nomor": "string",
+        "waktu": "string",
+        "cara_bayar": "string",
+        "total": "number",
+        "status_pkp_saat_transaksi": "boolean",
+        "ada_resep": "boolean"
+      }
+    },
+    "GET /penerimaan": {
+      "tipe": "array",
+      "elemen": {
+        "id": "number",
+        "nomor": "string",
+        "nomor_faktur": "string",
+        "tanggal_faktur": "string",
+        "total": "number"
+      }
+    },
+    "GET /opname": {
+      "tipe": "array",
+      "elemen": {
+        "id": "number",
+        "nomor": "string",
+        "waktu": "string",
+        "jumlah_selisih": "number"
+      }
+    },
+    "GET /pengajuan-pengurangan": {
+      "tipe": "array",
+      "elemen": {
+        "id": "number",
+        "nomor": "string",
+        "alasan": "string",
+        "status": "string"
+      }
+    },
+    "GET /surat-pesanan": {
+      "tipe": "array",
+      "elemen": {
+        "id": "number",
+        "nomor": "string",
+        "status": "string"
+      }
+    },
+    "GET /utang-pemasok": {
+      "tipe": "array",
+      "elemen": {
+        "id": "number",
+        "nomor_faktur": "string",
+        "total": "number",
+        "terbayar": "number",
+        "status": "string"
+      }
+    },
+    "GET /batch/fefo": {
+      "tipe": "object",
+      "field": {
+        "items": {
+          "tipe": "array",
+          "elemen": {
+            "batch_id": "number",
+            "barang": {
+              "tipe": "object",
+              "field": {
+                "id": "number",
+                "nama": "string",
+                "golongan": "string"
+              }
+            },
+            "nomor_batch": "string",
+            "stok": "number",
+            "mendekati_kedaluwarsa": "boolean"
+          }
+        }
+      }
+    },
+    "GET /near-expired": {
+      "tipe": "object",
+      "field": {
+        "batas_hari": "number",
+        "tanggal": "string",
+        "mendekati": "array",
+        "sudah_kedaluwarsa": "array"
+      }
+    },
+    "GET /periode": {
+      "tipe": "array",
+      "elemen": {
+        "periode": "string",
+        "status": "string"
+      }
+    },
+    "GET /pantau/apotek": {
+      "tipe": "array",
+      "elemen": {
+        "id": "number",
+        "kode": "string",
+        "nama": "string",
+        "sendiri": "boolean"
+      }
+    },
+    "GET /laporan-bulanan": {
+      "tipe": "array",
+      "elemen": {
+        "periode": "string",
+        "status": "string"
+      }
+    },
+    "GET /jejak-audit": {
+      "tipe": "array",
+      "elemen": {
+        "id": "number",
+        "aksi": "string",
+        "entitas": "string",
+        "waktu": "string"
+      }
     }
   }
 }

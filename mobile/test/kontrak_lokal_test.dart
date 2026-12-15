@@ -9,7 +9,15 @@ import 'package:pharmapos_mobile/data/lokal/mesin_lokal_db.dart';
 
 void _cekTipe(Object? nilai, Object spesifikasi, String jalur) {
   if (spesifikasi is String) {
-    switch (spesifikasi) {
+    final nullable = spesifikasi.endsWith('?');
+    final dasar = nullable ? spesifikasi.substring(0, spesifikasi.length - 1) : spesifikasi;
+    if (nilai == null) {
+      if (!nullable) {
+        fail('$jalur tidak boleh null (wajib bertipe $dasar)');
+      }
+      return;
+    }
+    switch (dasar) {
       case 'string':
         expect(nilai, isA<String>(), reason: '$jalur harus bertipe String');
         break;
@@ -17,7 +25,14 @@ void _cekTipe(Object? nilai, Object spesifikasi, String jalur) {
         expect(nilai, isA<num>(), reason: '$jalur harus bertipe num');
         break;
       case 'boolean':
-        expect(nilai, isA<bool>(), reason: '$jalur harus bertipe bool');
+        // Ketat: angka 0/1 TIDAK boleh lolos sebagai boolean!
+        expect(nilai, isA<bool>(), reason: '$jalur harus bertipe bool (bukan ${nilai.runtimeType})');
+        break;
+      case 'array':
+        expect(nilai, isA<List>(), reason: '$jalur harus bertipe List');
+        break;
+      case 'object':
+        expect(nilai, isA<Map>(), reason: '$jalur harus bertipe Map');
         break;
     }
     return;
@@ -229,6 +244,25 @@ void main() {
         'GET /anggaran': '/anggaran?periode=$periode',
         'GET /aset-tetap': '/aset-tetap',
         'GET /laporan-pajak': '/laporan-pajak?periode=$periode',
+        'GET /tarif-pajak': '/tarif-pajak',
+        'GET /barang': '/barang',
+        'GET /pemasok': '/pemasok',
+        'GET /pengguna': '/pengguna',
+        'GET /notifikasi': '/notifikasi',
+        'GET /pengaturan': '/pengaturan',
+        'GET /resep-terverifikasi': '/resep-terverifikasi',
+        'GET /penjualan': '/penjualan',
+        'GET /penerimaan': '/penerimaan',
+        'GET /opname': '/opname',
+        'GET /pengajuan-pengurangan': '/pengajuan-pengurangan',
+        'GET /surat-pesanan': '/surat-pesanan',
+        'GET /utang-pemasok': '/utang-pemasok',
+        'GET /batch/fefo': '/batch/fefo',
+        'GET /near-expired': '/near-expired',
+        'GET /periode': '/periode',
+        'GET /pantau/apotek': '/pantau/apotek',
+        'GET /laporan-bulanan': '/laporan-bulanan',
+        'GET /jejak-audit': '/jejak-audit',
       };
 
       for (final entry in petaUrl.entries) {
@@ -352,6 +386,29 @@ void main() {
       final detData = det.data['data'] as Map<String, dynamic>;
       expect((detData['resep'] as Map)['nomor_resep'], equals('RSP-VAL-001'));
       expect((detData['resep'] as Map)['nama_dokter'], equals('dr. Dewi'));
+    });
+    test('Validator kontrak menolak angka 1 untuk field boolean & tidak ada cast "as bool" keras di layar fitur', () {
+      expect(
+        () => _cekTipe({'aktif': 1}, {'tipe': 'object', 'field': {'aktif': 'boolean'}}, 'test'),
+        throwsA(isA<TestFailure>()),
+      );
+
+      final dirFitur = Directory('lib/fitur');
+      final pelanggaran = <String>[];
+      for (final f in dirFitur.listSync(recursive: true).whereType<File>()) {
+        if (!f.path.endsWith('.dart')) continue;
+        final lines = f.readAsLinesSync();
+        for (int i = 0; i < lines.length; i++) {
+          if (RegExp(r'\bas bool\b').hasMatch(lines[i])) {
+            pelanggaran.add('${f.path}:${i + 1}: ${lines[i].trim()}');
+          }
+        }
+      }
+      expect(
+        pelanggaran,
+        isEmpty,
+        reason: 'Gunakan bacaBool(...) daripada cast keras "as bool":\n${pelanggaran.join('\n')}',
+      );
     });
   });
 }
