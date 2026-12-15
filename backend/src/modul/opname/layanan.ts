@@ -169,9 +169,12 @@ export async function daftarBatchOpnameLayanan(
       nomor_batch: string;
       tanggal_kedaluwarsa: Date | string;
       stok: number;
+      perlu_cek_opname: boolean;
+      lokasi_rak: string | null;
     }>(
-      `SELECT bb.id AS batch_id, b.id AS barang_id, b.kode, b.nama, b.satuan,
-              bb.nomor_batch, bb.tanggal_kedaluwarsa, bb.stok
+      `SELECT bb.id AS batch_id, b.id AS barang_id, b.kode, b.nama, b.satuan, b.lokasi_rak,
+              bb.nomor_batch, bb.tanggal_kedaluwarsa, bb.stok,
+              COALESCE(bb.perlu_cek_opname, false) AS perlu_cek_opname
        FROM batch_barang bb
        JOIN barang b ON b.id = bb.barang_id
        WHERE bb.stok > 0
@@ -186,9 +189,11 @@ export async function daftarBatchOpnameLayanan(
         kode: r.kode,
         nama: r.nama,
         satuan: r.satuan,
+        lokasi_rak: r.lokasi_rak,
       },
       nomor_batch: r.nomor_batch,
       tanggal_kedaluwarsa: Jam.keTanggalWib(r.tanggal_kedaluwarsa),
+      perlu_cek_opname: Boolean(r.perlu_cek_opname),
       ...(denganStok ? { stok_sistem: r.stok } : {}),
     }));
   });

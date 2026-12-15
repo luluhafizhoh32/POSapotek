@@ -11,6 +11,7 @@ import '../../../inti/aturan_isian.dart';
 import '../../../inti/format.dart';
 import '../../../inti/galat.dart';
 import '../../../inti/klien_api.dart';
+import '../../../inti/konversi.dart';
 
 enum _TahapOpname { menghitung, tinjauan, hasil }
 
@@ -21,6 +22,8 @@ class _BatchOpnameItem {
   final String nomorBatch;
   final String tanggalKedaluwarsa;
   final int? stokSistem;
+  final bool perluCekOpname;
+  final String? lokasiRak;
   int? stokFisik;
 
   _BatchOpnameItem({
@@ -30,6 +33,8 @@ class _BatchOpnameItem {
     required this.nomorBatch,
     required this.tanggalKedaluwarsa,
     this.stokSistem,
+    this.perluCekOpname = false,
+    this.lokasiRak,
   });
 }
 
@@ -132,6 +137,8 @@ class _LayarOpnameState extends ConsumerState<LayarOpname> {
               nomorBatch: '${b['nomor_batch']}',
               tanggalKedaluwarsa: '${b['tanggal_kedaluwarsa']}',
               stokSistem: (b['stok_sistem'] as num?)?.toInt(),
+              perluCekOpname: bacaBool(b['perlu_cek_opname']),
+              lokasiRak: brg['lokasi_rak']?.toString(),
             );
           }).toList();
           _riwayat = riwayat;
@@ -611,9 +618,18 @@ class _LayarOpnameState extends ConsumerState<LayarOpname> {
                                           fontWeight: FontWeight.w700),
                                     ),
                                     Text(
-                                      'Batch ${b.nomorBatch} · ED ${formatTanggalPendek(b.tanggalKedaluwarsa)}',
+                                      'Batch ${b.nomorBatch} · ED ${formatTanggalPendek(b.tanggalKedaluwarsa)}'
+                                      '${b.lokasiRak != null && b.lokasiRak!.isNotEmpty ? ' · Rak ${b.lokasiRak}' : ''}',
                                       style: TokenTipografi.keterangan,
                                     ),
+                                    if (b.perluCekOpname) ...[
+                                      const SizedBox(height: 4),
+                                      const ChipStatus(
+                                        label: 'Dilaporkan tidak ditemukan di rak — wajib cek!',
+                                        varian: VarianStatus.danger,
+                                        padat: true,
+                                      ),
+                                    ],
                                   ],
                                 ),
                               ),

@@ -1,5 +1,5 @@
-import 'dart:typed_data';
 import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -91,6 +91,7 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
   int _hasilSimpanPpn = 0;
   int _hasilSimpanTotal = 0;
   bool _hasilSimpanDikapitalisasi = false;
+  List<Map<String, dynamic>> _hasilSaranPenataan = const [];
   bool _apotekPkp = false;
 
   @override
@@ -714,6 +715,8 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
           _hasilSimpanPpn = ppnDisimpan;
           _hasilSimpanTotal = totalDisimpan;
           _hasilSimpanDikapitalisasi = dikapitalisasi;
+          _hasilSaranPenataan = ((saved['saran_penataan'] as List?) ?? const [])
+              .cast<Map<String, dynamic>>();
           _fakturCtrl.clear();
           _baris.clear();
           _fotoPath = null;
@@ -1163,6 +1166,16 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
                       ? 'Apotek Non-PKP: PPN ${formatRupiah(_hasilSimpanPpn)} masuk ke harga perolehan persediaan & HPP (Utang PBF = Total Faktur).'
                       : 'Apotek PKP: PPN ${formatRupiah(_hasilSimpanPpn)} dicatat di PPN Masukan (1150) & Utang PBF = Total Faktur.',
             ),
+            for (final s in _hasilSaranPenataan)
+              DampakHasil(
+                ikon: s['posisi'] == 'depan'
+                    ? LucideIcons.arrowUpCircle
+                    : LucideIcons.layers,
+                warna: s['posisi'] == 'depan'
+                    ? AppColors.warning
+                    : AppColors.primary,
+                teks: '${s['saran']}',
+              ),
             for (final b in _hasilSimpanBaris!.take(5))
               DampakHasil(
                 teks:
@@ -1178,12 +1191,30 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
             _hasilSimpanBaris = null;
             _tabGudang = 0;
           }),
-          labelSekunder: 'Lihat Riwayat Penerimaan',
-          onSekunder: () => setState(() {
-            _hasilSimpanBaris = null;
-            _tabGudang = 2;
-            _subTabPenerimaan = 1;
-          }),
+          labelSekunder: _hasilSaranPenataan.isNotEmpty
+              ? 'Salin Lembar Penataan Rak'
+              : 'Lihat Riwayat Penerimaan',
+          onSekunder: _hasilSaranPenataan.isNotEmpty
+              ? () async {
+                  final teks = [
+                    '=== LEMBAR PENATAAN RAK (FEFO) ===',
+                    'Dokumen: ${_hasilSimpanNomor ?? '-'}',
+                    for (final s in _hasilSaranPenataan) '• ${s['saran']}',
+                  ].join('\n');
+                  await Clipboard.setData(ClipboardData(text: teks));
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Lembar Penataan Rak disalin, siap dicetak.'),
+                      ),
+                    );
+                  }
+                }
+              : () => setState(() {
+                    _hasilSimpanBaris = null;
+                    _tabGudang = 2;
+                    _subTabPenerimaan = 1;
+                  }),
           labelTersier: 'Terima Barang Lagi',
           onTersier: () => setState(() {
             _hasilSimpanBaris = null;
@@ -1553,7 +1584,7 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
           const PesanPos(
             jenis: JenisPesan.informasi,
             teks:
-                'FEFO (First Expired, First Out): Batch dengan tanggal kedaluwarsa terdekat harus dikeluarkan lebih dahulu (Keluar ke-1).',
+                'Urutan ini dipakai otomatis oleh kasir. Batch nomor 1 diletakkan paling depan di rak.',
           ),
           const SizedBox(height: TokenJarak.j3),
           TextField(
@@ -1627,6 +1658,9 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
                   meta: [
                     'Keluar ke-$urutan',
                     'Stok ${item['stok']} ${brg['satuan']}',
+                    if (brg['lokasi_rak'] != null &&
+                        brg['lokasi_rak'].toString().isNotEmpty)
+                      'Rak ${brg['lokasi_rak']}',
                   ],
                   status: ChipStatus(
                     label: teksSisa,

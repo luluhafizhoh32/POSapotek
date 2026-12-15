@@ -554,7 +554,12 @@ class AdapterLokalPos implements HttpClientAdapter {
           variables: [Variable.withInt(apotekId)],
         ).get();
         return _json({
-          'data': rows.map((r) => normalisasiBaris('notifikasi', r.data)).toList(),
+          'data': rows
+              .map((r) => normalisasiBaris('notifikasi', {
+                    ...r.data,
+                    'pesan': r.read<String>('isi'),
+                  }))
+              .toList(),
           'meta': {'total': rows.length}
         });
       }
@@ -994,8 +999,8 @@ class AdapterLokalPos implements HttpClientAdapter {
   Future<ResponseBody> _handleBatchFefo(int apotekId) async {
     final hariIni = _sekarang();
     final rows = await db.customSelect(
-      '''SELECT bb.id AS batch_id, bb.barang_id, b.kode, b.nama, b.satuan, b.golongan,
-                bb.nomor_batch, bb.tanggal_kedaluwarsa, bb.stok, bb.harga_beli
+      '''SELECT bb.id AS batch_id, bb.barang_id, b.kode, b.nama, b.satuan, b.golongan, b.lokasi_rak,
+                bb.nomor_batch, bb.tanggal_kedaluwarsa, bb.stok, bb.harga_beli, bb.perlu_cek_opname
          FROM batch_barang bb
          JOIN barang b ON b.id = bb.barang_id
          WHERE bb.apotek_id = ? AND bb.stok > 0 AND b.aktif = 1
@@ -1020,7 +1025,9 @@ class AdapterLokalPos implements HttpClientAdapter {
           'nama': r.read<String>('nama'),
           'satuan': r.read<String>('satuan'),
           'golongan': r.read<String>('golongan'),
+          'lokasi_rak': r.readNullable<String>('lokasi_rak'),
         },
+        'perlu_cek_opname': bacaBool(r.data['perlu_cek_opname']),
         'nomor_batch': r.read<String>('nomor_batch'),
         'tanggal_kedaluwarsa': r.read<String>('tanggal_kedaluwarsa'),
         'sisa_hari': sisa,
@@ -1851,19 +1858,42 @@ class AdapterLokalPos implements HttpClientAdapter {
           Variable.withInt(userId),
         ],
       );
+      final saranPenataan = <Map<String, dynamic>>[];
       for (final b in baris) {
         final brgId = (b['barang_id'] as num).toInt();
         final jml = (b['jumlah'] as num).toInt();
         final beliSebelumPpn = (b['harga_beli'] as num).toInt();
+        final noBatch = '${b['nomor_batch']}'.trim().toUpperCase();
+        final edBaru = '${b['tanggal_kedaluwarsa']}'.substring(0, 10);
         // Jika apotek Non-PKP membeli dari pemasok PKP, PPN dikapitalisasi ke harga perolehan batch (dasar HPP FEFO)
         final beliBatch = rincianBeli.dikapitalisasiKePersediaan
             ? (beliSebelumPpn * (1.0 + tarifEfektif)).round()
             : beliSebelumPpn;
+
+        // Ambil batch aktif lama SEBELUM insert untuk menyusun saran penataan rak FEFO
+        final brgInfo = (await db.customSelect(
+          'SELECT nama, lokasi_rak FROM barang WHERE id = ? AND apotek_id = ?',
+          variables: [Variable.withInt(brgId), Variable.withInt(apotekId)],
+        ).get())
+            .firstOrNull;
+        final namaBrg = brgInfo?.read<String>('nama') ?? 'Barang #$brgId';
+        final rak = brgInfo?.readNullable<String>('lokasi_rak');
+        final existingRows = await db.customSelect(
+          '''SELECT nomor_batch, tanggal_kedaluwarsa FROM batch_barang
+             WHERE barang_id = ? AND apotek_id = ? AND stok > 0 AND tanggal_kedaluwarsa >= ?
+             ORDER BY tanggal_kedaluwarsa ASC, id ASC LIMIT 1''',
+          variables: [
+            Variable.withInt(brgId),
+            Variable.withInt(apotekId),
+            Variable.withString(_hariIni()),
+          ],
+        ).get();
+
         final batchId = await db.buatBatchDenganMutasi(
           apotekId: apotekId,
           barangId: brgId,
-          nomorBatch: '${b['nomor_batch']}'.trim().toUpperCase(),
-          tanggalKedaluwarsa: '${b['tanggal_kedaluwarsa']}',
+          nomorBatch: noBatch,
+          tanggalKedaluwarsa: edBaru,
           hargaBeli: beliBatch,
           stokAwal: jml,
           jenis: 'penerimaan',
@@ -1882,13 +1912,50 @@ class AdapterLokalPos implements HttpClientAdapter {
             Variable.withInt(pId),
             Variable.withInt(brgId),
             Variable.withInt(batchId),
-            Variable.withString('${b['nomor_batch']}'.trim().toUpperCase()),
-            Variable.withString('${b['tanggal_kedaluwarsa']}'),
+            Variable.withString(noBatch),
+            Variable.withString(edBaru),
             Variable.withInt(jml),
             Variable.withInt(beliSebelumPpn),
             Variable.withInt(jml * beliSebelumPpn),
           ],
         );
+
+        final teksRak = (rak != null && rak.isNotEmpty) ? ' di Rak $rak' : '';
+        if (existingRows.isEmpty) {
+          saranPenataan.add({
+            'barang_id': brgId,
+            'nama_barang': namaBrg,
+            'nomor_batch': noBatch,
+            'tanggal_kedaluwarsa': edBaru,
+            'lokasi_rak': rak,
+            'posisi': 'depan',
+            'saran': 'Batch baru $noBatch (ED $edBaru) → letakkan di depan$teksRak (belum ada stok lain).',
+          });
+        } else {
+          final lamaBatch = existingRows.first.read<String>('nomor_batch');
+          final lamaEd = existingRows.first.read<String>('tanggal_kedaluwarsa');
+          if (edBaru.compareTo(lamaEd) < 0) {
+            saranPenataan.add({
+              'barang_id': brgId,
+              'nama_barang': namaBrg,
+              'nomor_batch': noBatch,
+              'tanggal_kedaluwarsa': edBaru,
+              'lokasi_rak': rak,
+              'posisi': 'depan',
+              'saran': 'Batch baru $noBatch (ED $edBaru) → letakkan DI DEPAN Batch $lamaBatch (ED $lamaEd)$teksRak. Batch ini harus keluar lebih dulu.',
+            });
+          } else {
+            saranPenataan.add({
+              'barang_id': brgId,
+              'nama_barang': namaBrg,
+              'nomor_batch': noBatch,
+              'tanggal_kedaluwarsa': edBaru,
+              'lokasi_rak': rak,
+              'posisi': 'belakang',
+              'saran': 'Batch baru $noBatch (ED $edBaru) → letakkan di belakang Batch $lamaBatch (ED $lamaEd)$teksRak.',
+            });
+          }
+        }
       }
       await db.customInsert(
         'INSERT INTO utang_pemasok (apotek_id, pemasok_id, penerimaan_id, nomor_faktur, total) VALUES (?, ?, ?, ?, ?)',
@@ -1913,6 +1980,7 @@ class AdapterLokalPos implements HttpClientAdapter {
         'id': pId,
         'nomor': nomor,
         'subtotal_sebelum_ppn': subtotalSebelumPpn,
+        'saran_penataan': saranPenataan,
         'ppn_faktur': rincianBeli.ppnFaktur,
         'ppn_masukan': ppnMasukan,
         'ppn_dikapitalisasi': rincianBeli.ppnDikapitalisasi,
@@ -1998,11 +2066,11 @@ class AdapterLokalPos implements HttpClientAdapter {
 
   Future<ResponseBody> _handleDaftarBatchOpname(int apotekId, bool denganStok) async {
     final rows = await db.customSelect(
-      '''SELECT bb.id AS batch_id, bb.nomor_batch, bb.tanggal_kedaluwarsa, bb.stok,
-                b.id AS barang_id, b.kode, b.nama, b.satuan
+      '''SELECT bb.id AS batch_id, bb.nomor_batch, bb.tanggal_kedaluwarsa, bb.stok, bb.perlu_cek_opname,
+                b.id AS barang_id, b.kode, b.nama, b.satuan, b.lokasi_rak
          FROM batch_barang bb JOIN barang b ON b.id = bb.barang_id
          WHERE bb.apotek_id = ? AND bb.stok > 0
-         ORDER BY b.nama ASC, bb.tanggal_kedaluwarsa ASC''',
+         ORDER BY b.nama ASC, bb.tanggal_kedaluwarsa ASC, bb.id ASC''',
       variables: [Variable.withInt(apotekId)],
     ).get();
     return _json({
@@ -2011,12 +2079,14 @@ class AdapterLokalPos implements HttpClientAdapter {
                 'batch_id': r.read<int>('batch_id'),
                 'nomor_batch': r.read<String>('nomor_batch'),
                 'tanggal_kedaluwarsa': r.read<String>('tanggal_kedaluwarsa'),
+                'perlu_cek_opname': bacaBool(r.data['perlu_cek_opname']),
                 if (denganStok) 'stok_sistem': r.read<int>('stok'),
                 'barang': {
                   'id': r.read<int>('barang_id'),
                   'kode': r.read<String>('kode'),
                   'nama': r.read<String>('nama'),
                   'satuan': r.read<String>('satuan'),
+                  'lokasi_rak': r.readNullable<String>('lokasi_rak'),
                 },
               })
           .toList()

@@ -810,14 +810,42 @@ class GeneratorDemoLokal {
           if (dipilih.isEmpty) continue;
 
           final bayar = pilihMetodeBayar(tglIso);
+          final barisPayload = <Map<String, dynamic>>[];
+          bool sudahCobaOverride = false;
+          for (final e in dipilih.entries) {
+            final rowMap = <String, dynamic>{'barang_id': e.key, 'jumlah': e.value};
+            // ~1.5% transaksi OTC menyertakan penyimpangan FEFO realistis bila ada >= 2 batch aktif
+            if (!sudahCobaOverride && rng.nextDouble() < 0.015) {
+              sudahCobaOverride = true;
+              final btAktif = await db.customSelect(
+                '''SELECT id, stok FROM batch_barang
+                   WHERE apotek_id = ? AND barang_id = ? AND stok > 0 AND tanggal_kedaluwarsa >= ?
+                   ORDER BY tanggal_kedaluwarsa ASC, id ASC LIMIT 2''',
+                variables: [
+                  Variable.withInt(apotekId),
+                  Variable.withInt(e.key),
+                  Variable.withString(tglIso),
+                ],
+              ).get();
+              if (btAktif.length == 2 && btAktif[1].read<int>('stok') >= e.value) {
+                const alasanPool = [
+                  'Kemasan batch FEFO rusak',
+                  'Permintaan dokter/pasien',
+                  'Batch FEFO tidak ditemukan di rak',
+                ];
+                rowMap['batch_dipilih_id'] = btAktif[1].read<int>('id');
+                rowMap['alasan_bukan_fefo'] = alasanPool[rng.nextInt(alasanPool.length)];
+              }
+            }
+            barisPayload.add(rowMap);
+          }
+
           final pj = await _cekOk(
             await dioKasir.post('/penjualan', data: {
               'cara_bayar': bayar.cara,
               if (bayar.ref != null) 'referensi_pembayaran': bayar.ref,
               if (bayar.bankEdc != null) 'bank_edc': bayar.bankEdc,
-              'baris': dipilih.entries
-                  .map((e) => {'barang_id': e.key, 'jumlah': e.value})
-                  .toList(),
+              'baris': barisPayload,
             }),
             'penjualan harian',
           );

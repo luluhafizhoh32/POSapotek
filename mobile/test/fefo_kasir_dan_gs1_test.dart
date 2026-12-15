@@ -251,6 +251,49 @@ void main() {
 
       // 7. Integritas stok tetap 100% cocok
       expect(await db.periksaIntegritasStokApotek(apotekId), isEmpty);
+
+      // 8. Fase 4: Saran penataan rak (ED lebih dekat -> "DI DEPAN", ED lebih jauh -> "di belakang")
+      final resTerimaDepan = await dioGudang.post('/penerimaan', data: {
+        'pemasok_id': pbfId,
+        'nomor_faktur': 'FAK-DEPAN',
+        'tanggal_faktur': '2026-10-10',
+        'baris': [
+          {
+            'barang_id': brgId,
+            'nomor_batch': 'AMX-CEPAT',
+            'tanggal_kedaluwarsa': '2027-01-10',
+            'jumlah': 10,
+            'harga_beli': 6000,
+          },
+        ],
+      });
+      final saranDepan = (resTerimaDepan.data['data']['saran_penataan'] as List).first as Map<String, dynamic>;
+      expect(saranDepan['posisi'], 'depan');
+      expect(saranDepan['saran'].toString(), contains('DI DEPAN'));
+
+      final resTerimaBelakang = await dioGudang.post('/penerimaan', data: {
+        'pemasok_id': pbfId,
+        'nomor_faktur': 'FAK-BELAKANG',
+        'tanggal_faktur': '2026-10-10',
+        'baris': [
+          {
+            'barang_id': brgId,
+            'nomor_batch': 'AMX-LAMA',
+            'tanggal_kedaluwarsa': '2028-06-01',
+            'jumlah': 10,
+            'harga_beli': 6000,
+          },
+        ],
+      });
+      final saranBelakang = (resTerimaBelakang.data['data']['saran_penataan'] as List).first as Map<String, dynamic>;
+      expect(saranBelakang['posisi'], 'belakang');
+      expect(saranBelakang['saran'].toString(), contains('di belakang'));
+
+      // 9. Fase 4: Opname daftar-batch menandai batch perlu_cek_opname
+      final resOpBatch = await dioGudang.get('/opname/daftar-batch', queryParameters: {'dengan_stok': 'true'});
+      final opList = (resOpBatch.data['data'] as List).cast<Map<String, dynamic>>();
+      final batchADiOp = opList.firstWhere((x) => x['nomor_batch'] == 'AMX-A');
+      expect(batchADiOp['perlu_cek_opname'], isTrue);
     });
   });
 }

@@ -567,7 +567,49 @@ export async function simpanPenerimaanLayanan(
       });
 
       const data = await formatPenerimaanLengkap(client, penerimaanId);
-      return { replay: false, data };
+      const saranPenataan = [];
+      for (const bh of batchHasil) {
+        const brgRes = await client.query<{ nama: string; lokasi_rak: string | null }>(
+          `SELECT nama, lokasi_rak FROM barang WHERE id = $1`,
+          [bh.barangId],
+        );
+        const namaBrg = brgRes.rows[0]?.nama ?? `Barang #${bh.barangId}`;
+        const rak = brgRes.rows[0]?.lokasi_rak ?? null;
+        const teksRak = rak ? ` di Rak ${rak}` : '';
+        const lamaRes = await client.query<{ nomor_batch: string; tanggal_kedaluwarsa: Date | string }>(
+          `SELECT nomor_batch, tanggal_kedaluwarsa FROM batch_barang
+           WHERE barang_id = $1 AND stok > 0 AND id <> $2 AND tanggal_kedaluwarsa >= $3::date
+           ORDER BY tanggal_kedaluwarsa ASC, id ASC LIMIT 1`,
+          [bh.barangId, bh.batchId, hariIni],
+        );
+        if (lamaRes.rows.length === 0) {
+          saranPenataan.push({
+            barang_id: bh.barangId,
+            nama_barang: namaBrg,
+            nomor_batch: bh.nomorBatch,
+            tanggal_kedaluwarsa: bh.tanggalExp,
+            lokasi_rak: rak,
+            posisi: 'depan',
+            saran: `Batch baru ${bh.nomorBatch} (ED ${bh.tanggalExp}) → letakkan di depan${teksRak} (belum ada stok lain).`,
+          });
+        } else {
+          const lamaBatch = lamaRes.rows[0]!.nomor_batch;
+          const lamaEd = Jam.keTanggalWib(lamaRes.rows[0]!.tanggal_kedaluwarsa);
+          const lebihDekat = bh.tanggalExp < lamaEd;
+          saranPenataan.push({
+            barang_id: bh.barangId,
+            nama_barang: namaBrg,
+            nomor_batch: bh.nomorBatch,
+            tanggal_kedaluwarsa: bh.tanggalExp,
+            lokasi_rak: rak,
+            posisi: lebihDekat ? 'depan' : 'belakang',
+            saran: lebihDekat
+              ? `Batch baru ${bh.nomorBatch} (ED ${bh.tanggalExp}) → letakkan DI DEPAN Batch ${lamaBatch} (ED ${lamaEd})${teksRak}. Batch ini harus keluar lebih dulu.`
+              : `Batch baru ${bh.nomorBatch} (ED ${bh.tanggalExp}) → letakkan di belakang Batch ${lamaBatch} (ED ${lamaEd})${teksRak}.`,
+          });
+        }
+      }
+      return { replay: false, data: { ...data, saran_penataan: saranPenataan } };
     });
   } catch (err) {
     if (err instanceof GalatAplikasi && err.kode === 'DUPLIKAT') {

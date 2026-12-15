@@ -263,6 +263,9 @@ void main() {
         'GET /pantau/apotek': '/pantau/apotek',
         'GET /laporan-bulanan': '/laporan-bulanan',
         'GET /jejak-audit': '/jejak-audit',
+        'GET /stok/integritas': '/stok/integritas',
+        'GET /kartu-stok': '/kartu-stok?barang_id=1',
+        'GET /laporan/kepatuhan-fefo': '/laporan/kepatuhan-fefo',
       };
 
       for (final entry in petaUrl.entries) {
@@ -271,6 +274,19 @@ void main() {
         final data = (res.data as Map<String, dynamic>)['data'];
         _cekTipe(data, kontrak[entry.key]!, entry.key);
       }
+
+      // Validasi POST /penjualan/pratinjau-fefo
+      final resPrev = await dio.post('/penjualan/pratinjau-fefo', data: {
+        'baris': [
+          {'barang_id': 1, 'jumlah': 1}
+        ],
+      });
+      expect(resPrev.statusCode, equals(200));
+      _cekTipe(
+        (resPrev.data as Map<String, dynamic>)['data'],
+        kontrak['POST /penjualan/pratinjau-fefo']!,
+        'POST /penjualan/pratinjau-fefo',
+      );
 
       // Cek khusus A1 & A2: forecast berisi 6 barang & distribusi_pembayaran punya label + persen
       final ins = (await dio.get('/ai/insight')).data['data'] as Map<String, dynamic>;
