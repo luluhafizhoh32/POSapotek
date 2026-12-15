@@ -177,3 +177,26 @@
    - Menambahkan tabel `tarif_pajak` (`backend/migrations/0015_tarif_pajak.sql` & `mesin_lokal_db.dart`) + kolom snapshot (`tarif_ppn_persen`, `dpp_pembilang`, `dpp_penyebut`, `dasar_hukum_ppn`) pada `penjualan` dan `penerimaan` agar perubahan tarif di masa depan tidak mengubah struk/faktur lama.
    - Menyediakan endpoint `GET/POST /tarif-pajak`, `PUT/DELETE /tarif-pajak/:id`, `POST /tarif-pajak/kembalikan-bawaan` (backend & lokal) dengan validasi periode ditutup, edit/hapus khusus jadwal masa depan, dan jejak audit.
    - Menambahkan layar Owner `LayarTarifPajak` (pratinjau langsung, tambah/ubah/hapus jadwal masa depan, kembalikan acuan bawaan), menghapus angka/teks tarif hardcode dari UI, dan menambahkan banner peringatan batas omzet UMKM 80% & 100% (Rp 4,8 M/thn) di `LayarLaporanPajak`. Diverifikasi oleh `mobile/test/tarif_pajak_test.dart` & `backend/test/unit/pajak.test.ts`.
+
+
+---
+
+## Perbaikan Golongan Obat di Kasir, Normalisasi Boolean Mode Lokal & UX Obat Keras (2026-12-15)
+
+1. **Perbaikan Langsung Cache & Parsing Toleran** (`19602eee`):
+   - Menambahkan helper toleran `bacaBool`, `bacaInt`, `bacaDouble`, `bacaString` di `mobile/lib/inti/konversi.dart`.
+   - Memperbaiki `ItemBarangPos.dariCache` agar menyalin `golongan` dan `kategori` dari tabel `barang_cache`, serta `ItemBarangPos.dariJson` agar memakai `bacaBool`.
+   - Memperketat `cariBarang` di `penjualan_repositori.dart` agar fallback ke cache **hanya** dijalankan untuk galat jaringan/offline (bukan `TypeError` atau galat validasi), menampilkan penanda `"Data katalog dari cache (offline)"` di Kasir, dan menyegarkan cache barang otomatis saat data demo diisi ulang.
+
+2. **Normalisasi Sistemik Boolean & JSON Mode Lokal** (`81d329c3`):
+   - Menambahkan `AdapterLokalPos.normalisasiBaris(tabel, row)` di `adapter_lokal_pos.dart` berbasis daftar kolom boolean & kolom JSON per tabel skema SQLite, lalu menerapkannya pada seluruh handler yang mengembalikan `r.data` (`/barang`, `/pemasok`, `/notifikasi`, `/penjualan`, `/opname`, `/pengajuan-pengurangan`, `/surat-pesanan`, `/utang-pemasok`, `/batch`, `/periode`, `/jejak-audit`).
+   - Menghapus satu-satunya cast keras `as bool` di `layar_pengguna.dart` dan menggantinya dengan `bacaBool`.
+
+3. **Perluasan Kontrak Respons & Validasi Ketat** (`d01f75ea`):
+   - Memperluas `shared/kontrak_respons.json` (dan salinan `mobile/assets/shared/kontrak_respons.json`) dari 13 menjadi **31 endpoint** (termasuk `GET /barang`, `/pemasok`, `/pengguna`, `/notifikasi`, `/pengaturan`, `/resep-terverifikasi`, `/penjualan`, `/penerimaan`, `/opname`, `/pengajuan-pengurangan`, `/surat-pesanan`, `/utang-pemasok`, `/batch/fefo`, `/near-expired`, `/periode`, `/pantau/apotek`, `/laporan-bulanan`, `/jejak-audit`).
+   - Memperketat validator kontrak di `mobile/test/kontrak_lokal_test.dart` dan `backend/test/unit/kontrakRespons.test.ts` sehingga angka `1` untuk field `boolean` wajib gagal, serta menambahkan uji statis yang memastikan 0 cast keras `as bool` di `mobile/lib/fitur/`.
+
+4. **UX Kasir untuk Obat Keras & Verifikasi Penuh**:
+   - Menambahkan logo resmi warna golongan obat (lingkaran hijau = bebas, biru = bebas terbatas, merah **"K"** = keras/psikotropika, kuning/oranye **"K"** = prekursor, palang merah **"+"** = narkotika) di daftar barang Kasir.
+   - Menambahkan dialog langsung *"Obat keras wajib dengan resep dokter"* (pilihan **Pilih Resep Terverifikasi**, **Isi Data Resep**, **Batal**) saat Kasir mengetuk obat wajib resep tanpa resep, menonaktifkan tombol **Bayar** dengan keterangan bila keranjang berisi obat wajib resep tanpa data resep, dan menambahkan tombol cepat **Isi Data Resep Dokter** pada galat `RESEP_WAJIB`.
+   - Diverifikasi oleh `mobile/test/golongan_dan_boolean_lokal_test.dart` dan `mobile/test/jelajah_semua_layar_test.dart`.

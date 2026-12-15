@@ -267,6 +267,9 @@ void main() {
         akun: kasir,
         layar: const LayarPenjualan(),
         interaksi: (t) async {
+          // Verifikasi label golongan obat di Kasir (minimal 1 Obat Bebas & 1 Obat Keras tampil)
+          expect(find.text('Obat Bebas'), findsAtLeastNWidgets(2));
+          expect(find.text('Obat Keras'), findsAtLeastNWidgets(2));
           // Ketuk produk pertama (Paracetamol) -> bilah keranjang bawah muncul
           final itemFinder = find.textContaining('Paracetamol');
           if (itemFinder.evaluate().isNotEmpty) {
