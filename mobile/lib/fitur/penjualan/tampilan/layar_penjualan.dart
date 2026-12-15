@@ -522,7 +522,230 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
     );
   }
 
-  void _tambahKeKeranjang(ItemBarangPos barang, {bool tampilkanSnackbar = true}) {
+  static const _golonganWajibResep = {
+    'keras',
+    'prekursor',
+    'psikotropika',
+    'narkotika',
+  };
+
+  bool _apakahWajibResep(String golongan) =>
+      _golonganWajibResep.contains(golongan.toLowerCase());
+
+  List<String> get _daftarNamaObatWajibResep => _keranjang
+      .where((k) => _apakahWajibResep(k.barang.golongan))
+      .map((k) => k.barang.nama)
+      .toList();
+
+  bool get _butuhIsiResep =>
+      _daftarNamaObatWajibResep.isNotEmpty && _resep == null;
+
+  Widget _logoGolonganObat(String golongan) {
+    final g = golongan.toLowerCase();
+    switch (g) {
+      case 'bebas':
+        return Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            color: const Color(0xFFDCFCE7),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          alignment: Alignment.center,
+          child: Container(
+            width: 22,
+            height: 22,
+            decoration: BoxDecoration(
+              color: const Color(0xFF16A34A),
+              shape: BoxShape.circle,
+              border: Border.all(color: Colors.black87, width: 1.8),
+            ),
+          ),
+        );
+      case 'bebas_terbatas':
+        return Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            color: const Color(0xFFDBEAFE),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          alignment: Alignment.center,
+          child: Container(
+            width: 22,
+            height: 22,
+            decoration: BoxDecoration(
+              color: const Color(0xFF2563EB),
+              shape: BoxShape.circle,
+              border: Border.all(color: Colors.black87, width: 1.8),
+            ),
+          ),
+        );
+      case 'keras':
+      case 'psikotropika':
+        return Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            color: const Color(0xFFFEE2E2),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          alignment: Alignment.center,
+          child: Container(
+            width: 24,
+            height: 24,
+            decoration: BoxDecoration(
+              color: const Color(0xFFDC2626),
+              shape: BoxShape.circle,
+              border: Border.all(color: Colors.black87, width: 1.8),
+            ),
+            alignment: Alignment.center,
+            child: const Text(
+              'K',
+              style: TextStyle(
+                color: Colors.black,
+                fontWeight: FontWeight.w900,
+                fontSize: 13,
+                height: 1,
+              ),
+            ),
+          ),
+        );
+      case 'prekursor':
+      case 'oot':
+        return Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            color: const Color(0xFFFEF3C7),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          alignment: Alignment.center,
+          child: Container(
+            width: 24,
+            height: 24,
+            decoration: BoxDecoration(
+              color: const Color(0xFFD97706),
+              shape: BoxShape.circle,
+              border: Border.all(color: Colors.black87, width: 1.8),
+            ),
+            alignment: Alignment.center,
+            child: const Text(
+              'K',
+              style: TextStyle(
+                color: Colors.black,
+                fontWeight: FontWeight.w900,
+                fontSize: 13,
+                height: 1,
+              ),
+            ),
+          ),
+        );
+      case 'narkotika':
+        return Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            color: const Color(0xFFFEE2E2),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          alignment: Alignment.center,
+          child: Container(
+            width: 24,
+            height: 24,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+              border: Border.all(color: const Color(0xFFDC2626), width: 2),
+            ),
+            alignment: Alignment.center,
+            child: const Text(
+              '+',
+              style: TextStyle(
+                color: Color(0xFFDC2626),
+                fontWeight: FontWeight.w900,
+                fontSize: 15,
+                height: 1,
+              ),
+            ),
+          ),
+        );
+      default:
+        return Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            color: TokenLatar.terpilih,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: const Icon(LucideIcons.pill, size: 20, color: TokenAksi.utama),
+        );
+    }
+  }
+
+  ({Color latar, Color teks}) _warnaBadgeGolongan(String golongan) {
+    switch (golongan.toLowerCase()) {
+      case 'bebas':
+        return (latar: const Color(0xFFDCFCE7), teks: const Color(0xFF166534));
+      case 'bebas_terbatas':
+        return (latar: const Color(0xFFDBEAFE), teks: const Color(0xFF1E40AF));
+      case 'keras':
+      case 'psikotropika':
+      case 'narkotika':
+        return (latar: TokenStatus.bahayaLatar, teks: TokenStatus.bahayaTeks);
+      case 'prekursor':
+      case 'oot':
+        return (latar: const Color(0xFFFEF3C7), teks: const Color(0xFF92400E));
+      default:
+        return (latar: TokenStatus.berhasilLatar, teks: TokenStatus.berhasilTeks);
+    }
+  }
+
+  Future<void> _konfirmasiObatWajibResep(ItemBarangPos barang) async {
+    final pilihan = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Obat keras wajib dengan resep dokter'),
+        content: Text(
+          '${barang.nama} termasuk ${labelGolongan(barang.golongan)} dan hanya dapat diserahkan dengan resep dokter.\n\n'
+          'Pilih resep terverifikasi dari Apoteker atau isi data resep dokter terlebih dahulu.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'batal'),
+            child: const Text('Batal'),
+          ),
+          OutlinedButton(
+            onPressed: () => Navigator.pop(ctx, 'pilih_resep'),
+            child: const Text('Pilih Resep Terverifikasi'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, 'isi_resep'),
+            child: const Text('Isi Data Resep'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || pilihan == null || pilihan == 'batal') return;
+    if (pilihan == 'pilih_resep') {
+      await _bukaDaftarResepSiapTebus();
+      return;
+    }
+    if (pilihan == 'isi_resep') {
+      _tambahKeKeranjang(barang, lewatiCekResep: true);
+      await _isiResepDialog();
+    }
+  }
+
+  void _tambahKeKeranjang(
+    ItemBarangPos barang, {
+    bool tampilkanSnackbar = true,
+    bool lewatiCekResep = false,
+  }) {
+    if (!lewatiCekResep && _apakahWajibResep(barang.golongan) && _resep == null) {
+      _konfirmasiObatWajibResep(barang);
+      return;
+    }
     final idx = _keranjang.indexWhere((k) => k.barang.id == barang.id);
     final jumlahBaru = idx >= 0 ? _keranjang[idx].jumlah + 1 : 1;
     if (barang.stokTotal > 0 && jumlahBaru > barang.stokTotal) {
@@ -624,6 +847,7 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
 
   bool get _bisaBayar {
     if (_keranjang.isEmpty) return false;
+    if (_butuhIsiResep) return false;
     if (_sedangOfflineEstimasi) return true;
     return _keranjang
         .every((k) => k.statusPratinjau == null || k.statusPratinjau == 'ok');
@@ -974,9 +1198,31 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
                               style: TokenTipografi.keterangan.copyWith(fontSize: 11),
                             ),
                           ),
+                        if (_butuhIsiResep) ...[
+                          const SizedBox(height: TokenJarak.j2),
+                          PesanPos(
+                            jenis: JenisPesan.peringatan,
+                            teks:
+                                'Keranjang berisi obat wajib resep (${_daftarNamaObatWajibResep.join(', ')}). Lengkapi data resep dokter terlebih dahulu untuk melanjutkan pembayaran.',
+                          ),
+                          const SizedBox(height: 6),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: OutlinedButton.icon(
+                              onPressed: () async {
+                                Navigator.of(ctx).pop();
+                                await _isiResepDialog();
+                              },
+                              icon: const Icon(LucideIcons.fileText, size: 15),
+                              label: const Text('Isi Data Resep Sekarang'),
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: TokenJarak.j3),
                         TombolPos(
-                          label: 'Bayar ${formatRupiah(rincian.totalDibayar)}',
+                          label: _butuhIsiResep
+                              ? 'Lengkapi Data Resep untuk Bayar'
+                              : 'Bayar ${formatRupiah(rincian.totalDibayar)}',
                           ikon: LucideIcons.wallet,
                           onPressed: _bisaBayar
                               ? () {
@@ -1121,6 +1367,11 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
       ),
     );
     if (!mounted || hasil == null) return;
+
+    if (hasil.mintaIsiResep) {
+      await _isiResepDialog();
+      return;
+    }
 
     if (hasil.tertunda) {
       setState(() {
@@ -1714,23 +1965,7 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
                           ),
                           child: Row(
                             children: [
-                              Container(
-                                width: 42,
-                                height: 42,
-                                decoration: BoxDecoration(
-                                  color: b.golongan == 'keras'
-                                      ? TokenStatus.bahayaLatar
-                                      : TokenLatar.terpilih,
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Icon(
-                                  LucideIcons.pill,
-                                  size: 20,
-                                  color: b.golongan == 'keras'
-                                      ? TokenStatus.bahayaTeks
-                                      : TokenAksi.utama,
-                                ),
-                              ),
+                              _logoGolonganObat(b.golongan),
                               const SizedBox(width: TokenJarak.j3),
                               Expanded(
                                 child: Column(
@@ -1752,26 +1987,27 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
                                           '${b.satuan} · Stok ${b.stokTotal}',
                                           style: TokenTipografi.keterangan,
                                         ),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 6, vertical: 2),
-                                          decoration: BoxDecoration(
-                                            color: b.golongan == 'keras'
-                                                ? TokenStatus.bahayaLatar
-                                                : TokenStatus.berhasilLatar,
-                                            borderRadius:
-                                                BorderRadius.circular(6),
-                                          ),
-                                          child: Text(
-                                            labelGolongan(b.golongan),
-                                            style: TokenTipografi.keterangan
-                                                .copyWith(
-                                              fontWeight: FontWeight.w600,
-                                              color: b.golongan == 'keras'
-                                                  ? TokenStatus.bahayaTeks
-                                                  : TokenStatus.berhasilTeks,
-                                            ),
-                                          ),
+                                        Builder(
+                                          builder: (_) {
+                                            final w = _warnaBadgeGolongan(b.golongan);
+                                            return Container(
+                                              padding: const EdgeInsets.symmetric(
+                                                  horizontal: 6, vertical: 2),
+                                              decoration: BoxDecoration(
+                                                color: w.latar,
+                                                borderRadius:
+                                                    BorderRadius.circular(6),
+                                              ),
+                                              child: Text(
+                                                labelGolongan(b.golongan),
+                                                style: TokenTipografi.keterangan
+                                                    .copyWith(
+                                                  fontWeight: FontWeight.w600,
+                                                  color: w.teks,
+                                                ),
+                                              ),
+                                            );
+                                          },
                                         ),
                                       ],
                                     ),
@@ -1991,7 +2227,12 @@ extension _StringBufferPosExt on StringBuffer {
 class _HasilPanelBayar {
   final HasilSimpanPenjualan? penjualan;
   final bool tertunda;
-  const _HasilPanelBayar({this.penjualan, this.tertunda = false});
+  final bool mintaIsiResep;
+  const _HasilPanelBayar({
+    this.penjualan,
+    this.tertunda = false,
+    this.mintaIsiResep = false,
+  });
 }
 
 class _PanelPembayaran extends ConsumerStatefulWidget {
@@ -2022,6 +2263,7 @@ class _PanelPembayaranState extends ConsumerState<_PanelPembayaran> {
   bool _memuat = false;
   bool _memuatPengaturan = true;
   String? _pesanGalat;
+  bool _galatResepWajib = false;
 
   // Data pengaturan pembayaran apotek (QRIS statis & rekening bank)
   String? _qrisLampiranId;
@@ -2130,7 +2372,12 @@ class _PanelPembayaranState extends ConsumerState<_PanelPembayaran> {
           Navigator.of(context).pop(const _HasilPanelBayar(tertunda: true));
         }
       } else {
-        if (mounted) setState(() => _pesanGalat = g.pesan);
+        if (mounted) {
+          setState(() {
+            _pesanGalat = g.pesan;
+            _galatResepWajib = g.kode == 'RESEP_WAJIB';
+          });
+        }
       }
     } finally {
       if (mounted) setState(() => _memuat = false);
@@ -2186,7 +2433,12 @@ class _PanelPembayaranState extends ConsumerState<_PanelPembayaran> {
         Navigator.of(context).pop(_HasilPanelBayar(penjualan: hasil));
       }
     } on GalatApi catch (g) {
-      if (mounted) setState(() => _pesanGalat = g.pesan);
+      if (mounted) {
+        setState(() {
+          _pesanGalat = g.pesan;
+          _galatResepWajib = g.kode == 'RESEP_WAJIB';
+        });
+      }
     } finally {
       if (mounted) setState(() => _memuat = false);
     }
@@ -2217,6 +2469,15 @@ class _PanelPembayaranState extends ConsumerState<_PanelPembayaran> {
             const SizedBox(height: TokenJarak.j3),
             if (_pesanGalat != null) ...[
               PesanPos(jenis: JenisPesan.bahaya, teks: _pesanGalat!),
+              if (_galatResepWajib) ...[
+                const SizedBox(height: TokenJarak.j2),
+                OutlinedButton.icon(
+                  onPressed: () => Navigator.of(context)
+                      .pop(const _HasilPanelBayar(mintaIsiResep: true)),
+                  icon: const Icon(LucideIcons.fileText, size: 15),
+                  label: const Text('Isi Data Resep Dokter'),
+                ),
+              ],
               const SizedBox(height: TokenJarak.j3),
             ],
             Wrap(
