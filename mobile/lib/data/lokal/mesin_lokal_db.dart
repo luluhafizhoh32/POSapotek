@@ -3,6 +3,7 @@ import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
+import '../logika/kartu_stok_logika.dart';
 import '../logika/sandi_lokal.dart';
 import 'generator_demo_lokal.dart';
 import 'mesin_lokal_exec_web.dart'
@@ -23,7 +24,8 @@ class MesinLokalDb extends GeneratedDatabase {
   /// - v2: QRIS & rekening bank di pengaturan_apotek + rebuild lampiran CHECK ('qris')
   /// - v3: pajak PKP/PPh Final, pemasok.status_pkp, 5 akun pajak COA, format resep terstruktur
   /// - v4: riwayat tarif_pajak dinamis + snapshot tarif pada penjualan & penerimaan
-  static const int versiSkemaSaatIni = 4;
+  /// - v5: buku besar mutasi_stok append-only, backfill migrasi_saldo, wajib_pindai_batch & perlu_cek_opname
+  static const int versiSkemaSaatIni = 5;
 
   /// Catatan hasil migrasi/pemeriksaan skema terakhir untuk diagnostik & log.
   final List<String> logMigrasi = [];
@@ -52,6 +54,9 @@ class MesinLokalDb extends GeneratedDatabase {
           }
           if (from < 4) {
             await _migrasiV4TarifPajak();
+          }
+          if (from < 5) {
+            await _migrasiV5MutasiStok();
           }
           await _catatLogMigrasi('Migrasi database lokal v$from -> v$to selesai.');
         },
@@ -98,7 +103,8 @@ class MesinLokalDb extends GeneratedDatabase {
         pph_final_aktif INTEGER NOT NULL DEFAULT 1,
         bentuk_usaha TEXT NOT NULL DEFAULT 'pt_perorangan',
         nama_apj TEXT,
-        nomor_sipa TEXT
+        nomor_sipa TEXT,
+        wajib_pindai_batch INTEGER NOT NULL DEFAULT 0
       )''',
       '''CREATE TABLE IF NOT EXISTS pengguna (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -148,7 +154,8 @@ class MesinLokalDb extends GeneratedDatabase {
         nomor_batch TEXT NOT NULL,
         tanggal_kedaluwarsa TEXT NOT NULL,
         harga_beli INTEGER NOT NULL CHECK (harga_beli >= 0),
-        stok INTEGER NOT NULL CHECK (stok >= 0)
+        stok INTEGER NOT NULL CHECK (stok >= 0),
+        perlu_cek_opname INTEGER NOT NULL DEFAULT 0
       )''',
       '''CREATE TABLE IF NOT EXISTS lampiran (
         id TEXT PRIMARY KEY,
@@ -200,7 +207,9 @@ class MesinLokalDb extends GeneratedDatabase {
         baris_penjualan_id INTEGER NOT NULL,
         batch_id INTEGER NOT NULL,
         jumlah INTEGER NOT NULL CHECK (jumlah > 0),
-        harga_beli_satuan INTEGER NOT NULL
+        harga_beli_satuan INTEGER NOT NULL,
+        bukan_fefo INTEGER NOT NULL DEFAULT 0,
+        alasan_bukan_fefo TEXT
       )''',
       '''CREATE TABLE IF NOT EXISTS resep_terverifikasi (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -407,12 +416,37 @@ class MesinLokalDb extends GeneratedDatabase {
         dibuat_pada TEXT NOT NULL,
         UNIQUE(apotek_id, jenis, berlaku_mulai)
       )''',
+      '''CREATE TABLE IF NOT EXISTS _izin_hapus_mutasi (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        aktif INTEGER NOT NULL DEFAULT 0
+      )''',
+      '''CREATE TABLE IF NOT EXISTS mutasi_stok (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        apotek_id INTEGER NOT NULL,
+        batch_id INTEGER NOT NULL REFERENCES batch_barang(id),
+        barang_id INTEGER NOT NULL REFERENCES barang(id),
+        jenis TEXT NOT NULL CHECK (jenis IN (
+          'saldo_awal','penerimaan','penjualan','opname_kurang',
+          'opname_lebih','pengurangan','retur_pbf','migrasi_saldo'
+        )),
+        jumlah INTEGER NOT NULL CHECK (jumlah <> 0),
+        waktu TEXT NOT NULL,
+        sumber_tipe TEXT,
+        sumber_id INTEGER,
+        nomor_dokumen TEXT,
+        keterangan TEXT,
+        pengguna_id INTEGER,
+        sisa_batch_setelah INTEGER NOT NULL CHECK (sisa_batch_setelah >= 0),
+        bukan_fefo INTEGER NOT NULL DEFAULT 0,
+        alasan_bukan_fefo TEXT
+      )''',
     ];
 
   Future<void> _buatSemuaTabel() async {
     for (final sql in _ddlKanonik) {
       await customStatement(sql);
     }
+    await _pastikanTriggerMutasiStok();
     await migrasikanFormatResepLama();
     await pastikanAkunPajakTersedia();
     await pastikanTarifPajakBawaanTersedia();
@@ -428,8 +462,266 @@ class MesinLokalDb extends GeneratedDatabase {
   }
 
   Future<void> _migrasiV4TarifPajak() async {
-    await customStatement(_ddlKanonik.last);
     await pastikanTarifPajakBawaanTersedia();
+  }
+
+  Future<void> _migrasiV5MutasiStok() async {
+    await _pastikanTriggerMutasiStok();
+    await backfillMutasiStokLamaJikaPerlu();
+  }
+
+  /// Pasang trigger append-only dan indeks pada tabel `mutasi_stok`.
+  /// Flag `_izin_hapus_mutasi` (id=1, aktif=1) HANYA digunakan oleh
+  /// `bersihkanDataOperasional` dan `pulihkanPaketCadangan`.
+  Future<void> _pastikanTriggerMutasiStok() async {
+    await customStatement(
+      'INSERT OR IGNORE INTO _izin_hapus_mutasi (id, aktif) VALUES (1, 0)',
+    );
+    await customStatement('''
+      CREATE TRIGGER IF NOT EXISTS trg_mutasi_stok_hanya_sisip_update
+      BEFORE UPDATE ON mutasi_stok
+      BEGIN
+        SELECT RAISE(ABORT, 'mutasi_stok hanya boleh ditambah');
+      END
+    ''');
+    await customStatement('''
+      CREATE TRIGGER IF NOT EXISTS trg_mutasi_stok_hanya_sisip_delete
+      BEFORE DELETE ON mutasi_stok
+      WHEN COALESCE((SELECT aktif FROM _izin_hapus_mutasi WHERE id = 1), 0) = 0
+      BEGIN
+        SELECT RAISE(ABORT, 'mutasi_stok hanya boleh ditambah');
+      END
+    ''');
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_mutasi_stok_barang_waktu ON mutasi_stok (apotek_id, barang_id, waktu, id)',
+    );
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_mutasi_stok_batch_waktu ON mutasi_stok (apotek_id, batch_id, waktu, id)',
+    );
+  }
+
+  /// Backfill untuk database lama yang belum punya baris `mutasi_stok`:
+  /// setiap batch berstok > 0 yang belum punya mutasi mendapat 1 baris `migrasi_saldo`.
+  Future<int> backfillMutasiStokLamaJikaPerlu({DateTime? waktu}) async {
+    final rows = await customSelect('''
+      SELECT bb.id, bb.apotek_id, bb.barang_id, bb.stok
+      FROM batch_barang bb
+      WHERE bb.stok > 0
+        AND NOT EXISTS (SELECT 1 FROM mutasi_stok ms WHERE ms.batch_id = bb.id)
+      ORDER BY bb.id ASC
+    ''').get();
+    if (rows.isEmpty) return 0;
+
+    final waktuIso = (waktu ?? DateTime.now()).toIso8601String();
+    for (final r in rows) {
+      final batchId = r.read<int>('id');
+      final apotekId = r.read<int>('apotek_id');
+      final barangId = r.read<int>('barang_id');
+      final stok = r.read<int>('stok');
+      await customInsert(
+        '''INSERT INTO mutasi_stok
+           (apotek_id, batch_id, barang_id, jenis, jumlah, waktu, sumber_tipe, sumber_id,
+            nomor_dokumen, keterangan, pengguna_id, sisa_batch_setelah, bukan_fefo, alasan_bukan_fefo)
+           VALUES (?, ?, ?, 'migrasi_saldo', ?, ?, 'migrasi', ?, 'MIGRASI-V5',
+                   'Saldo awal saat kartu stok diaktifkan', NULL, ?, 0, NULL)''',
+        variables: [
+          Variable.withInt(apotekId),
+          Variable.withInt(batchId),
+          Variable.withInt(barangId),
+          Variable.withInt(stok),
+          Variable.withString(waktuIso),
+          Variable.withInt(batchId),
+          Variable.withInt(stok),
+        ],
+      );
+    }
+    await _catatLogMigrasi(
+        'Backfill migrasi_saldo dibuat untuk ${rows.length} batch lama.');
+    return rows.length;
+  }
+
+  /// Satu-satunya fungsi yang diizinkan mengubah `batch_barang.stok` di Mode Lokal.
+  /// Memperbarui stok batch dan menyisipkan baris `mutasi_stok` secara atomik
+  /// di dalam transaksi pemanggil.
+  Future<int> ubahStokBatch({
+    required int apotekId,
+    required int batchId,
+    required int delta,
+    required String jenis,
+    required String waktuIso,
+    String? sumberTipe,
+    int? sumberId,
+    String? nomorDokumen,
+    String? keterangan,
+    int? penggunaId,
+    bool bukanFefo = false,
+    String? alasanBukanFefo,
+  }) async {
+    if (delta == 0) {
+      throw ArgumentError('Delta mutasi stok tidak boleh 0.');
+    }
+    final rows = await customSelect(
+      'SELECT barang_id, stok FROM batch_barang WHERE id = ? AND apotek_id = ?',
+      variables: [Variable.withInt(batchId), Variable.withInt(apotekId)],
+    ).get();
+    if (rows.isEmpty) {
+      throw StateError('Batch #$batchId tidak ditemukan untuk mutasi stok.');
+    }
+    final barangId = rows.first.read<int>('barang_id');
+    final stokLama = rows.first.read<int>('stok');
+    final sisaBaru = stokLama + delta;
+    if (sisaBaru < 0) {
+      throw StateError(
+        'Stok batch #$batchId tidak mencukupi (stok=$stokLama, delta=$delta).',
+      );
+    }
+
+    await customStatement(
+      'UPDATE batch_barang SET stok = ? WHERE id = ? AND apotek_id = ?',
+      [sisaBaru, batchId, apotekId],
+    );
+    await customInsert(
+      '''INSERT INTO mutasi_stok
+         (apotek_id, batch_id, barang_id, jenis, jumlah, waktu, sumber_tipe, sumber_id,
+          nomor_dokumen, keterangan, pengguna_id, sisa_batch_setelah, bukan_fefo, alasan_bukan_fefo)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+      variables: [
+        Variable.withInt(apotekId),
+        Variable.withInt(batchId),
+        Variable.withInt(barangId),
+        Variable.withString(jenis),
+        Variable.withInt(delta),
+        Variable.withString(waktuIso),
+        sumberTipe == null
+            ? const Variable<String>(null)
+            : Variable.withString(sumberTipe),
+        sumberId == null
+            ? const Variable<int>(null)
+            : Variable.withInt(sumberId),
+        nomorDokumen == null
+            ? const Variable<String>(null)
+            : Variable.withString(nomorDokumen),
+        keterangan == null
+            ? const Variable<String>(null)
+            : Variable.withString(keterangan),
+        penggunaId == null
+            ? const Variable<int>(null)
+            : Variable.withInt(penggunaId),
+        Variable.withInt(sisaBaru),
+        Variable.withInt(bukanFefo ? 1 : 0),
+        alasanBukanFefo == null
+            ? const Variable<String>(null)
+            : Variable.withString(alasanBukanFefo),
+      ],
+    );
+    return sisaBaru;
+  }
+
+  /// Membuat batch baru beserta baris `mutasi_stok` awalnya secara atomik.
+  Future<int> buatBatchDenganMutasi({
+    required int apotekId,
+    required int barangId,
+    required String nomorBatch,
+    required String tanggalKedaluwarsa,
+    required int hargaBeli,
+    required int stokAwal,
+    required String jenis,
+    required String waktuIso,
+    String? sumberTipe,
+    int? sumberId,
+    String? nomorDokumen,
+    String? keterangan,
+    int? penggunaId,
+  }) async {
+    const uuid = Uuid();
+    final batchId = await customInsert(
+      '''INSERT INTO batch_barang
+         (uuid, apotek_id, barang_id, nomor_batch, tanggal_kedaluwarsa, harga_beli, stok)
+         VALUES (?, ?, ?, ?, ?, ?, ?)''',
+      variables: [
+        Variable.withString(uuid.v4()),
+        Variable.withInt(apotekId),
+        Variable.withInt(barangId),
+        Variable.withString(nomorBatch.trim().toUpperCase()),
+        Variable.withString(tanggalKedaluwarsa.substring(0, 10)),
+        Variable.withInt(hargaBeli),
+        Variable.withInt(stokAwal),
+      ],
+    );
+    if (stokAwal > 0) {
+      await customInsert(
+        '''INSERT INTO mutasi_stok
+           (apotek_id, batch_id, barang_id, jenis, jumlah, waktu, sumber_tipe, sumber_id,
+            nomor_dokumen, keterangan, pengguna_id, sisa_batch_setelah, bukan_fefo, alasan_bukan_fefo)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL)''',
+        variables: [
+          Variable.withInt(apotekId),
+          Variable.withInt(batchId),
+          Variable.withInt(barangId),
+          Variable.withString(jenis),
+          Variable.withInt(stokAwal),
+          Variable.withString(waktuIso),
+          sumberTipe == null
+              ? const Variable<String>(null)
+              : Variable.withString(sumberTipe),
+          sumberId == null
+              ? const Variable<int>(null)
+              : Variable.withInt(sumberId),
+          nomorDokumen == null
+              ? const Variable<String>(null)
+              : Variable.withString(nomorDokumen),
+          keterangan == null
+              ? const Variable<String>(null)
+              : Variable.withString(keterangan),
+          penggunaId == null
+              ? const Variable<int>(null)
+              : Variable.withInt(penggunaId),
+          Variable.withInt(stokAwal),
+        ],
+      );
+    }
+    return batchId;
+  }
+
+  /// Memeriksa integritas seluruh batch terhadap tabel `mutasi_stok` pada apotek ini.
+  Future<List<KetidakcocokanStok>> periksaIntegritasStokApotek(int apotekId) async {
+    final batchRows = await customSelect(
+      '''SELECT bb.id, bb.barang_id, bb.nomor_batch, bb.stok, b.nama AS nama_barang
+         FROM batch_barang bb
+         JOIN barang b ON b.id = bb.barang_id
+         WHERE bb.apotek_id = ?
+         ORDER BY bb.id ASC''',
+      variables: [Variable.withInt(apotekId)],
+    ).get();
+
+    final mutasiRows = await customSelect(
+      '''SELECT id, batch_id, jumlah, waktu, sisa_batch_setelah
+         FROM mutasi_stok
+         WHERE apotek_id = ?
+         ORDER BY waktu ASC, id ASC''',
+      variables: [Variable.withInt(apotekId)],
+    ).get();
+
+    return periksaIntegritasStok(
+      batches: batchRows
+          .map((r) => BatchIntegritasInput(
+                batchId: r.read<int>('id'),
+                barangId: r.read<int>('barang_id'),
+                nomorBatch: r.read<String>('nomor_batch'),
+                namaBarang: r.read<String>('nama_barang'),
+                stok: r.read<int>('stok'),
+              ))
+          .toList(),
+      mutasi: mutasiRows
+          .map((r) => MutasiIntegritasInput(
+                id: r.read<int>('id'),
+                batchId: r.read<int>('batch_id'),
+                jumlah: r.read<int>('jumlah'),
+                waktu: r.read<String>('waktu'),
+                sisaBatchSetelah: r.readNullable<int>('sisa_batch_setelah'),
+              ))
+          .toList(),
+    );
   }
 
   static String? _ekstrakNamaTabel(String ddl) {
@@ -556,6 +848,8 @@ class MesinLokalDb extends GeneratedDatabase {
       }
     }
 
+    await _pastikanTriggerMutasiStok();
+    await backfillMutasiStokLamaJikaPerlu();
     await migrasikanFormatResepLama();
     await pastikanAkunPajakTersedia();
     await pastikanTarifPajakBawaanTersedia();
@@ -914,37 +1208,43 @@ class MesinLokalDb extends GeneratedDatabase {
   /// Bersihkan seluruh data operasional & akun demo, sisakan akun pemilik dan bagan akun.
   Future<void> bersihkanDataOperasional(int apotekId) async {
     await transaction(() async {
-      const tabelHapus = [
-        'baris_pengajuan',
-        'pengajuan_pengurangan',
-        'baris_opname',
-        'opname',
-        'baris_penerimaan',
-        'penerimaan',
-        'pengambilan_batch',
-        'baris_penjualan',
-        'penjualan',
-        'baris_jurnal',
-        'jurnal',
-        'periode_akuntansi',
-        'utang_pemasok',
-        'surat_pesanan',
-        'resep_terverifikasi',
-        'batch_barang',
-        'barang',
-        'pemasok',
-        'notifikasi',
-        'aset_tetap',
-        'anggaran',
-      ];
-      for (final t in tabelHapus) {
-        await customStatement('DELETE FROM $t WHERE apotek_id = ?', [apotekId]);
+      await customStatement('UPDATE _izin_hapus_mutasi SET aktif = 1 WHERE id = 1');
+      try {
+        const tabelHapus = [
+          'mutasi_stok',
+          'baris_pengajuan',
+          'pengajuan_pengurangan',
+          'baris_opname',
+          'opname',
+          'baris_penerimaan',
+          'penerimaan',
+          'pengambilan_batch',
+          'baris_penjualan',
+          'penjualan',
+          'baris_jurnal',
+          'jurnal',
+          'periode_akuntansi',
+          'utang_pemasok',
+          'surat_pesanan',
+          'resep_terverifikasi',
+          'batch_barang',
+          'barang',
+          'pemasok',
+          'notifikasi',
+          'aset_tetap',
+          'anggaran',
+        ];
+        for (final t in tabelHapus) {
+          await customStatement('DELETE FROM $t WHERE apotek_id = ?', [apotekId]);
+        }
+        await customStatement(
+          "DELETE FROM pengguna WHERE apotek_id = ? AND peran <> 'pemilik'",
+          [apotekId],
+        );
+        await customStatement('DELETE FROM urutan_nomor');
+      } finally {
+        await customStatement('UPDATE _izin_hapus_mutasi SET aktif = 0 WHERE id = 1');
       }
-      await customStatement(
-        "DELETE FROM pengguna WHERE apotek_id = ? AND peran <> 'pemilik'",
-        [apotekId],
-      );
-      await customStatement('DELETE FROM urutan_nomor');
     });
   }
 
@@ -955,6 +1255,7 @@ class MesinLokalDb extends GeneratedDatabase {
     'pemasok',
     'barang',
     'batch_barang',
+    'mutasi_stok',
     'lampiran',
     'penjualan',
     'baris_penjualan',
@@ -1022,25 +1323,33 @@ class MesinLokalDb extends GeneratedDatabase {
     final ringkasan = <String, int>{};
 
     await transaction(() async {
-      for (final nama in _semuaTabelEkspor.reversed) {
-        await customStatement('DELETE FROM $nama');
-      }
-      for (final nama in _semuaTabelEkspor) {
-        final rows = (tabel[nama] as List?) ?? const [];
-        ringkasan[nama] = rows.length;
-        for (final raw in rows) {
-          final m = Map<String, dynamic>.from(raw as Map);
-          if (m.isEmpty) continue;
-          final kolom = m.keys.toList();
-          final placeholders = List.filled(kolom.length, '?').join(', ');
-          final nilai = kolom.map((k) => m[k]).toList();
-          await customStatement(
-            'INSERT OR REPLACE INTO $nama (${kolom.join(', ')}) VALUES ($placeholders)',
-            nilai,
-          );
+      await customStatement('UPDATE _izin_hapus_mutasi SET aktif = 1 WHERE id = 1');
+      try {
+        for (final nama in _semuaTabelEkspor.reversed) {
+          await customStatement('DELETE FROM $nama');
         }
+        for (final nama in _semuaTabelEkspor) {
+          final rows = (tabel[nama] as List?) ?? const [];
+          ringkasan[nama] = rows.length;
+          for (final raw in rows) {
+            final m = Map<String, dynamic>.from(raw as Map);
+            if (m.isEmpty) continue;
+            final kolom = m.keys.toList();
+            final placeholders = List.filled(kolom.length, '?').join(', ');
+            final nilai = kolom.map((k) => m[k]).toList();
+            await customStatement(
+              'INSERT OR REPLACE INTO $nama (${kolom.join(', ')}) VALUES ($placeholders)',
+              nilai,
+            );
+          }
+        }
+      } finally {
+        await customStatement('UPDATE _izin_hapus_mutasi SET aktif = 0 WHERE id = 1');
       }
     });
+    if (versi < 5) {
+      await backfillMutasiStokLamaJikaPerlu();
+    }
     return ringkasan;
   }
 }

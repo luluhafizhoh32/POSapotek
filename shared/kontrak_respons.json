@@ -500,6 +500,27 @@
         "entitas": "string",
         "waktu": "string"
       }
+    },
+    "GET /stok/integritas": {
+      "tipe": "object",
+      "field": {
+        "status": "string",
+        "total_batch": "number",
+        "jumlah_tidak_cocok": "number",
+        "batch_tidak_cocok": {
+          "tipe": "array",
+          "elemen": {
+            "batch_id": "number",
+            "barang_id": "number",
+            "nomor_batch": "string",
+            "nama_barang": "string",
+            "stok_batch": "number",
+            "jumlah_mutasi": "number",
+            "selisih": "number",
+            "alasan": "string"
+          }
+        }
+      }
     }
   }
 }

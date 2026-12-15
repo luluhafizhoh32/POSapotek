@@ -510,11 +510,29 @@ export async function simpanPenerimaanLayanan(
           ],
         );
 
+        const sisaRes = await client.query<{ stok: number }>(
+          `SELECT stok FROM batch_barang WHERE id = $1`,
+          [bh.batchId],
+        );
+        const sisaSetelah = Number(sisaRes.rows[0]?.stok ?? bh.jumlah);
+
         await client.query(
           `INSERT INTO mutasi_stok
-            (apotek_id, batch_id, barang_id, jenis, jumlah, waktu, sumber_tipe, sumber_id)
-           VALUES ($1, $2, $3, 'penerimaan', $4, $5, 'penerimaan', $6)`,
-          [pengguna.apotekId, bh.batchId, bh.barangId, bh.jumlah, waktuIso, penerimaanId],
+            (apotek_id, batch_id, barang_id, jenis, jumlah, waktu, sumber_tipe, sumber_id,
+             nomor_dokumen, keterangan, pengguna_id, sisa_batch_setelah)
+           VALUES ($1, $2, $3, 'penerimaan', $4, $5, 'penerimaan', $6, $7, $8, $9, $10)`,
+          [
+            pengguna.apotekId,
+            bh.batchId,
+            bh.barangId,
+            bh.jumlah,
+            waktuIso,
+            penerimaanId,
+            nomor,
+            `Penerimaan ${nomor} (Faktur ${nomorFaktur})`,
+            pengguna.id,
+            sisaSetelah,
+          ],
         );
       }
 

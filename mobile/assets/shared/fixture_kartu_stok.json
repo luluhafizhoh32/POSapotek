@@ -1,0 +1,49 @@
+{
+  "integritas": [
+    {
+      "nama": "semua_cocok",
+      "batches": [
+        { "batch_id": 1, "barang_id": 10, "nomor_batch": "AMX-01", "nama_barang": "Amoxicillin 500mg", "stok": 15 },
+        { "batch_id": 2, "barang_id": 10, "nomor_batch": "AMX-02", "nama_barang": "Amoxicillin 500mg", "stok": 30 }
+      ],
+      "mutasi": [
+        { "id": 1, "batch_id": 1, "jumlah": 20, "waktu": "2026-10-01T08:00:00+07:00", "sisa_batch_setelah": 20 },
+        { "id": 2, "batch_id": 1, "jumlah": -5, "waktu": "2026-10-02T10:00:00+07:00", "sisa_batch_setelah": 15 },
+        { "id": 3, "batch_id": 2, "jumlah": 30, "waktu": "2026-10-03T09:00:00+07:00", "sisa_batch_setelah": 30 }
+      ],
+      "jumlah_tidak_cocok": 0
+    },
+    {
+      "nama": "selisih_sum_dan_sisa_terakhir",
+      "batches": [
+        { "batch_id": 1, "barang_id": 10, "nomor_batch": "AMX-01", "nama_barang": "Amoxicillin 500mg", "stok": 12 },
+        { "batch_id": 2, "barang_id": 10, "nomor_batch": "AMX-02", "nama_barang": "Amoxicillin 500mg", "stok": 30 }
+      ],
+      "mutasi": [
+        { "id": 1, "batch_id": 1, "jumlah": 20, "waktu": "2026-10-01T08:00:00+07:00", "sisa_batch_setelah": 20 },
+        { "id": 2, "batch_id": 1, "jumlah": -5, "waktu": "2026-10-02T10:00:00+07:00", "sisa_batch_setelah": 15 },
+        { "id": 3, "batch_id": 2, "jumlah": 30, "waktu": "2026-10-03T09:00:00+07:00", "sisa_batch_setelah": 29 }
+      ],
+      "jumlah_tidak_cocok": 2
+    }
+  ],
+  "kartu_stok": {
+    "dari": "2026-10-05",
+    "sampai": "2026-10-20",
+    "stok_sistem_saat_ini": 32,
+    "mutasi": [
+      { "id": 1, "batch_id": 1, "nomor_batch": "AMX-01", "tanggal_kedaluwarsa": "2027-03-15", "jenis": "saldo_awal", "jumlah": 20, "waktu": "2026-10-01T08:00:00+07:00", "nomor_dokumen": "JU-001", "keterangan": "Stok awal", "pengguna": "Owner" },
+      { "id": 2, "batch_id": 1, "nomor_batch": "AMX-01", "tanggal_kedaluwarsa": "2027-03-15", "jenis": "penjualan", "jumlah": -5, "waktu": "2026-10-03T11:00:00+07:00", "nomor_dokumen": "PJ-001", "keterangan": "Penjualan kasir", "pengguna": "Kasir" },
+      { "id": 3, "batch_id": 2, "nomor_batch": "AMX-02", "tanggal_kedaluwarsa": "2027-12-20", "jenis": "penerimaan", "jumlah": 30, "waktu": "2026-10-06T09:00:00+07:00", "nomor_dokumen": "TRM-001", "keterangan": "Penerimaan PO", "pengguna": "Gudang" },
+      { "id": 4, "batch_id": 1, "nomor_batch": "AMX-01", "tanggal_kedaluwarsa": "2027-03-15", "jenis": "penjualan", "jumlah": -10, "waktu": "2026-10-10T14:00:00+07:00", "nomor_dokumen": "PJ-002", "keterangan": "Penjualan kasir", "pengguna": "Kasir" },
+      { "id": 5, "batch_id": 1, "nomor_batch": "AMX-01", "tanggal_kedaluwarsa": "2027-03-15", "jenis": "opname_kurang", "jumlah": -3, "waktu": "2026-10-15T17:00:00+07:00", "nomor_dokumen": "PP-001", "keterangan": "Selisih opname", "pengguna": "Apoteker" },
+      { "id": 6, "batch_id": 2, "nomor_batch": "AMX-02", "tanggal_kedaluwarsa": "2027-12-20", "jenis": "opname_lebih", "jumlah": 2, "waktu": "2026-10-18T17:00:00+07:00", "nomor_dokumen": "OP-002", "keterangan": "Selisih lebih", "pengguna": "Gudang" },
+      { "id": 7, "batch_id": 2, "nomor_batch": "AMX-02", "tanggal_kedaluwarsa": "2027-12-20", "jenis": "penjualan", "jumlah": -2, "waktu": "2026-10-25T10:00:00+07:00", "nomor_dokumen": "PJ-003", "keterangan": "Di luar periode", "pengguna": "Kasir" }
+    ],
+    "diharapkan": {
+      "saldo_awal_periode": 15,
+      "saldo_akhir_periode": 34,
+      "sisa_per_baris": [45, 35, 32, 34]
+    }
+  }
+}

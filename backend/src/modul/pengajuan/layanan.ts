@@ -579,15 +579,35 @@ export async function putuskanPengajuanLayanan(
 
         if (jmlSetuju > 0) {
           nilaiTotal += jmlSetuju * hargaBeli;
-          await client.query(`UPDATE batch_barang SET stok = stok - $1 WHERE id = $2`, [
-            jmlSetuju,
-            batchId,
-          ]);
+          const updRes = await client.query<{ stok: number }>(
+            `UPDATE batch_barang SET stok = stok - $1 WHERE id = $2 RETURNING stok`,
+            [jmlSetuju, batchId],
+          );
+          const sisaSetelah = Number(updRes.rows[0]?.stok ?? 0);
+          const jenisMutasi =
+            pp.alasan === 'selisih_opname'
+              ? 'opname_kurang'
+              : pp.alasan === 'retur_pbf'
+                ? 'retur_pbf'
+                : 'pengurangan';
           await client.query(
             `INSERT INTO mutasi_stok
-              (apotek_id, batch_id, barang_id, jenis, jumlah, waktu, sumber_tipe, sumber_id)
-             VALUES ($1, $2, $3, 'pengurangan', $4, $5, 'pengajuan', $6)`,
-            [pengguna.apotekId, batchId, barangId, -jmlSetuju, waktuIso, id],
+              (apotek_id, batch_id, barang_id, jenis, jumlah, waktu, sumber_tipe, sumber_id,
+               nomor_dokumen, keterangan, pengguna_id, sisa_batch_setelah)
+             VALUES ($1, $2, $3, $4, $5, $6, 'pengajuan', $7, $8, $9, $10, $11)`,
+            [
+              pengguna.apotekId,
+              batchId,
+              barangId,
+              jenisMutasi,
+              -jmlSetuju,
+              waktuIso,
+              id,
+              pp.nomor,
+              `Pengesahan ${pp.nomor} (${pp.alasan})`,
+              pengguna.id,
+              sisaSetelah,
+            ],
           );
         }
       }

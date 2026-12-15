@@ -26,10 +26,18 @@ class AdapterLokalPos implements HttpClientAdapter {
   /// Daftar kolom boolean per tabel SQLite (disimpan 0/1 di SQLite, wajib dikirim true/false di JSON).
   static const Map<String, Set<String>> _kolomBoolPerTabel = {
     'apotek': {'aktif'},
-    'pengaturan_apotek': {'status_pkp', 'harga_termasuk_ppn', 'pph_final_aktif'},
+    'pengaturan_apotek': {
+      'status_pkp',
+      'harga_termasuk_ppn',
+      'pph_final_aktif',
+      'wajib_pindai_batch',
+    },
     'pengguna': {'aktif', 'wajib_ganti_sandi'},
     'pemasok': {'aktif', 'status_pkp'},
     'barang': {'aktif', 'wajib_resep'},
+    'batch_barang': {'perlu_cek_opname'},
+    'pengambilan_batch': {'bukan_fefo'},
+    'mutasi_stok': {'bukan_fefo'},
     'penjualan': {'status_pkp_saat_transaksi'},
     'notifikasi': {'dibaca'},
     'aset_tetap': {'aktif'},
@@ -213,6 +221,12 @@ class AdapterLokalPos implements HttpClientAdapter {
       }
       if (method == 'GET' && path == '/batch/fefo') {
         return await _handleBatchFefo(apotekId);
+      }
+      if (method == 'GET' && path == '/stok/integritas') {
+        if (peran != 'pemilik' && peran != 'staf_gudang' && peran != 'apa') {
+          return _galat(403, 'TIDAK_DIIZINKAN', 'Tidak memiliki izin memeriksa integritas stok.');
+        }
+        return await _handleIntegritasStok(apotekId);
       }
       if (method == 'GET' && path == '/near-expired') {
         return await _handleNearExpired(apotekId);
@@ -860,18 +874,20 @@ class AdapterLokalPos implements HttpClientAdapter {
         final beli = (stokAwal['harga_beli'] as num).toInt();
         final batch = '${stokAwal['nomor_batch']}'.trim().toUpperCase();
         final ed = '${stokAwal['tanggal_kedaluwarsa']}'.substring(0, 10);
-        await db.customInsert(
-          '''INSERT INTO batch_barang (uuid, apotek_id, barang_id, nomor_batch, tanggal_kedaluwarsa, harga_beli, stok)
-             VALUES (?, ?, ?, ?, ?, ?, ?)''',
-          variables: [
-            Variable.withString(_uuid.v4()),
-            Variable.withInt(apotekId),
-            Variable.withInt(brgId),
-            Variable.withString(batch),
-            Variable.withString(ed),
-            Variable.withInt(beli),
-            Variable.withInt(jml),
-          ],
+        await db.buatBatchDenganMutasi(
+          apotekId: apotekId,
+          barangId: brgId,
+          nomorBatch: batch,
+          tanggalKedaluwarsa: ed,
+          hargaBeli: beli,
+          stokAwal: jml,
+          jenis: 'saldo_awal',
+          waktuIso: _sekarang().toIso8601String(),
+          sumberTipe: 'barang',
+          sumberId: brgId,
+          nomorDokumen: kode,
+          keterangan: 'Stok awal barang ${body['nama']} ($batch)',
+          penggunaId: userId,
         );
         stokTotal = jml;
         final nilai = jml * beli;
@@ -1517,9 +1533,17 @@ class AdapterLokalPos implements HttpClientAdapter {
               Variable.withInt(pg.hargaBeli),
             ],
           );
-          await db.customStatement(
-            'UPDATE batch_barang SET stok = stok - ? WHERE id = ?',
-            [pg.jumlah, pg.batchId],
+          await db.ubahStokBatch(
+            apotekId: apotekId,
+            batchId: pg.batchId,
+            delta: -pg.jumlah,
+            jenis: 'penjualan',
+            waktuIso: _sekarang().toIso8601String(),
+            sumberTipe: 'penjualan',
+            sumberId: penId,
+            nomorDokumen: nomor,
+            keterangan: 'Penjualan $nomor',
+            penggunaId: kasirId,
           );
         }
       }
@@ -1665,18 +1689,20 @@ class AdapterLokalPos implements HttpClientAdapter {
         final beliBatch = rincianBeli.dikapitalisasiKePersediaan
             ? (beliSebelumPpn * (1.0 + tarifEfektif)).round()
             : beliSebelumPpn;
-        final batchId = await db.customInsert(
-          '''INSERT INTO batch_barang (uuid, apotek_id, barang_id, nomor_batch, tanggal_kedaluwarsa, harga_beli, stok)
-             VALUES (?, ?, ?, ?, ?, ?, ?)''',
-          variables: [
-            Variable.withString(_uuid.v4()),
-            Variable.withInt(apotekId),
-            Variable.withInt(brgId),
-            Variable.withString('${b['nomor_batch']}'.trim().toUpperCase()),
-            Variable.withString('${b['tanggal_kedaluwarsa']}'),
-            Variable.withInt(beliBatch),
-            Variable.withInt(jml),
-          ],
+        final batchId = await db.buatBatchDenganMutasi(
+          apotekId: apotekId,
+          barangId: brgId,
+          nomorBatch: '${b['nomor_batch']}'.trim().toUpperCase(),
+          tanggalKedaluwarsa: '${b['tanggal_kedaluwarsa']}',
+          hargaBeli: beliBatch,
+          stokAwal: jml,
+          jenis: 'penerimaan',
+          waktuIso: nowIso,
+          sumberTipe: 'penerimaan',
+          sumberId: pId,
+          nomorDokumen: nomor,
+          keterangan: 'Penerimaan $nomor (Faktur $nomorFaktur)',
+          penggunaId: userId,
         );
         await db.customInsert(
           '''INSERT INTO baris_penerimaan (apotek_id, penerimaan_id, barang_id, batch_id, nomor_batch, tanggal_kedaluwarsa, jumlah, harga_beli, subtotal)
@@ -1900,7 +1926,20 @@ class AdapterLokalPos implements HttpClientAdapter {
           ],
         );
         if (sel > 0) {
-          await db.customStatement('UPDATE batch_barang SET stok = stok + ? WHERE id = ?', [sel, bid]);
+          await db.ubahStokBatch(
+            apotekId: apotekId,
+            batchId: bid,
+            delta: sel,
+            jenis: 'opname_lebih',
+            waktuIso: _sekarang().toIso8601String(),
+            sumberTipe: 'opname',
+            sumberId: opId,
+            nomorDokumen: nomor,
+            keterangan: (ket != null && ket.trim().isNotEmpty)
+                ? 'Selisih lebih opname $nomor: ${ket.trim()}'
+                : 'Selisih lebih opname $nomor',
+            penggunaId: userId,
+          );
           nilaiLebih += sel * beli;
         } else if (sel < 0) {
           kurang.add((batchId: bid, jumlah: sel.abs(), hargaBeli: beli, ket: ket));
@@ -2053,6 +2092,19 @@ class AdapterLokalPos implements HttpClientAdapter {
         [statusBaru, alasan, apaId, _sekarang().toIso8601String(), id, apotekId],
       );
       if (keputusan == 'setuju') {
+        final pgjRow = (await db.customSelect(
+          'SELECT nomor, alasan FROM pengajuan_pengurangan WHERE id = ? AND apotek_id = ?',
+          variables: [Variable.withInt(id), Variable.withInt(apotekId)],
+        ).get())
+            .firstOrNull;
+        final nomorPgj = pgjRow?.read<String>('nomor') ?? 'PGJ-$id';
+        final alasanPgj = pgjRow?.read<String>('alasan') ?? 'pengurangan';
+        final jenisMutasi = alasanPgj == 'selisih_opname'
+            ? 'opname_kurang'
+            : alasanPgj == 'retur_pbf'
+                ? 'retur_pbf'
+                : 'pengurangan';
+
         final bRows = await db.customSelect(
           'SELECT batch_id, jumlah_diajukan, harga_beli_satuan FROM baris_pengajuan WHERE pengajuan_id = ?',
           variables: [Variable.withInt(id)],
@@ -2061,7 +2113,20 @@ class AdapterLokalPos implements HttpClientAdapter {
         for (final r in bRows) {
           final jml = r.read<int>('jumlah_diajukan');
           final bid = r.read<int>('batch_id');
-          await db.customStatement('UPDATE batch_barang SET stok = stok - ? WHERE id = ?', [jml, bid]);
+          if (jml > 0) {
+            await db.ubahStokBatch(
+              apotekId: apotekId,
+              batchId: bid,
+              delta: -jml,
+              jenis: jenisMutasi,
+              waktuIso: _sekarang().toIso8601String(),
+              sumberTipe: 'pengajuan',
+              sumberId: id,
+              nomorDokumen: nomorPgj,
+              keterangan: 'Pengesahan $nomorPgj ($alasanPgj)',
+              penggunaId: apaId,
+            );
+          }
           totalNilai += jml * r.read<int>('harga_beli_satuan');
         }
         if (totalNilai > 0) {
@@ -4041,5 +4106,22 @@ class AdapterLokalPos implements HttpClientAdapter {
       ],
     );
     return _json({'data': {'id': id, 'tipe_mime': mime, 'ukuran': bytes.length}}, 201);
+  }
+
+  Future<ResponseBody> _handleIntegritasStok(int apotekId) async {
+    final totalBatchRow = await db.customSelect(
+      'SELECT COUNT(*) AS c FROM batch_barang WHERE apotek_id = ?',
+      variables: [Variable.withInt(apotekId)],
+    ).get();
+    final totalBatch = totalBatchRow.first.read<int>('c');
+    final tidakCocok = await db.periksaIntegritasStokApotek(apotekId);
+    return _json({
+      'data': {
+        'status': tidakCocok.isEmpty ? 'cocok' : 'tidak_cocok',
+        'total_batch': totalBatch,
+        'jumlah_tidak_cocok': tidakCocok.length,
+        'batch_tidak_cocok': tidakCocok.map((e) => e.keJson()).toList(),
+      },
+    });
   }
 }

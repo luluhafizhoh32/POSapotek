@@ -303,9 +303,21 @@ export async function buatBarangLayanan(
 
       await client.query(
         `INSERT INTO mutasi_stok
-          (apotek_id, batch_id, barang_id, jenis, jumlah, waktu, sumber_tipe, sumber_id)
-         VALUES ($1, $2, $3, 'saldo_awal', $4, $5, 'jurnal', $6)`,
-        [pengguna.apotekId, batchId, barangBaruId, sa.jumlah, sekarang.toISO(), jurnalId],
+          (apotek_id, batch_id, barang_id, jenis, jumlah, waktu, sumber_tipe, sumber_id,
+           nomor_dokumen, keterangan, pengguna_id, sisa_batch_setelah)
+         VALUES ($1, $2, $3, 'saldo_awal', $4, $5, 'jurnal', $6, $7, $8, $9, $10)`,
+        [
+          pengguna.apotekId,
+          batchId,
+          barangBaruId,
+          sa.jumlah,
+          sekarang.toISO(),
+          jurnalId,
+          input.kode,
+          `Stok awal barang ${input.nama} (${sa.nomor_batch})`,
+          pengguna.id,
+          sa.jumlah,
+        ],
       );
     }
     const barangId = Number(res.rows[0]!.id);

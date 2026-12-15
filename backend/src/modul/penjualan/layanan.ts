@@ -612,16 +612,29 @@ export async function simpanPenjualanLayanan(
             [pengguna.apotekId, barisId, p.batchId, p.jumlah, p.hargaBeli],
           );
 
-          await client.query(
-            `UPDATE batch_barang SET stok = stok - $1 WHERE id = $2`,
+          const updBatch = await client.query<{ stok: number }>(
+            `UPDATE batch_barang SET stok = stok - $1 WHERE id = $2 RETURNING stok`,
             [p.jumlah, p.batchId],
           );
+          const sisaSetelah = Number(updBatch.rows[0]?.stok ?? 0);
 
           await client.query(
             `INSERT INTO mutasi_stok
-              (apotek_id, batch_id, barang_id, jenis, jumlah, waktu, sumber_tipe, sumber_id)
-             VALUES ($1, $2, $3, 'penjualan', $4, $5, 'penjualan', $6)`,
-            [pengguna.apotekId, p.batchId, r.barangId, -p.jumlah, waktuIso, penjualanId],
+              (apotek_id, batch_id, barang_id, jenis, jumlah, waktu, sumber_tipe, sumber_id,
+               nomor_dokumen, keterangan, pengguna_id, sisa_batch_setelah)
+             VALUES ($1, $2, $3, 'penjualan', $4, $5, 'penjualan', $6, $7, $8, $9, $10)`,
+            [
+              pengguna.apotekId,
+              p.batchId,
+              r.barangId,
+              -p.jumlah,
+              waktuIso,
+              penjualanId,
+              nomor,
+              `Penjualan ${nomor}`,
+              pengguna.id,
+              sisaSetelah,
+            ],
           );
         }
       }

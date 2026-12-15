@@ -158,20 +158,40 @@ export async function ruteImpor(app: FastifyInstance): Promise<void> {
         for (const bt of tabel.batch_barang) {
           const barangBaru = petaBarang.get(keInt(bt['barang_id']));
           if (!barangBaru) continue;
-          await client.query(
+          const stokBatch = Math.max(0, keInt(bt['stok'], 0));
+          const insBt = await client.query<{ id: string }>(
             `INSERT INTO batch_barang (
                apotek_id, barang_id, nomor_batch, tanggal_kedaluwarsa, harga_beli, stok
              )
-             VALUES ($1, $2, $3, $4::date, $5, $6)`,
+             VALUES ($1, $2, $3, $4::date, $5, $6)
+             RETURNING id`,
             [
               apotekId,
               barangBaru,
               String(bt['nomor_batch'] ?? `B${jmlBatch + 1}`).trim(),
               String(bt['tanggal_kedaluwarsa'] ?? '2027-12-31').slice(0, 10),
               Math.max(0, keInt(bt['harga_beli'], 0)),
-              Math.max(0, keInt(bt['stok'], 0)),
+              stokBatch,
             ],
           );
+          if (stokBatch > 0) {
+            await client.query(
+              `INSERT INTO mutasi_stok
+                 (apotek_id, batch_id, barang_id, jenis, jumlah, waktu, sumber_tipe, sumber_id,
+                  nomor_dokumen, keterangan, pengguna_id, sisa_batch_setelah)
+               VALUES ($1, $2, $3, 'migrasi_saldo', $4, NOW(), 'impor', $5, 'IMPOR-LOKAL',
+                       'Saldo awal hasil migrasi data lokal', $6, $7)`,
+              [
+                apotekId,
+                Number(insBt.rows[0]!.id),
+                barangBaru,
+                stokBatch,
+                Number(insBt.rows[0]!.id),
+                pengguna.id,
+                stokBatch,
+              ],
+            );
+          }
           jmlBatch++;
         }
 

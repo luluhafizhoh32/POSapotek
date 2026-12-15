@@ -514,9 +514,11 @@ export async function jalankanSeedDemo(opsi?: { paksa?: boolean }): Promise<void
 
     for (const m of batchMutasi) {
       await client.query(
-        `INSERT INTO mutasi_stok (apotek_id, batch_id, barang_id, jenis, jumlah, waktu, sumber_tipe, sumber_id)
-         VALUES ($1, $2, $3, 'saldo_awal', $4, $5, 'jurnal', $6)`,
-        [apotekId, m.batchId, m.barangId, m.jumlah, waktu, jurnalId],
+        `INSERT INTO mutasi_stok
+          (apotek_id, batch_id, barang_id, jenis, jumlah, waktu, sumber_tipe, sumber_id,
+           nomor_dokumen, keterangan, pengguna_id, sisa_batch_setelah)
+         VALUES ($1, $2, $3, 'saldo_awal', $4, $5, 'jurnal', $6, $7, 'Saldo awal demo', $8, $9)`,
+        [apotekId, m.batchId, m.barangId, m.jumlah, waktu, jurnalId, nomorJu, pemilikId, m.jumlah],
       );
     }
 

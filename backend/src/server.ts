@@ -33,6 +33,7 @@ import { ruteOperasionalV2 } from './modul/operasionalV2/rute.js';
 import { ruteKeuanganLanjutan } from './modul/keuanganLanjutan/rute.js';
 import { rutePajak } from './modul/pajak/rute.js';
 import { ruteImpor } from './modul/impor/rute.js';
+import { ruteStok } from './modul/stok/rute.js';
 
 export async function bangunServer(): Promise<FastifyInstance> {
   const env = getEnv();
@@ -164,6 +165,7 @@ export async function bangunServer(): Promise<FastifyInstance> {
       await api.register(ruteKeuanganLanjutan);
       await api.register(rutePajak);
       await api.register(ruteImpor);
+      await api.register(ruteStok);
     },
     { prefix: '/api/v1' },
   );

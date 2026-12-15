@@ -1096,6 +1096,15 @@ class GeneratorDemoLokal {
     ).get()).first.read<int>('c');
     if (negStok > 0) throw StateError('Validasi demo gagal: ditemukan $negStok batch stok negatif.');
 
+    // 1b. Integritas buku besar mutasi_stok: SUM(mutasi) == batch.stok & sisa terakhir == batch.stok
+    final tidakCocok = await db.periksaIntegritasStokApotek(apotekId);
+    if (tidakCocok.isNotEmpty) {
+      final contoh = tidakCocok.take(3).map((e) => '${e.nomorBatch}: ${e.alasan}').join(' | ');
+      throw StateError(
+        'Validasi demo gagal: ${tidakCocok.length} batch tidak cocok dengan mutasi_stok ($contoh).',
+      );
+    }
+
     // 2. Harga jual selalu > harga beli
     final hargaSalah = (await db.customSelect(
       '''SELECT COUNT(*) AS c FROM batch_barang bb

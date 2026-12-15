@@ -347,9 +347,21 @@ export async function buatSaldoAwalLayanan(
     for (const m of batchMutasi) {
       await client.query(
         `INSERT INTO mutasi_stok
-          (apotek_id, batch_id, barang_id, jenis, jumlah, waktu, sumber_tipe, sumber_id)
-         VALUES ($1, $2, $3, 'saldo_awal', $4, $5, 'jurnal', $6)`,
-        [pengguna.apotekId, m.batchId, m.barangId, m.jumlah, waktu, jurnalId],
+          (apotek_id, batch_id, barang_id, jenis, jumlah, waktu, sumber_tipe, sumber_id,
+           nomor_dokumen, keterangan, pengguna_id, sisa_batch_setelah)
+         VALUES ($1, $2, $3, 'saldo_awal', $4, $5, 'jurnal', $6, $7, $8, $9, $10)`,
+        [
+          pengguna.apotekId,
+          m.batchId,
+          m.barangId,
+          m.jumlah,
+          waktu,
+          jurnalId,
+          nomor,
+          `Saldo awal ${nomor}`,
+          pengguna.id,
+          m.jumlah,
+        ],
       );
     }
 
