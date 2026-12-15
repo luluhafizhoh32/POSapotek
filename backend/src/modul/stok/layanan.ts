@@ -234,3 +234,112 @@ export async function kartuStokLayanan(
     };
   });
 }
+
+export const skemaQueryKepatuhanFefo = z.object({
+  dari: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+  sampai: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+});
+
+export async function laporanKepatuhanFefoLayanan(
+  apotekId: number,
+  q: z.infer<typeof skemaQueryKepatuhanFefo>,
+) {
+  return withApotek(apotekId, async (client) => {
+    const hariIni = Jam.hariIniWib();
+    const dari = q.dari ?? `${hariIni.slice(0, 7)}-01`;
+    const sampai = q.sampai ?? hariIni;
+
+    const rowsRes = await client.query<{
+      id: string;
+      jumlah: number;
+      bukan_fefo: boolean;
+      alasan_bukan_fefo: string | null;
+      nomor_penjualan: string;
+      waktu: Date;
+      barang_nama: string;
+      nomor_batch: string;
+      tanggal_kedaluwarsa: Date | string;
+      kasir_nama: string | null;
+    }>(
+      `SELECT pb.id, pb.jumlah, COALESCE(pb.bukan_fefo, false) AS bukan_fefo,
+              pb.alasan_bukan_fefo, p.nomor AS nomor_penjualan, p.waktu,
+              b.nama AS barang_nama, bb.nomor_batch, bb.tanggal_kedaluwarsa,
+              u.nama_lengkap AS kasir_nama
+       FROM pengambilan_batch pb
+       JOIN baris_penjualan bp ON bp.id = pb.baris_penjualan_id
+       JOIN penjualan p ON p.id = bp.penjualan_id
+       JOIN barang b ON b.id = bp.barang_id
+       JOIN batch_barang bb ON bb.id = pb.batch_id
+       LEFT JOIN pengguna u ON u.id = p.kasir_id
+       WHERE (p.waktu AT TIME ZONE 'Asia/Jakarta')::date >= $1::date
+         AND (p.waktu AT TIME ZONE 'Asia/Jakarta')::date <= $2::date
+       ORDER BY p.waktu DESC, pb.id DESC`,
+      [dari, sampai],
+    );
+
+    const totalPengambilan = rowsRes.rows.length;
+    let bukanFefo = 0;
+    const daftarPenyimpangan = [];
+    for (const r of rowsRes.rows) {
+      if (r.bukan_fefo) {
+        bukanFefo++;
+        daftarPenyimpangan.push({
+          id: Number(r.id),
+          waktu: Jam.keIsoWib(r.waktu),
+          nomor_penjualan: r.nomor_penjualan,
+          barang_nama: r.barang_nama,
+          nomor_batch: r.nomor_batch,
+          tanggal_kedaluwarsa: Jam.keTanggalWib(r.tanggal_kedaluwarsa),
+          jumlah: Number(r.jumlah),
+          alasan_bukan_fefo: r.alasan_bukan_fefo ?? '-',
+          kasir: r.kasir_nama ?? 'Kasir',
+        });
+      }
+    }
+
+    const sesuaiFefo = totalPengambilan - bukanFefo;
+    const persen =
+      totalPengambilan === 0
+        ? 100
+        : Number(((sesuaiFefo / totalPengambilan) * 100).toFixed(1));
+
+    const dilewatiRes = await client.query<{
+      batch_id: string;
+      nomor_batch: string;
+      barang_nama: string;
+      tanggal_kedaluwarsa: Date | string;
+      stok: number;
+      perlu_cek_opname: boolean;
+    }>(
+      `SELECT bb.id AS batch_id, bb.nomor_batch, b.nama AS barang_nama,
+              bb.tanggal_kedaluwarsa, bb.stok, COALESCE(bb.perlu_cek_opname, false) AS perlu_cek_opname
+       FROM batch_barang bb
+       JOIN barang b ON b.id = bb.barang_id
+       WHERE COALESCE(bb.perlu_cek_opname, false) = true
+       ORDER BY bb.tanggal_kedaluwarsa ASC`,
+    );
+
+    return {
+      periode: { dari, sampai },
+      total_pengambilan: totalPengambilan,
+      sesuai_fefo: sesuaiFefo,
+      bukan_fefo: bukanFefo,
+      persen_kepatuhan: persen,
+      daftar_penyimpangan: daftarPenyimpangan,
+      batch_sering_dilewati: dilewatiRes.rows.map((r) => ({
+        batch_id: Number(r.batch_id),
+        nomor_batch: r.nomor_batch,
+        barang_nama: r.barang_nama,
+        tanggal_kedaluwarsa: Jam.keTanggalWib(r.tanggal_kedaluwarsa),
+        stok: Number(r.stok),
+        perlu_cek_opname: Boolean(r.perlu_cek_opname),
+      })),
+    };
+  });
+}

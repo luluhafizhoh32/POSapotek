@@ -257,6 +257,12 @@ class AdapterLokalPos implements HttpClientAdapter {
           query['format']?.toString() ?? 'json',
         );
       }
+      if (method == 'GET' && path == '/laporan/kepatuhan-fefo') {
+        if (peran != 'pemilik' && peran != 'apa') {
+          return _galat(403, 'TIDAK_DIIZINKAN', 'Hanya Owner atau Apoteker yang dapat melihat laporan Kepatuhan FEFO.');
+        }
+        return await _handleLaporanKepatuhanFefo(apotekId, query);
+      }
       if (method == 'GET' && path == '/pemasok') {
         final rows = await db.customSelect(
           'SELECT * FROM pemasok WHERE apotek_id = ? AND aktif = 1 ORDER BY nama ASC',
@@ -281,6 +287,9 @@ class AdapterLokalPos implements HttpClientAdapter {
       // 3. PENJUALAN (FEFO)
       if (method == 'POST' && path == '/penjualan/pratinjau') {
         return await _handlePratinjauPenjualan(apotekId, _bodyMap(options.data));
+      }
+      if (method == 'POST' && path == '/penjualan/pratinjau-fefo') {
+        return await _handlePratinjauFefo(apotekId, _bodyMap(options.data));
       }
       if (method == 'POST' && path == '/penjualan') {
         final kunci = options.headers['Idempotency-Key']?.toString() ?? _uuid.v4();
@@ -740,8 +749,17 @@ class AdapterLokalPos implements HttpClientAdapter {
       }
 
       return _galat(404, 'TIDAK_DITEMUKAN', 'Endpoint lokal belum tersedia: $method $path');
+    } on _GalatAlokasiBerubah catch (e) {
+      return _json({
+        'galat': {
+          'kode': 'ALOKASI_BERUBAH',
+          'pesan': 'Stok batch berubah. Ambil sesuai instruksi terbaru.',
+          'detail': e.pratinjauBaru,
+        },
+      }, 409);
     } on GalatValidasiLokal catch (e) {
-      return _galat(400, e.kode, e.pesan);
+      final status = (e.kode == 'BATCH_KEDALUWARSA' || e.kode == 'STOK_TIDAK_CUKUP') ? 422 : 400;
+      return _galat(status, e.kode, e.pesan);
     } catch (e) {
       return _galat(400, 'VALIDASI_GAGAL', e.toString());
     }
@@ -1407,12 +1425,25 @@ class AdapterLokalPos implements HttpClientAdapter {
     final pajak = await _ambilPengaturanPajak(apotekId);
     final hasil = await db.transaction(() async {
       int subtotalItems = 0;
+      final versiDiminta = body['versi_alokasi']?.toString();
       int totalHpp = 0;
-      final rencana = <({int brgId, int qty, int harga, int sub, List<PengambilanBatchFefo> ambil})>[];
+      final rencana = <({
+        int brgId,
+        String namaBrg,
+        int qty,
+        int harga,
+        int sub,
+        List<({PengambilanBatchFefo pg, bool bukanFefo, String? alasan, int? batchDilewatiId})> ambil,
+      })>[];
+      final fragmenVersi = <String>[];
+      bool adaOverride = false;
 
       for (final item in baris) {
         final brgId = (item['barang_id'] as num).toInt();
         final qty = (item['jumlah'] as num).toInt();
+        final batchDipilihId = (item['batch_dipilih_id'] as num?)?.toInt();
+        final alasanOverride = item['alasan_bukan_fefo']?.toString().trim();
+
         final brgRows = await db.customSelect(
           'SELECT nama, harga_jual, golongan FROM barang WHERE id = ? AND apotek_id = ?',
           variables: [Variable.withInt(brgId), Variable.withInt(apotekId)],
@@ -1421,6 +1452,7 @@ class AdapterLokalPos implements HttpClientAdapter {
           throw const GalatValidasiLokal('Barang tidak ditemukan.');
         }
         final brg = brgRows.first;
+        final namaBrg = brg.read<String>('nama');
         final gol = brg.read<String>('golongan');
         if ((gol == 'keras' ||
                 gol == 'prekursor' ||
@@ -1428,7 +1460,7 @@ class AdapterLokalPos implements HttpClientAdapter {
                 gol == 'narkotika') &&
             resep == null) {
           throw GalatValidasiLokal(
-            'Obat golongan $gol (${brg.read<String>('nama')}) wajib menyertakan data resep dokter.',
+            'Obat golongan $gol ($namaBrg) wajib menyertakan data resep dokter.',
             kode: 'RESEP_WAJIB',
           );
         }
@@ -1436,28 +1468,112 @@ class AdapterLokalPos implements HttpClientAdapter {
           'SELECT * FROM batch_barang WHERE barang_id = ? AND apotek_id = ?',
           variables: [Variable.withInt(brgId), Variable.withInt(apotekId)],
         ).get();
+        final semuaBatch = btRows
+            .map((r) => BatchStokFefo(
+                  id: r.read<int>('id'),
+                  barangId: brgId,
+                  nomorBatch: r.read<String>('nomor_batch'),
+                  tanggalKedaluwarsa: r.read<String>('tanggal_kedaluwarsa'),
+                  hargaBeli: r.read<int>('harga_beli'),
+                  stok: r.read<int>('stok'),
+                ))
+            .toList();
         final alokasi = alokasiStokFefo(
-          semuaBatchBarang: btRows
-              .map((r) => BatchStokFefo(
-                    id: r.read<int>('id'),
-                    barangId: brgId,
-                    nomorBatch: r.read<String>('nomor_batch'),
-                    tanggalKedaluwarsa: r.read<String>('tanggal_kedaluwarsa'),
-                    hargaBeli: r.read<int>('harga_beli'),
-                    stok: r.read<int>('stok'),
-                  ))
-              .toList(),
+          semuaBatchBarang: semuaBatch,
           jumlahDiminta: qty,
           hariIniIso: hariIni,
         );
         if (!alokasi.ok) {
           throw StateError('Stok tidak mencukupi untuk barang #$brgId.');
         }
+
+        final daftarAmbil = <({
+          PengambilanBatchFefo pg,
+          bool bukanFefo,
+          String? alasan,
+          int? batchDilewatiId,
+        })>[];
+
+        if (batchDipilihId != null &&
+            (alokasi.pengambilan.isEmpty ||
+                alokasi.pengambilan.first.batchId != batchDipilihId)) {
+          adaOverride = true;
+          final cocok = semuaBatch.where((b) => b.id == batchDipilihId).toList();
+          if (cocok.isEmpty) {
+            throw const GalatValidasiLokal(
+              'Batch yang dipilih tidak cocok dengan obat ini.',
+              kode: 'BATCH_OBAT_LAIN',
+            );
+          }
+          final btPilih = cocok.first;
+          if (btPilih.tanggalKedaluwarsa.compareTo(hariIni) < 0) {
+            throw const GalatValidasiLokal(
+              'Batch yang dipilih sudah kedaluwarsa dan tidak dapat dijual.',
+              kode: 'BATCH_KEDALUWARSA',
+            );
+          }
+          if (btPilih.stok < qty) {
+            throw const GalatValidasiLokal(
+              'Stok pada batch yang dipilih tidak mencukupi.',
+              kode: 'STOK_TIDAK_CUKUP',
+            );
+          }
+          if (alasanOverride == null || alasanOverride.isEmpty) {
+            throw const GalatValidasiLokal(
+              'Penyimpangan FEFO wajib menyertakan alasan.',
+              kode: 'ALASAN_OVERRIDE_WAJIB',
+            );
+          }
+          final dilewatiId =
+              alokasi.pengambilan.isNotEmpty ? alokasi.pengambilan.first.batchId : null;
+          daftarAmbil.add((
+            pg: PengambilanBatchFefo(
+              batchId: btPilih.id,
+              nomorBatch: btPilih.nomorBatch,
+              tanggalKedaluwarsa: btPilih.tanggalKedaluwarsa,
+              jumlah: qty,
+              hargaBeli: btPilih.hargaBeli,
+            ),
+            bukanFefo: true,
+            alasan: alasanOverride,
+            batchDilewatiId: dilewatiId,
+          ));
+          totalHpp += qty * btPilih.hargaBeli;
+        } else {
+          for (final p in alokasi.pengambilan) {
+            daftarAmbil.add((
+              pg: p,
+              bukanFefo: false,
+              alasan: null,
+              batchDilewatiId: null,
+            ));
+          }
+          totalHpp += alokasi.totalHpp;
+        }
+
+        final bagian = daftarAmbil.map((e) => '${e.pg.batchId}=${e.pg.jumlah}').join('+');
+        fragmenVersi.add('$brgId:$bagian');
+
         final harga = brg.read<int>('harga_jual');
         final sub = harga * qty;
         subtotalItems += sub;
-        totalHpp += alokasi.totalHpp;
-        rencana.add((brgId: brgId, qty: qty, harga: harga, sub: sub, ambil: alokasi.pengambilan));
+        rencana.add((
+          brgId: brgId,
+          namaBrg: namaBrg,
+          qty: qty,
+          harga: harga,
+          sub: sub,
+          ambil: daftarAmbil,
+        ));
+      }
+
+      final versiSekarang = 'fefo-${fragmenVersi.join('|')}';
+      if (versiDiminta != null &&
+          versiDiminta.isNotEmpty &&
+          !adaOverride &&
+          versiDiminta != versiSekarang) {
+        final pratinjauBaru = await _hitungPratinjauFefoMap(apotekId, baris);
+        throw _GalatAlokasiBerubah(pratinjauBaru);
       }
 
       final tarifPpnAktif = await _ambilTarifAktif(apotekId, 'ppn', hariIni);
@@ -1529,15 +1645,22 @@ class AdapterLokalPos implements HttpClientAdapter {
             Variable.withInt(r.sub),
           ],
         );
-        for (final pg in r.ambil) {
+        for (final entry in r.ambil) {
+          final pg = entry.pg;
           await db.customInsert(
-            'INSERT INTO pengambilan_batch (apotek_id, baris_penjualan_id, batch_id, jumlah, harga_beli_satuan) VALUES (?, ?, ?, ?, ?)',
+            '''INSERT INTO pengambilan_batch
+               (apotek_id, baris_penjualan_id, batch_id, jumlah, harga_beli_satuan, bukan_fefo, alasan_bukan_fefo)
+               VALUES (?, ?, ?, ?, ?, ?, ?)''',
             variables: [
               Variable.withInt(apotekId),
               Variable.withInt(bpId),
               Variable.withInt(pg.batchId),
               Variable.withInt(pg.jumlah),
               Variable.withInt(pg.hargaBeli),
+              Variable.withInt(entry.bukanFefo ? 1 : 0),
+              entry.alasan == null
+                  ? const Variable<String>(null)
+                  : Variable.withString(entry.alasan!),
             ],
           );
           await db.ubahStokBatch(
@@ -1549,9 +1672,49 @@ class AdapterLokalPos implements HttpClientAdapter {
             sumberTipe: 'penjualan',
             sumberId: penId,
             nomorDokumen: nomor,
-            keterangan: 'Penjualan $nomor',
+            keterangan: entry.bukanFefo
+                ? 'Penjualan $nomor [Bukan FEFO: ${entry.alasan}]'
+                : 'Penjualan $nomor',
             penggunaId: kasirId,
+            bukanFefo: entry.bukanFefo,
+            alasanBukanFefo: entry.alasan,
           );
+          if (entry.bukanFefo) {
+            await db.catatAuditLokal(
+              apotekId: apotekId,
+              penggunaId: kasirId,
+              aksi: 'penjualan.override_fefo',
+              entitas: 'penjualan',
+              entitasId: '$penId',
+              detail: {
+                'nomor': nomor,
+                'barang': r.namaBrg,
+                'batch_dipakai': pg.nomorBatch,
+                'alasan': entry.alasan,
+              },
+              waktu: _sekarang(),
+            );
+            // Notifikasi untuk Apoteker
+            await db.customInsert(
+              '''INSERT INTO notifikasi (apotek_id, jenis, judul, isi, dibaca, dibuat_pada)
+                 VALUES (?, 'override_fefo', 'Penyimpangan FEFO di Kasir', ?, 0, ?)''',
+              variables: [
+                Variable.withInt(apotekId),
+                Variable.withString(
+                  'Penjualan $nomor (${r.namaBrg}) memakai batch ${pg.nomorBatch} (bukan FEFO). Alasan: ${entry.alasan}',
+                ),
+                Variable.withString(nowIso),
+              ],
+            );
+            // Jika alasan "tidak ditemukan di rak", tandai batch FEFO yang dilewati untuk dicek opname
+            if (entry.batchDilewatiId != null &&
+                (entry.alasan ?? '').toLowerCase().contains('tidak ditemukan')) {
+              await db.customStatement(
+                'UPDATE batch_barang SET perlu_cek_opname = 1 WHERE id = ? AND apotek_id = ?',
+                [entry.batchDilewatiId!, apotekId],
+              );
+            }
+          }
         }
       }
 
@@ -3748,6 +3911,7 @@ class AdapterLokalPos implements HttpClientAdapter {
         'bentuk_usaha': r.readNullable<String>('bentuk_usaha') ?? 'pt_perorangan',
         'nama_apj': r.readNullable<String>('nama_apj') ?? '',
         'nomor_sipa': r.readNullable<String>('nomor_sipa') ?? '',
+        'wajib_pindai_batch': bacaBool(r.data['wajib_pindai_batch']),
       }
     });
   }
@@ -3781,7 +3945,8 @@ class AdapterLokalPos implements HttpClientAdapter {
              pph_final_aktif = COALESCE(?, pph_final_aktif),
              bentuk_usaha = COALESCE(?, bentuk_usaha),
              nama_apj = COALESCE(?, nama_apj),
-             nomor_sipa = COALESCE(?, nomor_sipa)
+             nomor_sipa = COALESCE(?, nomor_sipa),
+             wajib_pindai_batch = COALESCE(?, wajib_pindai_batch)
          WHERE apotek_id = ?''',
       [
         body['batas_near_expired_hari'],
@@ -3805,6 +3970,7 @@ class AdapterLokalPos implements HttpClientAdapter {
         body['bentuk_usaha'],
         body['nama_apj'],
         body['nomor_sipa'],
+        boolToInt(body['wajib_pindai_batch']),
         apotekId,
       ],
     );
@@ -4283,4 +4449,215 @@ class AdapterLokalPos implements HttpClientAdapter {
       },
     });
   }
+
+  Future<Map<String, dynamic>> _hitungPratinjauFefoMap(
+    int apotekId,
+    List<Map<String, dynamic>> baris,
+  ) async {
+    final hariIni = _hariIni();
+    final tglKini = DateTime.parse(hariIni);
+    final items = <Map<String, dynamic>>[];
+    final fragmenVersi = <String>[];
+    bool semuaCukup = true;
+
+    for (final it in baris) {
+      final brgId = (it['barang_id'] as num).toInt();
+      final qty = (it['jumlah'] as num).toInt();
+      final brgRows = await db.customSelect(
+        'SELECT id, kode, nama, satuan, lokasi_rak FROM barang WHERE id = ? AND apotek_id = ?',
+        variables: [Variable.withInt(brgId), Variable.withInt(apotekId)],
+      ).get();
+      if (brgRows.isEmpty) continue;
+      final brg = brgRows.first;
+      final rak = brg.readNullable<String>('lokasi_rak');
+
+      final btRows = await db.customSelect(
+        'SELECT * FROM batch_barang WHERE barang_id = ? AND apotek_id = ? ORDER BY tanggal_kedaluwarsa ASC, id ASC',
+        variables: [Variable.withInt(brgId), Variable.withInt(apotekId)],
+      ).get();
+      final semuaBatch = btRows
+          .map((r) => BatchStokFefo(
+                id: r.read<int>('id'),
+                barangId: brgId,
+                nomorBatch: r.read<String>('nomor_batch'),
+                tanggalKedaluwarsa: r.read<String>('tanggal_kedaluwarsa'),
+                hargaBeli: r.read<int>('harga_beli'),
+                stok: r.read<int>('stok'),
+              ))
+          .toList();
+
+      final alokasi = alokasiStokFefo(
+        semuaBatchBarang: semuaBatch,
+        jumlahDiminta: qty,
+        hariIniIso: hariIni,
+      );
+
+      String statusItem = 'cukup';
+      if (!alokasi.ok) {
+        semuaCukup = false;
+        final adaAktif = semuaBatch.any(
+          (b) => b.stok > 0 && b.tanggalKedaluwarsa.compareTo(hariIni) >= 0,
+        );
+        final adaKedaluwarsa = semuaBatch.any(
+          (b) => b.stok > 0 && b.tanggalKedaluwarsa.compareTo(hariIni) < 0,
+        );
+        statusItem = (!adaAktif && adaKedaluwarsa)
+            ? 'semua_batch_kedaluwarsa'
+            : 'stok_tidak_cukup';
+      }
+
+      final pengambilan = alokasi.pengambilan.map((p) {
+        final ed = DateTime.tryParse(p.tanggalKedaluwarsa);
+        final sisaHari = ed == null ? 0 : ed.difference(tglKini).inDays;
+        return {
+          'batch_id': p.batchId,
+          'nomor_batch': p.nomorBatch,
+          'tanggal_kedaluwarsa': p.tanggalKedaluwarsa,
+          'sisa_hari': sisaHari,
+          'jumlah': p.jumlah,
+          'lokasi_rak': rak,
+        };
+      }).toList();
+
+      final bagian = alokasi.pengambilan.map((p) => '${p.batchId}=${p.jumlah}').join('+');
+      fragmenVersi.add('$brgId:$bagian');
+
+      items.add({
+        'barang_id': brgId,
+        'kode': brg.read<String>('kode'),
+        'nama_barang': brg.read<String>('nama'),
+        'satuan': brg.read<String>('satuan'),
+        'lokasi_rak': rak,
+        'jumlah_diminta': qty,
+        'status': statusItem,
+        'pengambilan': pengambilan,
+        'semua_batch_tersedia': semuaBatch
+            .where((b) => b.stok > 0)
+            .map((b) => {
+                  'batch_id': b.id,
+                  'nomor_batch': b.nomorBatch,
+                  'tanggal_kedaluwarsa': b.tanggalKedaluwarsa,
+                  'stok': b.stok,
+                  'kedaluwarsa': b.tanggalKedaluwarsa.compareTo(hariIni) < 0,
+                })
+            .toList(),
+      });
+    }
+
+    return {
+      'versi_alokasi': 'fefo-${fragmenVersi.join('|')}',
+      'semua_cukup': semuaCukup,
+      'item': items,
+    };
+  }
+
+  Future<ResponseBody> _handlePratinjauFefo(
+    int apotekId,
+    Map<String, dynamic> body,
+  ) async {
+    final baris = ((body['baris'] as List?) ?? const []).cast<Map<String, dynamic>>();
+    if (baris.isEmpty) {
+      return _galat(400, 'VALIDASI_GAGAL', 'Daftar barang untuk pratinjau FEFO tidak boleh kosong.');
+    }
+    final data = await _hitungPratinjauFefoMap(apotekId, baris);
+    return _json({'data': data});
+  }
+
+  Future<ResponseBody> _handleLaporanKepatuhanFefo(
+    int apotekId,
+    Map<String, dynamic> query,
+  ) async {
+    final hariIni = _hariIni();
+    final dari = (query['dari']?.toString().trim().isNotEmpty ?? false)
+        ? query['dari'].toString().trim()
+        : '${hariIni.substring(0, 7)}-01';
+    final sampai = (query['sampai']?.toString().trim().isNotEmpty ?? false)
+        ? query['sampai'].toString().trim()
+        : hariIni;
+
+    final rows = await db.customSelect(
+      '''SELECT pb.id, pb.jumlah, pb.bukan_fefo, pb.alasan_bukan_fefo,
+                p.nomor AS nomor_penjualan, p.waktu,
+                b.nama AS barang_nama, bb.id AS batch_id, bb.nomor_batch, bb.tanggal_kedaluwarsa,
+                u.nama_lengkap AS kasir_nama
+         FROM pengambilan_batch pb
+         JOIN baris_penjualan bp ON bp.id = pb.baris_penjualan_id
+         JOIN penjualan p ON p.id = bp.penjualan_id
+         JOIN barang b ON b.id = bp.barang_id
+         JOIN batch_barang bb ON bb.id = pb.batch_id
+         LEFT JOIN pengguna u ON u.id = p.kasir_id
+         WHERE pb.apotek_id = ?
+           AND substr(p.waktu, 1, 10) >= ?
+           AND substr(p.waktu, 1, 10) <= ?
+         ORDER BY p.waktu DESC, pb.id DESC''',
+      variables: [
+        Variable.withInt(apotekId),
+        Variable.withString(dari),
+        Variable.withString(sampai),
+      ],
+    ).get();
+
+    int totalPengambilan = rows.length;
+    int bukanFefo = 0;
+    final daftarPenyimpangan = <Map<String, dynamic>>[];
+
+    for (final r in rows) {
+      final isOverride = bacaBool(r.data['bukan_fefo']);
+      if (isOverride) {
+        bukanFefo++;
+        daftarPenyimpangan.add({
+          'id': r.read<int>('id'),
+          'waktu': r.read<String>('waktu'),
+          'nomor_penjualan': r.read<String>('nomor_penjualan'),
+          'barang_nama': r.read<String>('barang_nama'),
+          'nomor_batch': r.read<String>('nomor_batch'),
+          'tanggal_kedaluwarsa': r.read<String>('tanggal_kedaluwarsa'),
+          'jumlah': r.read<int>('jumlah'),
+          'alasan_bukan_fefo': r.readNullable<String>('alasan_bukan_fefo') ?? '-',
+          'kasir': r.readNullable<String>('kasir_nama') ?? 'Kasir',
+        });
+      }
+    }
+
+    final sesuaiFefo = totalPengambilan - bukanFefo;
+    final persen = totalPengambilan == 0
+        ? 100.0
+        : double.parse(((sesuaiFefo / totalPengambilan) * 100).toStringAsFixed(1));
+
+    final dilewatiRows = await db.customSelect(
+      '''SELECT bb.id AS batch_id, bb.nomor_batch, bb.tanggal_kedaluwarsa, bb.stok,
+                bb.perlu_cek_opname, b.nama AS barang_nama
+         FROM batch_barang bb
+         JOIN barang b ON b.id = bb.barang_id
+         WHERE bb.apotek_id = ? AND bb.perlu_cek_opname = 1
+         ORDER BY bb.tanggal_kedaluwarsa ASC''',
+      variables: [Variable.withInt(apotekId)],
+    ).get();
+
+    return _json({
+      'data': {
+        'periode': {'dari': dari, 'sampai': sampai},
+        'total_pengambilan': totalPengambilan,
+        'sesuai_fefo': sesuaiFefo,
+        'bukan_fefo': bukanFefo,
+        'persen_kepatuhan': persen,
+        'daftar_penyimpangan': daftarPenyimpangan,
+        'batch_sering_dilewati': dilewatiRows
+            .map((r) => {
+                  'batch_id': r.read<int>('batch_id'),
+                  'nomor_batch': r.read<String>('nomor_batch'),
+                  'barang_nama': r.read<String>('barang_nama'),
+                  'tanggal_kedaluwarsa': r.read<String>('tanggal_kedaluwarsa'),
+                  'stok': r.read<int>('stok'),
+                  'perlu_cek_opname': bacaBool(r.data['perlu_cek_opname']),
+                })
+            .toList(),
+      },
+    });
+  }
+}
+
+class _GalatAlokasiBerubah implements Exception {
+  final Map<String, dynamic> pratinjauBaru;
+  const _GalatAlokasiBerubah(this.pratinjauBaru);
 }

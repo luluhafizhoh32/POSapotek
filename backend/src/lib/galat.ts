@@ -33,6 +33,10 @@ export type KodeGalat =
   | 'BATCH_BELUM_DIHITUNG'
   | 'KETERANGAN_WAJIB'
   | 'STOK_BERUBAH'
+  | 'ALOKASI_BERUBAH'
+  | 'BATCH_KEDALUWARSA'
+  | 'BATCH_OBAT_LAIN'
+  | 'ALASAN_OVERRIDE_WAJIB'
   | 'JURNAL_TIDAK_SEIMBANG'
   | 'AKUN_DILARANG'
   | 'SALDO_AWAL_TIDAK_VALID'
@@ -62,6 +66,10 @@ export const PETA_GALAT: Record<KodeGalat, { status: number; pesan: string }> = 
   BATCH_SUDAH_ADA: { status: 409, pesan: 'Nomor batch ini sudah ada untuk barang tersebut.' },
   PEMBAYARAN_SUDAH_DIPAKAI: { status: 409, pesan: 'Pembayaran ini sudah dipakai untuk penjualan lain.' },
   STATUS_TIDAK_VALID: { status: 409, pesan: 'Status pengajuan tidak memungkinkan tindakan ini.' },
+  ALOKASI_BERUBAH: { status: 409, pesan: 'Stok batch berubah. Ambil sesuai instruksi terbaru.' },
+  BATCH_KEDALUWARSA: { status: 422, pesan: 'Batch yang dipilih sudah kedaluwarsa dan tidak dapat dijual.' },
+  BATCH_OBAT_LAIN: { status: 400, pesan: 'Batch yang dipilih tidak cocok dengan obat ini.' },
+  ALASAN_OVERRIDE_WAJIB: { status: 400, pesan: 'Penyimpangan FEFO wajib menyertakan alasan.' },
   PERIODE_DITUTUP: { status: 409, pesan: 'Periode ini sudah ditutup.' },
   PERIODE_SUDAH_DITUTUP: { status: 409, pesan: 'Periode ini sudah ditutup sebelumnya.' },
   SALDO_AWAL_TIDAK_DAPAT: { status: 409, pesan: 'Saldo awal hanya bisa dibuat sebelum ada jurnal.' },

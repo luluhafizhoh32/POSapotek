@@ -12,6 +12,7 @@ import '../fitur/auth/tampilan/layar_mulai_mode.dart';
 import '../fitur/auth/tampilan/layar_splash.dart';
 import '../fitur/dev/layar_katalog_komponen.dart';
 import '../fitur/keuangan/tampilan/layar_keuangan.dart';
+import '../fitur/laporan/tampilan/layar_kepatuhan_fefo.dart';
 import '../fitur/laporan/tampilan/layar_laporan.dart';
 import '../fitur/master/tampilan/layar_master.dart';
 import '../fitur/near_expired/tampilan/layar_near_expired.dart';
@@ -98,6 +99,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/opname',
         builder: (_, __) => const LayarOpname(),
+      ),
+      GoRoute(
+        path: '/kepatuhan-fefo',
+        builder: (_, __) => const LayarKepatuhanFefo(),
       ),
       GoRoute(
         path: '/masuk',
@@ -429,6 +434,11 @@ class _CangkangUtamaState extends ConsumerState<CangkangUtama>
                   () => const LayarKartuStok()
                 ),
                 (
+                  'Kepatuhan FEFO',
+                  LucideIcons.shieldCheck,
+                  () => const LayarKepatuhanFefo()
+                ),
+                (
                   'Stok & Barang',
                   LucideIcons.package,
                   () => const LayarMasterBarang()
@@ -478,6 +488,11 @@ class _CangkangUtamaState extends ConsumerState<CangkangUtama>
                   'Kartu Stok',
                   LucideIcons.clipboardList,
                   () => const LayarKartuStok()
+                ),
+                (
+                  'Kepatuhan FEFO',
+                  LucideIcons.shieldCheck,
+                  () => const LayarKepatuhanFefo()
                 ),
                 ('Pengguna', LucideIcons.users, () => const LayarPengguna()),
                 (

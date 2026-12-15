@@ -7,6 +7,7 @@ import {
   ambilPenjualanLayanan,
   ambilStrukPenjualanLayanan,
   daftarPenjualanLayanan,
+  pratinjauFefoLayanan,
   pratinjauPenjualanLayanan,
   simpanPenjualanLayanan,
   skemaDaftarPenjualan,
@@ -23,6 +24,12 @@ export async function rutePenjualan(app: FastifyInstance): Promise<void> {
   app.post('/penjualan/pratinjau', { preHandler: hanyaKasir }, async (request, reply) => {
     const body = validasiZod(skemaPratinjauPenjualan, request.body);
     const data = await pratinjauPenjualanLayanan(request.pengguna!.apotekId, body);
+    return reply.status(200).send({ data });
+  });
+
+  app.post('/penjualan/pratinjau-fefo', { preHandler: hanyaKasir }, async (request, reply) => {
+    const body = validasiZod(skemaPratinjauPenjualan, request.body);
+    const data = await pratinjauFefoLayanan(request.pengguna!.apotekId, body);
     return reply.status(200).send({ data });
   });
 

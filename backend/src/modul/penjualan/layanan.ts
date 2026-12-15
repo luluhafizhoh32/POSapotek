@@ -24,11 +24,14 @@ export const skemaPratinjauPenjualan = z
           .object({
             barang_id: z.number().int().positive(),
             jumlah: skemaJumlah,
+            batch_dipilih_id: z.number().int().positive().nullable().optional(),
+            alasan_bukan_fefo: z.string().trim().max(250).nullable().optional(),
           })
           .strict(),
       )
       .min(1)
       .max(100),
+    versi_alokasi: z.string().trim().max(500).nullable().optional(),
   })
   .strict();
 
@@ -40,11 +43,14 @@ export const skemaSimpanPenjualan = z
           .object({
             barang_id: z.number().int().positive(),
             jumlah: skemaJumlah,
+            batch_dipilih_id: z.number().int().positive().nullable().optional(),
+            alasan_bukan_fefo: z.string().trim().max(250).nullable().optional(),
           })
           .strict(),
       )
       .min(1)
       .max(100),
+    versi_alokasi: z.string().trim().max(500).nullable().optional(),
     cara_bayar: z.enum(['tunai', 'qris', 'debit', 'transfer', 'ewallet']),
     uang_diterima: skemaUang.nullable().optional(),
     pembayaran_nontunai_id: z.string().uuid().nullable().optional(),
@@ -82,6 +88,111 @@ function pastikanBarangTidakGanda(baris: Array<{ barang_id: number }>) {
     }
     seen.add(b.barang_id);
   }
+}
+
+export async function pratinjauFefoLayanan(
+  apotekId: number,
+  input: z.infer<typeof skemaPratinjauPenjualan>,
+) {
+  pastikanBarangTidakGanda(input.baris);
+  const hariIni = Jam.hariIniWib();
+
+  return withApotek(apotekId, async (client) => {
+    const tglKiniMs = new Date(`${hariIni}T00:00:00Z`).getTime();
+    const items = [];
+    const fragmenVersi: string[] = [];
+    let semuaCukup = true;
+
+    const barisTerurut = [...input.baris].sort((a, b) => a.barang_id - b.barang_id);
+    for (const it of barisTerurut) {
+      const brgRes = await client.query<{
+        id: string;
+        kode: string;
+        nama: string;
+        satuan: string;
+        lokasi_rak: string | null;
+      }>(`SELECT id, kode, nama, satuan, lokasi_rak FROM barang WHERE id = $1`, [it.barang_id]);
+      const brg = brgRes.rows[0];
+      if (!brg) continue;
+
+      const btRes = await client.query<{
+        id: string;
+        nomor_batch: string;
+        tanggal_kedaluwarsa: Date | string;
+        stok: number;
+      }>(
+        `SELECT id, nomor_batch, tanggal_kedaluwarsa, stok
+         FROM batch_barang
+         WHERE barang_id = $1 AND stok > 0
+         ORDER BY tanggal_kedaluwarsa ASC, id ASC`,
+        [it.barang_id],
+      );
+
+      let sisa = it.jumlah;
+      const pengambilan = [];
+      let adaAktif = false;
+      let adaKedaluwarsa = false;
+
+      for (const b of btRes.rows) {
+        const edIso = Jam.keTanggalWib(b.tanggal_kedaluwarsa);
+        if (edIso < hariIni) {
+          adaKedaluwarsa = true;
+          continue;
+        }
+        adaAktif = true;
+        if (sisa > 0) {
+          const ambil = Math.min(sisa, b.stok);
+          const edMs = new Date(`${edIso}T00:00:00Z`).getTime();
+          const sisaHari = Math.round((edMs - tglKiniMs) / 86_400_000);
+          pengambilan.push({
+            batch_id: Number(b.id),
+            nomor_batch: b.nomor_batch,
+            tanggal_kedaluwarsa: edIso,
+            sisa_hari: sisaHari,
+            jumlah: ambil,
+            lokasi_rak: brg.lokasi_rak,
+          });
+          sisa -= ambil;
+        }
+      }
+
+      let statusItem = 'cukup';
+      if (sisa > 0) {
+        semuaCukup = false;
+        statusItem = !adaAktif && adaKedaluwarsa ? 'semua_batch_kedaluwarsa' : 'stok_tidak_cukup';
+      }
+
+      const bagian = pengambilan.map((p) => `${p.batch_id}=${p.jumlah}`).join('+');
+      fragmenVersi.push(`${it.barang_id}:${bagian}`);
+
+      items.push({
+        barang_id: Number(brg.id),
+        kode: brg.kode,
+        nama_barang: brg.nama,
+        satuan: brg.satuan,
+        lokasi_rak: brg.lokasi_rak,
+        jumlah_diminta: it.jumlah,
+        status: statusItem,
+        pengambilan,
+        semua_batch_tersedia: btRes.rows.map((b) => {
+          const edIso = Jam.keTanggalWib(b.tanggal_kedaluwarsa);
+          return {
+            batch_id: Number(b.id),
+            nomor_batch: b.nomor_batch,
+            tanggal_kedaluwarsa: edIso,
+            stok: b.stok,
+            kedaluwarsa: edIso < hariIni,
+          };
+        }),
+      });
+    }
+
+    return {
+      versi_alokasi: `fefo-${fragmenVersi.join('|')}`,
+      semua_cukup: semuaCukup,
+      item: items,
+    };
+  });
 }
 
 export async function pratinjauPenjualanLayanan(
@@ -352,21 +463,33 @@ export async function simpanPenjualanLayanan(
 
       interface RencanaBaris {
         barangId: number;
+        namaBarang: string;
         jumlah: number;
         hargaSatuan: number;
         subtotal: number;
-        pengambilan: Array<{ batchId: number; jumlah: number; hargaBeli: number }>;
+        pengambilan: Array<{
+          batchId: number;
+          nomorBatch: string;
+          jumlah: number;
+          hargaBeli: number;
+          bukanFefo: boolean;
+          alasanBukanFefo: string | null;
+          batchDilewatiId: number | null;
+        }>;
       }
       const rencana: RencanaBaris[] = [];
+      const fragmenVersi: string[] = [];
+      let adaOverride = false;
 
       let butuhResep = false;
       for (const item of barisTerurut) {
         const brgRes = await client.query<{
           id: string;
+          nama: string;
           harga_jual: string;
           aktif: boolean;
           golongan: string;
-        }>(`SELECT id, harga_jual, aktif, golongan FROM barang WHERE id = $1`, [item.barang_id]);
+        }>(`SELECT id, nama, harga_jual, aktif, golongan FROM barang WHERE id = $1`, [item.barang_id]);
         const brg = brgRes.rows[0];
         if (!brg) {
           throw new GalatAplikasi('TIDAK_DITEMUKAN', { barang_id: item.barang_id });
@@ -390,10 +513,12 @@ export async function simpanPenjualanLayanan(
 
         const batchRes = await client.query<{
           id: string;
+          nomor_batch: string;
+          tanggal_kedaluwarsa: Date | string;
           stok: number;
           harga_beli: string;
         }>(
-          `SELECT id, stok, harga_beli
+          `SELECT id, nomor_batch, tanggal_kedaluwarsa, stok, harga_beli
            FROM batch_barang
            WHERE barang_id = $1 AND stok > 0 AND tanggal_kedaluwarsa >= $2::date
            ORDER BY tanggal_kedaluwarsa ASC, id ASC
@@ -403,18 +528,68 @@ export async function simpanPenjualanLayanan(
 
         let stokTersedia = 0;
         let sisa = item.jumlah;
-        const pengambilan: Array<{ batchId: number; jumlah: number; hargaBeli: number }> = [];
+        const pengambilan: RencanaBaris['pengambilan'] = [];
 
-        for (const batch of batchRes.rows) {
-          stokTersedia += batch.stok;
-          if (sisa > 0) {
-            const ambil = Math.min(sisa, batch.stok);
-            pengambilan.push({
-              batchId: Number(batch.id),
-              jumlah: ambil,
-              hargaBeli: keUangBulat(batch.harga_beli),
+        const batchPertamaId = batchRes.rows.length > 0 ? Number(batchRes.rows[0]!.id) : null;
+        if (item.batch_dipilih_id && item.batch_dipilih_id !== batchPertamaId) {
+          adaOverride = true;
+          const cekPilih = await client.query<{
+            id: string;
+            nomor_batch: string;
+            tanggal_kedaluwarsa: Date | string;
+            stok: number;
+            harga_beli: string;
+          }>(
+            `SELECT id, nomor_batch, tanggal_kedaluwarsa, stok, harga_beli
+             FROM batch_barang WHERE id = $1 AND barang_id = $2 FOR UPDATE`,
+            [item.batch_dipilih_id, item.barang_id],
+          );
+          const btPilih = cekPilih.rows[0];
+          if (!btPilih) {
+            throw new GalatAplikasi('BATCH_OBAT_LAIN');
+          }
+          const edPilih = Jam.keTanggalWib(btPilih.tanggal_kedaluwarsa);
+          if (edPilih < hariIni) {
+            throw new GalatAplikasi('BATCH_KEDALUWARSA');
+          }
+          if (!item.alasan_bukan_fefo || item.alasan_bukan_fefo.trim().length === 0) {
+            throw new GalatAplikasi('ALASAN_OVERRIDE_WAJIB');
+          }
+          if (btPilih.stok < item.jumlah) {
+            barisDitolak.push({
+              barang_id: item.barang_id,
+              status: 'stok_tidak_cukup',
+              stok_tersedia: btPilih.stok,
             });
-            sisa -= ambil;
+            continue;
+          }
+          pengambilan.push({
+            batchId: Number(btPilih.id),
+            nomorBatch: btPilih.nomor_batch,
+            jumlah: item.jumlah,
+            hargaBeli: keUangBulat(btPilih.harga_beli),
+            bukanFefo: true,
+            alasanBukanFefo: item.alasan_bukan_fefo.trim(),
+            batchDilewatiId: batchPertamaId,
+          });
+          sisa = 0;
+          stokTersedia = btPilih.stok;
+        } else {
+          for (const batch of batchRes.rows) {
+            stokTersedia += batch.stok;
+            if (sisa > 0) {
+              const ambil = Math.min(sisa, batch.stok);
+              pengambilan.push({
+                batchId: Number(batch.id),
+                nomorBatch: batch.nomor_batch,
+                jumlah: ambil,
+                hargaBeli: keUangBulat(batch.harga_beli),
+                bukanFefo: false,
+                alasanBukanFefo: null,
+                batchDilewatiId: null,
+              });
+              sisa -= ambil;
+            }
           }
         }
 
@@ -439,8 +614,11 @@ export async function simpanPenjualanLayanan(
         }
 
         const hargaSatuan = keUangBulat(brg.harga_jual);
+        const bagian = pengambilan.map((p) => `${p.batchId}=${p.jumlah}`).join('+');
+        fragmenVersi.push(`${item.barang_id}:${bagian}`);
         rencana.push({
           barangId: item.barang_id,
+          namaBarang: brg.nama,
           jumlah: item.jumlah,
           hargaSatuan,
           subtotal: item.jumlah * hargaSatuan,
@@ -456,6 +634,22 @@ export async function simpanPenjualanLayanan(
           resep: [
             'Penjualan obat golongan khusus (narkotika/psikotropika/prekursor) wajib menyertakan data resep dokter.',
           ],
+        });
+      }
+
+      const versiSekarang = `fefo-${fragmenVersi.join('|')}`;
+      if (input.versi_alokasi && !adaOverride && input.versi_alokasi !== versiSekarang) {
+        throw new GalatAplikasi('ALOKASI_BERUBAH', {
+          versi_alokasi: versiSekarang,
+          item: rencana.map((r) => ({
+            barang_id: r.barangId,
+            nama_barang: r.namaBarang,
+            pengambilan: r.pengambilan.map((p) => ({
+              batch_id: p.batchId,
+              nomor_batch: p.nomorBatch,
+              jumlah: p.jumlah,
+            })),
+          })),
         });
       }
 
@@ -607,9 +801,17 @@ export async function simpanPenjualanLayanan(
         for (const p of r.pengambilan) {
           await client.query(
             `INSERT INTO pengambilan_batch
-              (apotek_id, baris_penjualan_id, batch_id, jumlah, harga_beli_satuan)
-             VALUES ($1, $2, $3, $4, $5)`,
-            [pengguna.apotekId, barisId, p.batchId, p.jumlah, p.hargaBeli],
+              (apotek_id, baris_penjualan_id, batch_id, jumlah, harga_beli_satuan, bukan_fefo, alasan_bukan_fefo)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+            [
+              pengguna.apotekId,
+              barisId,
+              p.batchId,
+              p.jumlah,
+              p.hargaBeli,
+              p.bukanFefo,
+              p.alasanBukanFefo,
+            ],
           );
 
           const updBatch = await client.query<{ stok: number }>(
@@ -621,8 +823,8 @@ export async function simpanPenjualanLayanan(
           await client.query(
             `INSERT INTO mutasi_stok
               (apotek_id, batch_id, barang_id, jenis, jumlah, waktu, sumber_tipe, sumber_id,
-               nomor_dokumen, keterangan, pengguna_id, sisa_batch_setelah)
-             VALUES ($1, $2, $3, 'penjualan', $4, $5, 'penjualan', $6, $7, $8, $9, $10)`,
+               nomor_dokumen, keterangan, pengguna_id, sisa_batch_setelah, bukan_fefo, alasan_bukan_fefo)
+             VALUES ($1, $2, $3, 'penjualan', $4, $5, 'penjualan', $6, $7, $8, $9, $10, $11, $12)`,
             [
               pengguna.apotekId,
               p.batchId,
@@ -631,11 +833,59 @@ export async function simpanPenjualanLayanan(
               waktuIso,
               penjualanId,
               nomor,
-              `Penjualan ${nomor}`,
+              p.bukanFefo
+                ? `Penjualan ${nomor} [Bukan FEFO: ${p.alasanBukanFefo}]`
+                : `Penjualan ${nomor}`,
               pengguna.id,
               sisaSetelah,
+              p.bukanFefo,
+              p.alasanBukanFefo,
             ],
           );
+
+          if (p.bukanFefo) {
+            await catatAudit(client, {
+              apotekId: pengguna.apotekId,
+              penggunaId: pengguna.id,
+              aksi: 'penjualan.override_fefo',
+              entitas: 'penjualan',
+              entitasId: penjualanId,
+              hasil: 'berhasil',
+              detail: {
+                nomor,
+                barang: r.namaBarang,
+                batch_dipakai: p.nomorBatch,
+                alasan: p.alasanBukanFefo,
+              },
+            });
+            const apaRes = await client.query<{ id: string }>(
+              `SELECT id FROM pengguna WHERE apotek_id = $1 AND peran = 'apa' AND aktif = true`,
+              [pengguna.apotekId],
+            );
+            for (const apa of apaRes.rows) {
+              await client.query(
+                `INSERT INTO notifikasi
+                  (apotek_id, penerima_id, jenis, judul, isi, tautan_tipe, tautan_id, dibuat_pada)
+                 VALUES ($1, $2, 'override_fefo', 'Penyimpangan FEFO di Kasir', $3, 'penjualan', $4, $5)`,
+                [
+                  pengguna.apotekId,
+                  apa.id,
+                  `Penjualan ${nomor} (${r.namaBarang}) memakai batch ${p.nomorBatch} (bukan FEFO). Alasan: ${p.alasanBukanFefo}`,
+                  String(penjualanId),
+                  waktuIso,
+                ],
+              );
+            }
+            if (
+              p.batchDilewatiId &&
+              (p.alasanBukanFefo ?? '').toLowerCase().includes('tidak ditemukan')
+            ) {
+              await client.query(
+                `UPDATE batch_barang SET perlu_cek_opname = true WHERE id = $1`,
+                [p.batchDilewatiId],
+              );
+            }
+          }
         }
       }
 

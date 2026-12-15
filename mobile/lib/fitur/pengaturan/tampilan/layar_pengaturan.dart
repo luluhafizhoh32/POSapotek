@@ -52,6 +52,7 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
   String _dasarHukumPphAktif = dasarHukumPphAcuanBawaan;
   final _namaApjCtrl = TextEditingController();
   final _nomorSipaCtrl = TextEditingController();
+  bool _wajibPindaiBatch = false;
 
   String? _qrisLampiranId;
   Uint8List? _qrisBytes;
@@ -130,6 +131,7 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
           (bu == 'orang_pribadi' || bu == 'pt_perorangan') ? bu : 'pt_perorangan';
       _namaApjCtrl.text = (d['nama_apj'] ?? '') as String;
       _nomorSipaCtrl.text = (d['nomor_sipa'] ?? '') as String;
+      _wajibPindaiBatch = d['wajib_pindai_batch'] == true;
       final qrisId = d['qris_lampiran_id'] as String?;
       _qrisLampiranId = (qrisId != null && qrisId.isNotEmpty) ? qrisId : null;
       _qrisBytes = null;
@@ -377,6 +379,7 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
             'bentuk_usaha': _bentukUsaha,
             'nama_apj': rapikanTeks(_namaApjCtrl.text),
             'nomor_sipa': _nomorSipaCtrl.text.trim(),
+            'wajib_pindai_batch': _wajibPindaiBatch,
           }));
       if (mounted) {
         setState(() {
@@ -749,6 +752,16 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
                             ),
                             value: _pphFinalAktif,
                             onChanged: (v) => setState(() => _pphFinalAktif = v),
+                          ),
+                          const Divider(height: 16),
+                          SwitchListTile.adaptive(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('Wajib pindai batch saat penjualan'),
+                            subtitle: const Text(
+                              'Kasir wajib memindai barcode batch (GS1 DataMatrix/GS1-128) atau konfirmasi batch FEFO sebelum Bayar aktif',
+                            ),
+                            value: _wajibPindaiBatch,
+                            onChanged: (v) => setState(() => _wajibPindaiBatch = v),
                           ),
                           if (_pphFinalAktif) ...[
                             const SizedBox(height: TokenJarak.j2),

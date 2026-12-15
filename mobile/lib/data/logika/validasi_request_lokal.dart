@@ -114,7 +114,14 @@ Map<String, dynamic> validasiPayloadPenjualan(Map<String, dynamic> body) {
     if (brgId == null || brgId <= 0 || qty == null || qty <= 0) {
       throw const GalatValidasiLokal('barang_id dan jumlah harus berupa angka positif.');
     }
-    baris.add({'barang_id': brgId, 'jumlah': qty});
+    final batchDipilih = (b['batch_dipilih_id'] as num?)?.toInt();
+    final alasanBukan = b['alasan_bukan_fefo']?.toString().trim();
+    baris.add({
+      'barang_id': brgId,
+      'jumlah': qty,
+      if (batchDipilih != null && batchDipilih > 0) 'batch_dipilih_id': batchDipilih,
+      if (alasanBukan != null && alasanBukan.isNotEmpty) 'alasan_bukan_fefo': alasanBukan,
+    });
   }
 
   final cara = (body['cara_bayar']?.toString() ?? 'tunai').trim().toLowerCase();
@@ -153,6 +160,9 @@ Map<String, dynamic> validasiPayloadPenjualan(Map<String, dynamic> body) {
         : (body['uang_diterima'] as num).toInt(),
     'referensi_pembayaran': body['referensi_pembayaran']?.toString().trim(),
     'bank_edc': body['bank_edc']?.toString().trim(),
+    if (body['versi_alokasi'] != null &&
+        body['versi_alokasi'].toString().trim().isNotEmpty)
+      'versi_alokasi': body['versi_alokasi'].toString().trim(),
     'resep': resepObj,
   };
 }

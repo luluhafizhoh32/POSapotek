@@ -60,6 +60,15 @@ class _LayarPindaiBarcodeState extends State<LayarPindaiBarcode>
       _controller = MobileScannerController(
         detectionSpeed: DetectionSpeed.normal,
         facing: CameraFacing.back,
+        formats: const [
+          BarcodeFormat.ean13,
+          BarcodeFormat.ean8,
+          BarcodeFormat.code128,
+          BarcodeFormat.dataMatrix,
+          BarcodeFormat.qrCode,
+          BarcodeFormat.upcA,
+          BarcodeFormat.upcE,
+        ],
       );
     }
   }

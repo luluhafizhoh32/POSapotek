@@ -8,12 +8,14 @@ import 'package:uuid/uuid.dart';
 import '../../../app/komponen.dart';
 import '../../../app/komponen_v2.dart';
 import '../../../app/token.dart';
+import '../../../data/logika/gs1_parser.dart';
 import '../../../data/logika/pajak_logika.dart';
 import '../../../inti/antrean.dart';
 import '../../../inti/aturan_isian.dart';
 import '../../../inti/format.dart';
 import '../../../inti/galat.dart';
 import '../../../inti/klien_api.dart';
+import '../../../inti/konversi.dart';
 import '../../../inti/printer.dart';
 import '../../../inti/sesi.dart';
 import '../../antrean/tampilan/layar_antrean.dart';
@@ -94,6 +96,13 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
   double _tarifPpnPersen = tarifPpnAcuanBawaan;
   int _dppPembilang = dppPembilangAcuanBawaan;
   int _dppPenyebut = dppPenyebutAcuanBawaan;
+  bool _wajibPindaiBatch = false;
+
+  // Pratinjau FEFO & konfirmasi batch fisik
+  String? _versiAlokasiFefo;
+  Map<int, Map<String, dynamic>> _alokasiFefoPerBarang = {};
+  final Set<int> _konfirmasiBatchBarang = {};
+  final Map<int, ({int batchId, String nomorBatch, String alasan})> _overrideBatch = {};
 
   @override
   void initState() {
@@ -122,6 +131,7 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
         _tarifPpnPersen = (d['tarif_ppn_persen'] as num?)?.toDouble() ?? tarifPpnAcuanBawaan;
         _dppPembilang = (d['dpp_pembilang'] as num?)?.toInt() ?? dppPembilangAcuanBawaan;
         _dppPenyebut = (d['dpp_penyebut'] as num?)?.toInt() ?? dppPenyebutAcuanBawaan;
+        _wajibPindaiBatch = d['wajib_pindai_batch'] == true;
       });
     } catch (e) {
       // Pengaturan struk/PPN kasir opsional; fallback ke nilai default jika gagal dimuat
@@ -836,6 +846,7 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
           }
         }
       });
+      await _muatPratinjauFefo();
     } on GalatApi catch (g) {
       if (g.adalahGalatJaringan && mounted) {
         setState(() => _sedangOfflineEstimasi = true);
@@ -843,14 +854,369 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
     }
   }
 
+  Future<void> _muatPratinjauFefo() async {
+    if (_keranjang.isEmpty) {
+      if (mounted) {
+        setState(() {
+          _versiAlokasiFefo = null;
+          _alokasiFefoPerBarang = {};
+        });
+      }
+      return;
+    }
+    try {
+      final k = ref.read(klienApiProvider);
+      final res = await k.kirim(
+        () => k.dio.post('/penjualan/pratinjau-fefo', data: {
+          'baris': _keranjang
+              .map((it) => {'barang_id': it.barang.id, 'jumlah': it.jumlah})
+              .toList(),
+        }),
+      );
+      final d = (res.data['data'] as Map?)?.cast<String, dynamic>();
+      if (d == null || !mounted) return;
+      final peta = <int, Map<String, dynamic>>{};
+      for (final raw in (d['item'] as List? ?? const [])) {
+        final m = Map<String, dynamic>.from(raw as Map);
+        peta[bacaInt(m['barang_id'])] = m;
+      }
+      setState(() {
+        _versiAlokasiFefo = d['versi_alokasi']?.toString();
+        _alokasiFefoPerBarang = peta;
+      });
+    } catch (e) {
+      // Pratinjau FEFO bersifat bantuan visual saat offline / endpoint belum siap
+      debugPrint('[Kasir] Gagal memuat pratinjau FEFO: $e');
+    }
+  }
+
+  bool get _semuaBatchTerkonfirmasi {
+    if (!_wajibPindaiBatch) return true;
+    return _keranjang.every((k) => _konfirmasiBatchBarang.contains(k.barang.id));
+  }
+
   int get _totalKeranjang => _rincianPpnKeranjang.totalDibayar;
 
   bool get _bisaBayar {
     if (_keranjang.isEmpty) return false;
     if (_butuhIsiResep) return false;
+    if (!_semuaBatchTerkonfirmasi) return false;
     if (_sedangOfflineEstimasi) return true;
     return _keranjang
         .every((k) => k.statusPratinjau == null || k.statusPratinjau == 'ok');
+  }
+
+  Future<void> _dialogPilihAtauOverrideBatch(
+    BuildContext sheetCtx,
+    ItemKeranjang item,
+    Map<String, dynamic> infoFefo,
+    StateSetter setSheetState, {
+    String? batchTerpindai,
+  }) async {
+    final pengambilan =
+        ((infoFefo['pengambilan'] as List?) ?? const []).cast<Map<String, dynamic>>();
+    final semuaBatch =
+        ((infoFefo['semua_batch_tersedia'] as List?) ?? const []).cast<Map<String, dynamic>>();
+    final fefoPertama = pengambilan.isNotEmpty ? pengambilan.first : null;
+    final nomorFefo = fefoPertama?['nomor_batch']?.toString() ?? '-';
+    final edFefo = fefoPertama?['tanggal_kedaluwarsa']?.toString() ?? '-';
+
+    Map<String, dynamic>? dipilih;
+    if (batchTerpindai != null) {
+      final cocok = semuaBatch
+          .where((b) =>
+              b['nomor_batch'].toString().toUpperCase() ==
+              batchTerpindai.trim().toUpperCase())
+          .toList();
+      if (cocok.isEmpty) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Batch "$batchTerpindai" bukan milik ${item.barang.nama} atau tidak ditemukan.',
+            ),
+          ),
+        );
+        return;
+      }
+      dipilih = cocok.first;
+    } else {
+      dipilih = await showDialog<Map<String, dynamic>>(
+        context: context,
+        builder: (dCtx) => SimpleDialog(
+          title: Text('Pilih Batch · ${item.barang.nama}'),
+          children: semuaBatch
+              .map((b) => SimpleDialogOption(
+                    onPressed: () => Navigator.of(dCtx).pop(b),
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text('${b['nomor_batch']}'),
+                      subtitle: Text(
+                        'ED ${b['tanggal_kedaluwarsa']} · Stok ${b['stok']}'
+                        '${bacaBool(b['kedaluwarsa']) ? ' (KEDALUWARSA)' : ''}',
+                      ),
+                    ),
+                  ))
+              .toList(),
+        ),
+      );
+    }
+    if (dipilih == null || !mounted) return;
+
+    if (bacaBool(dipilih['kedaluwarsa'])) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Batch kedaluwarsa ditolak dan tidak boleh dijual.'),
+        ),
+      );
+      return;
+    }
+
+    final batchIdPilih = bacaInt(dipilih['batch_id']);
+    final nomorPilih = '${dipilih['nomor_batch']}';
+    final fefoBatchId = fefoPertama != null ? bacaInt(fefoPertama['batch_id']) : null;
+
+    if (fefoBatchId != null && batchIdPilih == fefoBatchId) {
+      setState(() {
+        _overrideBatch.remove(item.barang.id);
+        _konfirmasiBatchBarang.add(item.barang.id);
+      });
+      if (sheetCtx.mounted) setSheetState(() {});
+      return;
+    }
+
+    // Bukan batch FEFO -> tampilkan dialog peringatan & alasan wajib
+    const daftarAlasan = [
+      'Kemasan batch FEFO rusak',
+      'Permintaan dokter/pasien',
+      'Batch FEFO tidak ditemukan di rak',
+    ];
+    String alasanDipilih = daftarAlasan.first;
+    final konfirmasiOverride = await showDialog<bool>(
+      context: context,
+      builder: (dCtx) => StatefulBuilder(
+        builder: (dCtx, setD) => AlertDialog(
+          title: const Text('Bukan Batch FEFO'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Bukan batch FEFO. Ambil Batch $nomorFefo (ED $edFefo) lebih dulu.',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 12),
+              const Text('Jika tetap memakai batch ini, pilih alasan wajib:'),
+              const SizedBox(height: 6),
+              DropdownButtonFormField<String>(
+                initialValue: alasanDipilih,
+                isExpanded: true,
+                items: daftarAlasan
+                    .map((a) => DropdownMenuItem(value: a, child: Text(a)))
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setD(() => alasanDipilih = v);
+                },
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dCtx).pop(false),
+              child: const Text('Ambil yang benar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dCtx).pop(true),
+              child: const Text('Gunakan batch ini'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (konfirmasiOverride == true && mounted) {
+      setState(() {
+        _overrideBatch[item.barang.id] = (
+          batchId: batchIdPilih,
+          nomorBatch: nomorPilih,
+          alasan: alasanDipilih,
+        );
+        _konfirmasiBatchBarang.add(item.barang.id);
+      });
+      if (sheetCtx.mounted) setSheetState(() {});
+    }
+  }
+
+  Widget _bangunInstruksiFefoBaris(
+    BuildContext sheetCtx,
+    ItemKeranjang item,
+    StateSetter setSheetState,
+  ) {
+    final info = _alokasiFefoPerBarang[item.barang.id];
+    if (info == null) return const SizedBox.shrink();
+    final pengambilan =
+        ((info['pengambilan'] as List?) ?? const []).cast<Map<String, dynamic>>();
+    if (pengambilan.isEmpty) return const SizedBox.shrink();
+    final ov = _overrideBatch[item.barang.id];
+    final terkonfirmasi = _konfirmasiBatchBarang.contains(item.barang.id);
+
+    return Container(
+      margin: const EdgeInsets.only(top: 6),
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: ov != null
+              ? AppColors.warning
+              : terkonfirmasi
+                  ? AppColors.success
+                  : AppColors.border,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (ov != null)
+            Text(
+              'Override Batch: ${ov.nomorBatch} (${ov.alasan})',
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppColors.warning,
+              ),
+            )
+          else
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: pengambilan.map((p) {
+                final sisaHari = bacaInt(p['sisa_hari'], bawaan: 365);
+                final warna = sisaHari <= 30
+                    ? AppColors.danger
+                    : sisaHari <= 90
+                        ? AppColors.warning
+                        : AppColors.primary;
+                final rak = p['lokasi_rak']?.toString();
+                final teksRak = (rak != null && rak.isNotEmpty) ? ' · Rak $rak' : '';
+                return Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: warna.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    'Ambil: ${p['jumlah']} dari Batch ${p['nomor_batch']} · ED ${formatTanggalPendek(p['tanggal_kedaluwarsa'])}$teksRak',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: warna,
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          if (_wajibPindaiBatch) ...[
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    String? kodeScan;
+                    await Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => LayarPindaiBarcode(
+                          onKodeTerpindai: (kode) async {
+                            kodeScan = kode;
+                            return kode;
+                          },
+                        ),
+                      ),
+                    );
+                    if (kodeScan == null || !mounted || !sheetCtx.mounted) return;
+                    final gs1 = parseGs1Barcode(kodeScan!);
+                    final nomorBatch = gs1?.nomorBatch ?? kodeScan!.trim();
+                    await _dialogPilihAtauOverrideBatch(
+                      sheetCtx,
+                      item,
+                      info,
+                      setSheetState,
+                      batchTerpindai: nomorBatch,
+                    );
+                  },
+                  icon: const Icon(LucideIcons.scanBarcode, size: 14),
+                  label: const Text('Pindai Batch', style: TextStyle(fontSize: 12)),
+                ),
+                TextButton(
+                  onPressed: () => _dialogPilihAtauOverrideBatch(
+                    sheetCtx,
+                    item,
+                    info,
+                    setSheetState,
+                  ),
+                  child: const Text('Pilih Manual', style: TextStyle(fontSize: 12)),
+                ),
+                InkWell(
+                  onTap: () {
+                    setState(() {
+                      if (terkonfirmasi) {
+                        _konfirmasiBatchBarang.remove(item.barang.id);
+                      } else {
+                        _konfirmasiBatchBarang.add(item.barang.id);
+                      }
+                    });
+                    if (sheetCtx.mounted) setSheetState(() {});
+                  },
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        terkonfirmasi
+                            ? LucideIcons.checkSquare
+                            : LucideIcons.square,
+                        size: 16,
+                        color: terkonfirmasi ? AppColors.success : AppColors.textSecondary,
+                      ),
+                      const SizedBox(width: 4),
+                      const Text(
+                        'Sudah diambil sesuai batch',
+                        style: TextStyle(fontSize: 11.5),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  String _formatLembarAmbilBarang() {
+    final buf = StringBuffer();
+    buf.writeln('=== LEMBAR AMBIL BARANG (FEFO) ===');
+    buf.writeln('Apotek : $_namaApotek');
+    if (_hasilBerhasil != null) {
+      buf.writeln('No. Trx: ${_hasilBerhasil!.nomor}');
+    }
+    buf.writeln('----------------------------------');
+    final baris = ((_strukTerakhir?['baris'] as List?) ?? const [])
+        .cast<Map<String, dynamic>>();
+    for (final b in baris) {
+      buf.writeln('- ${b['nama'] ?? b['barang_nama'] ?? '-'} (${b['jumlah']} unit)');
+      final batches = ((b['batch'] as List?) ?? (b['pengambilan'] as List?) ?? const [])
+          .cast<Map<String, dynamic>>();
+      for (final bt in batches) {
+        buf.writeln(
+          '   Ambil ${bt['jumlah']} dari Batch ${bt['nomor_batch'] ?? '-'} · ED ${bt['tanggal_kedaluwarsa'] ?? '-'}',
+        );
+      }
+    }
+    return buf.toString();
   }
 
   Widget _barisStruk(String label, String nilai, {bool bold = false, Color? warna}) {
@@ -1147,6 +1513,7 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
                                           style: TokenTipografi.keterangan
                                               .copyWith(color: TokenStatus.bahayaTeks),
                                         ),
+                                      _bangunInstruksiFefoBaris(ctx, item, setSheetState),
                                     ],
                                   ),
                                 ),
@@ -1222,7 +1589,9 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
                         TombolPos(
                           label: _butuhIsiResep
                               ? 'Lengkapi Data Resep untuk Bayar'
-                              : 'Bayar ${formatRupiah(rincian.totalDibayar)}',
+                              : !_semuaBatchTerkonfirmasi
+                                  ? 'Konfirmasi Semua Batch FEFO Dulu'
+                                  : 'Bayar ${formatRupiah(rincian.totalDibayar)}',
                           ikon: LucideIcons.wallet,
                           onPressed: _bisaBayar
                               ? () {
@@ -1364,6 +1733,8 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
             .toList(),
         sedangOffline: _sedangOfflineEstimasi,
         resep: _resep,
+        versiAlokasi: _versiAlokasiFefo,
+        overrideBatch: Map.of(_overrideBatch),
       ),
     );
     if (!mounted || hasil == null) return;
@@ -1408,6 +1779,10 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
         _keranjang.clear();
         _resep = null;
         _resepTerverifikasiId = null;
+        _versiAlokasiFefo = null;
+        _alokasiFefoPerBarang = {};
+        _konfirmasiBatchBarang.clear();
+        _overrideBatch.clear();
         _kunciIdempoten = const Uuid().v4();
       });
       if (resepId != null) {
@@ -1709,6 +2084,30 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
                       ],
                     ],
                   ),
+                  if (_strukTerakhir != null) ...[
+                    const SizedBox(height: TokenJarak.j2),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          await Clipboard.setData(
+                            ClipboardData(text: _formatLembarAmbilBarang()),
+                          );
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Lembar Ambil Barang (FEFO) disalin, siap dicetak/diberikan ke petugas rak.',
+                                ),
+                              ),
+                            );
+                          }
+                        },
+                        icon: const Icon(LucideIcons.clipboardList, size: 16),
+                        label: const Text('Cetak Lembar Ambil Barang (FEFO)'),
+                      ),
+                    ),
+                  ],
                 ],
                 const SizedBox(height: TokenJarak.j3),
                 TombolPos(
@@ -2241,6 +2640,8 @@ class _PanelPembayaran extends ConsumerStatefulWidget {
   final List<({int barangId, int jumlah})> baris;
   final bool sedangOffline;
   final Map<String, String>? resep;
+  final String? versiAlokasi;
+  final Map<int, ({int batchId, String nomorBatch, String alasan})> overrideBatch;
 
   const _PanelPembayaran({
     required this.total,
@@ -2248,6 +2649,8 @@ class _PanelPembayaran extends ConsumerStatefulWidget {
     required this.baris,
     required this.sedangOffline,
     this.resep,
+    this.versiAlokasi,
+    this.overrideBatch = const {},
   });
 
   @override
@@ -2264,6 +2667,64 @@ class _PanelPembayaranState extends ConsumerState<_PanelPembayaran> {
   bool _memuatPengaturan = true;
   String? _pesanGalat;
   bool _galatResepWajib = false;
+  String? _versiAlokasiAktif;
+
+  @override
+  void initState() {
+    super.initState();
+    _versiAlokasiAktif = widget.versiAlokasi;
+    Future.microtask(_muatPengaturanPembayaran);
+  }
+
+  List<Map<String, dynamic>> _bangunPayloadBaris() {
+    return widget.baris.map((b) {
+      final ov = widget.overrideBatch[b.barangId];
+      return {
+        'barang_id': b.barangId,
+        'jumlah': b.jumlah,
+        if (ov != null) 'batch_dipilih_id': ov.batchId,
+        if (ov != null) 'alasan_bukan_fefo': ov.alasan,
+      };
+    }).toList();
+  }
+
+  Future<bool> _tanganiAlokasiBerubah(GalatApi g) async {
+    final detail = g.detail;
+    final versiBaru = detail['versi_alokasi']?.toString();
+    final itemBaru = ((detail['item'] as List?) ?? const []).cast<Map<String, dynamic>>();
+    final ringkasan = itemBaru.map((it) {
+      final ambil = ((it['pengambilan'] as List?) ?? const [])
+          .cast<Map<String, dynamic>>()
+          .map((p) => '${p['jumlah']}× Batch ${p['nomor_batch']}')
+          .join(', ');
+      return '• ${it['nama_barang']}: $ambil';
+    }).join('\n');
+
+    final setuju = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Stok Batch Berubah'),
+        content: Text(
+          'Stok batch berubah. Ambil sesuai instruksi terbaru:\n\n$ringkasan',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Konfirmasi & Lanjutkan'),
+          ),
+        ],
+      ),
+    );
+    if (setuju == true && mounted) {
+      setState(() => _versiAlokasiAktif = versiBaru);
+      return true;
+    }
+    return false;
+  }
 
   // Data pengaturan pembayaran apotek (QRIS statis & rekening bank)
   String? _qrisLampiranId;
@@ -2272,12 +2733,6 @@ class _PanelPembayaranState extends ConsumerState<_PanelPembayaran> {
   String? _bankNama;
   String? _bankNomor;
   String? _bankAtasNama;
-
-  @override
-  void initState() {
-    super.initState();
-    Future.microtask(_muatPengaturanPembayaran);
-  }
 
   Future<void> _muatPengaturanPembayaran() async {
     if (mounted) {
@@ -2343,14 +2798,14 @@ class _PanelPembayaranState extends ConsumerState<_PanelPembayaran> {
       _pesanGalat = null;
     });
     final payload = {
-      'baris': widget.baris
-          .map((b) => {'barang_id': b.barangId, 'jumlah': b.jumlah})
-          .toList(),
+      'baris': _bangunPayloadBaris(),
       'cara_bayar': 'tunai',
       'uang_diterima': _uangDiterima,
       'pembayaran_nontunai_id': null,
       'waktu_perangkat': DateTime.now().toIso8601String(),
       if (widget.resep != null) 'resep': widget.resep,
+      if (_versiAlokasiAktif != null && widget.overrideBatch.isEmpty)
+        'versi_alokasi': _versiAlokasiAktif,
     };
 
     try {
@@ -2362,7 +2817,13 @@ class _PanelPembayaranState extends ConsumerState<_PanelPembayaran> {
         Navigator.of(context).pop(_HasilPanelBayar(penjualan: hasil));
       }
     } on GalatApi catch (g) {
-      if (g.adalahGalatJaringan) {
+      if (g.kode == 'ALOKASI_BERUBAH' && mounted) {
+        final lanjut = await _tanganiAlokasiBerubah(g);
+        if (lanjut) {
+          await _simpanTunai();
+          return;
+        }
+      } else if (g.adalahGalatJaringan) {
         await ref.read(antreanProvider.notifier).masukkan(
               jenis: 'penjualan',
               kunciIdempoten: widget.kunciIdempoten,
@@ -2411,9 +2872,7 @@ class _PanelPembayaranState extends ConsumerState<_PanelPembayaran> {
       _pesanGalat = null;
     });
     final payload = {
-      'baris': widget.baris
-          .map((b) => {'barang_id': b.barangId, 'jumlah': b.jumlah})
-          .toList(),
+      'baris': _bangunPayloadBaris(),
       'cara_bayar': _cara,
       'uang_diterima': null,
       'pembayaran_nontunai_id': null,
@@ -2422,6 +2881,8 @@ class _PanelPembayaranState extends ConsumerState<_PanelPembayaran> {
       if (_cara == 'debit' && bankEdc.isNotEmpty) 'bank_edc': bankEdc,
       'waktu_perangkat': DateTime.now().toIso8601String(),
       if (widget.resep != null) 'resep': widget.resep,
+      if (_versiAlokasiAktif != null && widget.overrideBatch.isEmpty)
+        'versi_alokasi': _versiAlokasiAktif,
     };
 
     try {
@@ -2433,7 +2894,13 @@ class _PanelPembayaranState extends ConsumerState<_PanelPembayaran> {
         Navigator.of(context).pop(_HasilPanelBayar(penjualan: hasil));
       }
     } on GalatApi catch (g) {
-      if (mounted) {
+      if (g.kode == 'ALOKASI_BERUBAH' && mounted) {
+        final lanjut = await _tanganiAlokasiBerubah(g);
+        if (lanjut) {
+          await _simpanNontunaiKonfirmasi();
+          return;
+        }
+      } else if (mounted) {
         setState(() {
           _pesanGalat = g.pesan;
           _galatResepWajib = g.kode == 'RESEP_WAJIB';

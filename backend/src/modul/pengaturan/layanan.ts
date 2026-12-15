@@ -45,6 +45,7 @@ export const skemaUbahPengaturan = z
     bentuk_usaha: z.enum(['orang_pribadi', 'pt_perorangan']).optional(),
     nama_apj: z.string().trim().max(120).nullable().optional(),
     nomor_sipa: z.string().trim().max(100).nullable().optional(),
+    wajib_pindai_batch: z.boolean().optional(),
   })
   .strict();
 
@@ -75,6 +76,7 @@ export async function ambilPengaturanLayanan(apotekId: number) {
       bentuk_usaha: string;
       nama_apj: string | null;
       nomor_sipa: string | null;
+      wajib_pindai_batch: boolean;
     }>(
       `SELECT a.kode, a.nama, a.alamat, a.telepon,
               p.batas_near_expired_hari, p.laporan_bulanan_tanggal,
@@ -82,7 +84,8 @@ export async function ambilPengaturanLayanan(apotekId: number) {
               p.qris_lampiran_id, p.bank_nama, p.bank_nomor_rekening, p.bank_atas_nama,
               p.status_pkp, p.npwp, p.nama_pkp, p.harga_termasuk_ppn,
               p.tarif_ppn_persen, p.dpp_pembilang, p.dpp_penyebut, p.tanggal_berlaku_ppn,
-              p.pph_final_aktif, p.bentuk_usaha, p.nama_apj, p.nomor_sipa
+              p.pph_final_aktif, p.bentuk_usaha, p.nama_apj, p.nomor_sipa,
+              COALESCE(p.wajib_pindai_batch, false) AS wajib_pindai_batch
        FROM apotek a
        JOIN pengaturan_apotek p ON p.apotek_id = a.id
        WHERE a.id = $1`,
@@ -130,6 +133,7 @@ export async function ambilPengaturanLayanan(apotekId: number) {
       bentuk_usaha: row.bentuk_usaha ?? 'pt_perorangan',
       nama_apj: row.nama_apj ?? '',
       nomor_sipa: row.nomor_sipa ?? '',
+      wajib_pindai_batch: Boolean(row.wajib_pindai_batch),
     };
   });
 }
@@ -181,7 +185,8 @@ export async function ubahPengaturanLayanan(
       input.pph_final_aktif !== undefined ||
       input.bentuk_usaha !== undefined ||
       input.nama_apj !== undefined ||
-      input.nomor_sipa !== undefined
+      input.nomor_sipa !== undefined ||
+      input.wajib_pindai_batch !== undefined
     ) {
       await client.query(
         `UPDATE pengaturan_apotek
@@ -204,8 +209,9 @@ export async function ubahPengaturanLayanan(
              pph_final_aktif = COALESCE($24, pph_final_aktif),
              bentuk_usaha = COALESCE($25, bentuk_usaha),
              nama_apj = CASE WHEN $26::boolean THEN $27 ELSE nama_apj END,
-             nomor_sipa = CASE WHEN $28::boolean THEN $29 ELSE nomor_sipa END
-         WHERE apotek_id = $30`,
+             nomor_sipa = CASE WHEN $28::boolean THEN $29 ELSE nomor_sipa END,
+             wajib_pindai_batch = COALESCE($30, wajib_pindai_batch)
+         WHERE apotek_id = $31`,
         [
           input.batas_near_expired_hari ?? null,
           input.laporan_bulanan_tanggal ?? null,
@@ -236,6 +242,7 @@ export async function ubahPengaturanLayanan(
           input.nama_apj ?? null,
           input.nomor_sipa !== undefined,
           input.nomor_sipa ?? null,
+          input.wajib_pindai_batch ?? null,
           pengguna.apotekId,
         ],
       );

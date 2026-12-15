@@ -563,6 +563,41 @@
           }
         }
       }
+    },
+    "POST /penjualan/pratinjau-fefo": {
+      "tipe": "object",
+      "field": {
+        "versi_alokasi": "string",
+        "semua_cukup": "boolean",
+        "item": {
+          "tipe": "array",
+          "elemen": {
+            "barang_id": "number",
+            "nama_barang": "string",
+            "jumlah_diminta": "number",
+            "status": "string"
+          }
+        }
+      }
+    },
+    "GET /laporan/kepatuhan-fefo": {
+      "tipe": "object",
+      "field": {
+        "total_pengambilan": "number",
+        "sesuai_fefo": "number",
+        "bukan_fefo": "number",
+        "persen_kepatuhan": "number",
+        "daftar_penyimpangan": {
+          "tipe": "array",
+          "elemen": {
+            "id": "number",
+            "nomor_penjualan": "string",
+            "barang_nama": "string",
+            "nomor_batch": "string",
+            "alasan_bukan_fefo": "string"
+          }
+        }
+      }
     }
   }
 }
