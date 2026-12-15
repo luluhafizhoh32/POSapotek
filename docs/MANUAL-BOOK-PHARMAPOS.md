@@ -52,6 +52,12 @@ Pada layar awal **Pilih Mode**, tersedia tiga opsi:
 2. **Mulai Apotek Baru (Mode Lokal)**: Membuat apotek kosong milik Anda sendiri (cukup isi nama apotek dan akun Pemilik).
 3. **Hubungkan ke Server**: Masukkan alamat URL server (mis. `https://server-apotek-anda.com/api/v1`) lalu masuk menggunakan akun yang terdaftar di server.
 
+<p align="center">
+  <img src="gambar/01_pilih_mode.png" alt="Layar Pilih Mode PharmaPOS" width="320" />
+  <img src="gambar/02_masuk.png" alt="Layar Masuk PharmaPOS" width="320" />
+</p>
+<p align="center"><em>Gambar 2.1 — Layar Pilih Mode Awal (kiri) dan Layar Masuk dengan tombol Masuk Cepat Demo (kanan).</em></p>
+
 ### 2.3 Akun Demo Bawaan (Mode Demo)
 Pada layar **Masuk**, jika basis data berisi data demo, tersedia chip **Masuk cepat sebagai** untuk mengisi username & kata sandi otomatis:
 
@@ -80,6 +86,12 @@ Di daftar barang Kasir, setiap obat dilengkapi logo resmi warna BPOM dan lencana
 
 Gunakan chip filter di atas daftar barang (**Semua**, **Obat Bebas**, **Obat Keras**, **Lainnya**) atau kolom pencarian (nama obat, kode, atau tombol **Pindai Barcode**).
 
+<p align="center">
+  <img src="gambar/03_kasir_daftar_obat.png" alt="Daftar Obat Kasir dengan Logo Golongan" width="320" />
+  <img src="gambar/05_kasir_keranjang_pkp.png" alt="Keranjang Kasir dan Pratinjau Struk PKP" width="320" />
+</p>
+<p align="center"><em>Gambar 3.1 — Daftar barang Kasir dengan logo resmi warna golongan BPOM (kiri) dan Keranjang Bawah + Pratinjau Struk PKP (kanan).</em></p>
+
 ### 3.2 Transaksi Penjualan Obat Bebas
 1. Ketuk obat pada daftar (atau pindai barcode). Obat masuk ke keranjang dan bilah ringkasan muncul di bagian bawah layar (*"Lihat Keranjang"*).
 2. Ketuk **Lihat Keranjang** untuk melihat daftar item, ubah jumlah (`+`/`-`), atau melihat pratinjau struk (termasuk rincian DPP & PPN jika apotek berstatus PKP).
@@ -98,6 +110,11 @@ Gunakan chip filter di atas daftar barang (**Semua**, **Obat Bebas**, **Obat Ker
    - **Batal**: membatalkan penambahan obat.
 2. Selama keranjang berisi obat wajib resep dan data resep belum lengkap, tombol **Bayar** otomatis dinonaktifkan disertai peringatan nama obat dan tombol cepat **Isi Data Resep Sekarang**.
 
+<p align="center">
+  <img src="gambar/04_kasir_dialog_obat_keras.png" alt="Dialog Obat Keras Wajib Resep Dokter" width="320" />
+</p>
+<p align="center"><em>Gambar 3.2 — Dialog konfirmasi otomatis saat Kasir memilih obat keras tanpa resep dokter.</em></p>
+
 ### 3.4 Menahan Transaksi, Riwayat & Mode Offline
 - **Tahan Transaksi**: di dalam keranjang, ketuk **Tahan** jika pelanggan ingin menambah belanjaan nanti. Lanjutkan kapan saja melalui tab **Ditahan**.
 - **Riwayat Penjualan**: buka tab **Riwayat** untuk melihat KPI harian, menyaring berdasarkan tanggal atau metode bayar, mengetuk transaksi untuk melihat detail batch FEFO, serta **Cetak Ulang** atau **Bagikan Struk**.
@@ -115,6 +132,11 @@ Gunakan chip filter di atas daftar barang (**Semua**, **Obat Bebas**, **Obat Ker
    - **Verifikasi & Kirim ke Kasir**: resep berstatus **Siap Ditebus** dan langsung muncul di banner *Resep Terverifikasi Siap Ditebus* pada layar Kasir.
    - **Tolak Resep**: catat alasan penolakan klinis (mis. interaksi mayor / kontraindikasi).
 5. Buka tab **Riwayat Resep** untuk meninjau kembali detail obat terstruktur, status (*Siap Ditebus*, *Sudah Ditebus*, *Ditolak*), dan hasil analisis interaksi.
+
+<p align="center">
+  <img src="gambar/06_apoteker_cek_ai.png" alt="Layar Cek Interaksi Obat AI Apoteker" width="320" />
+</p>
+<p align="center"><em>Gambar 4.1 — Layar Cek Interaksi Obat AI pada peran Apoteker (APA).</em></p>
 
 ### 4.2 Pengesahan Pengurangan Stok
 1. Buka tab **Pengesahan** untuk melihat pengajuan pengurangan stok dari Staf Gudang (barang rusak, kedaluwarsa, atau retur ke PBF).
@@ -146,6 +168,11 @@ Gunakan chip filter di atas daftar barang (**Semua**, **Obat Bebas**, **Obat Ker
    - Jika **Apotek Non-PKP + PBF PKP**: PPN otomatis **dikapitalisasi** ke nilai Persediaan (`1140`) & harga perolehan batch (dasar HPP FEFO).
 6. Ketuk **Simpan Penerimaan**. Stok batch bertambah dan utang PBF (`2110`) tercatat otomatis.
 
+<p align="center">
+  <img src="gambar/07_gudang_penerimaan.png" alt="Layar Penerimaan Barang Staf Gudang" width="320" />
+</p>
+<p align="center"><em>Gambar 5.1 — Layar Penerimaan Barang / Faktur PBF & Stok pada peran Staf Gudang.</em></p>
+
 ### 5.3 Stok Opname, Pengajuan Pengurangan & Surat Pesanan
 - **Stok Opname**: buka tab **Opname**, masukkan jumlah fisik tiap batch, ketuk **Tinjau Selisih**, lalu **Simpan Opname** (jurnal penyesuaian stok otomatis terbentuk).
 - **Pengajuan Pengurangan**: buka menu **Pengajuan**, pilih barang & batch, masukkan jumlah, alasan (*Kedaluwarsa*, *Rusak*, *Retur PBF*, dll.), unggah foto bukti, lalu ajukan agar disahkan Apoteker.
@@ -162,6 +189,12 @@ Di layar **Beranda**, setiap kartu metrik bersifat interaktif (dapat diketuk unt
 - **Grafik Penjualan 7 Hari** → membuka rincian tabel penjualan harian.
 - **Distribusi Metode Pembayaran** → membuka Riwayat Penjualan terfilter metode bayar.
 - **Aksi Cepat Pemilik**: pintasan ke Laporan Pajak, Utang PBF, Buku Besar, Aset Tetap & Anggaran, AI Insight, Pengaturan, dan Pengguna.
+
+<p align="center">
+  <img src="gambar/08_owner_beranda.png" alt="Dashboard Pemilik PharmaPOS" width="320" />
+  <img src="gambar/09_owner_keuangan.png" alt="Laporan Keuangan Laba Rugi dan Neraca Saldo" width="320" />
+</p>
+<p align="center"><em>Gambar 6.1 — Beranda Pemilik interaktif (kiri) dan Laporan Keuangan Laba Rugi / Neraca Saldo (kanan).</em></p>
 
 ### 6.2 Laporan Operasional & AI Insight
 - **Laporan Operasional**: Omzet per periode, Margin per Kategori, Produk Fast & Slow Moving, Defekta, dan Golongan Khusus.
@@ -183,6 +216,11 @@ Buka menu **Pengaturan**:
    - Tersedia tombol **Ganti QRIS** dan **Hapus QRIS** (dengan dialog konfirmasi).
 3. **Rekening Bank Transfer**: pilih nama bank, isi nomor rekening (8–16 digit), dan atas nama rekening.
 4. **Manajemen Pengguna**: buka menu **Pengguna** untuk menambah akun pegawai baru, mengaktifkan/menonaktifkan akun, atau mereset kata sandi.
+
+<p align="center">
+  <img src="gambar/12_owner_pengaturan_qris.png" alt="Pengaturan Apotek dan Pratinjau QRIS Aktif" width="320" />
+</p>
+<p align="center"><em>Gambar 6.2 — Layar Pengaturan Apotek menampilkan pratinjau QRIS aktif, tombol Ganti/Hapus QRIS, dan Rekening Bank.</em></p>
 
 ---
 
@@ -214,6 +252,12 @@ Buka **Keuangan → Laporan Pajak Bulanan** (pilih bulan dengan panah `<` / `>`)
 - **Kartu PPN**: menampilkan Omzet Kena PPN, Total DPP Nilai Lain, PPN Keluaran, PPN Masukan, serta PPN Kurang/Lebih Bayar, dilengkapi tombol **Catat Jurnal Kompensasi PPN**.
 - **Kartu PPh Final UMKM**: menampilkan Omzet Bruto Bulan Ini, Omzet Kumulatif Tahun Berjalan, Dasar Pengenaan, PPh Terutang, dan tombol **Catat Jurnal PPh Final**.
 - **Peringatan Batas Omzet UMKM**: banner peringatan otomatis muncul saat omzet kumulatif tahun berjalan mencapai **80%** (kuning) dan **100%** (merah) dari batas UMKM (Rp 4,8 Miliar/tahun).
+
+<p align="center">
+  <img src="gambar/10_owner_laporan_pajak.png" alt="Laporan Pajak Bulanan PPN dan PPh Final" width="320" />
+  <img src="gambar/11_owner_tarif_pajak.png" alt="Atur Tarif dan Riwayat Pajak Dinamis" width="320" />
+</p>
+<p align="center"><em>Gambar 7.1 — Laporan Pajak Bulanan PPN & PPh Final UMKM (kiri) dan Layar Atur Tarif & Riwayat Pajak Dinamis (kanan).</em></p>
 
 ---
 
