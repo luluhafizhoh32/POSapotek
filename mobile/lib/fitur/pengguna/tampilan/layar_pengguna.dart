@@ -8,6 +8,7 @@ import '../../../inti/aturan_isian.dart';
 import '../../../inti/format.dart';
 import '../../../inti/galat.dart';
 import '../../../inti/klien_api.dart';
+import '../../../inti/konversi.dart';
 
 class LayarPengguna extends ConsumerStatefulWidget {
   const LayarPengguna({super.key});
@@ -147,14 +148,14 @@ class _LayarPenggunaState extends ConsumerState<LayarPengguna> {
                       ItemKartuFilter(
                         nilai: 'aktif',
                         label: 'Aktif',
-                        jumlah: _daftar.where((u) => u['aktif'] == true).length,
+                        jumlah: _daftar.where((u) => bacaBool(u['aktif'])).length,
                         warna: AppColors.success,
                         latar: AppColors.successBg,
                       ),
                       ItemKartuFilter(
                         nilai: 'nonaktif',
                         label: 'Nonaktif',
-                        jumlah: _daftar.where((u) => u['aktif'] != true).length,
+                        jumlah: _daftar.where((u) => !bacaBool(u['aktif'])).length,
                         warna: AppColors.danger,
                         latar: AppColors.dangerBg,
                       ),
@@ -167,7 +168,7 @@ class _LayarPenggunaState extends ConsumerState<LayarPengguna> {
                         final tersaring = _filterAktif == null
                             ? _daftar
                             : _daftar.where((u) {
-                                final a = u['aktif'] == true;
+                                final a = bacaBool(u['aktif']);
                                 return _filterAktif == 'aktif' ? a : !a;
                               }).toList();
                         return ListView.separated(
@@ -177,7 +178,7 @@ class _LayarPenggunaState extends ConsumerState<LayarPengguna> {
                           itemBuilder: (ctx, i) {
                             final u = tersaring[i];
                   final id = (u['id'] as num).toInt();
-                  final aktif = u['aktif'] as bool;
+                  final aktif = bacaBool(u['aktif']);
                   final peran = u['peran'] as String;
                   final nama = (u['nama_lengkap'] as String?) ?? '?';
                   return Container(

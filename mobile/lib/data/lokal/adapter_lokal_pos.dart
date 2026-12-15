@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
+import '../../inti/konversi.dart';
 import '../logika/akuntansi_logika.dart';
 import '../logika/fefo_logika.dart';
 import '../logika/interaksi_logika.dart';
@@ -21,6 +22,63 @@ class AdapterLokalPos implements HttpClientAdapter {
 
   AdapterLokalPos(this.db, {DateTime Function()? jam})
       : _sekarang = jam ?? DateTime.now;
+
+  /// Daftar kolom boolean per tabel SQLite (disimpan 0/1 di SQLite, wajib dikirim true/false di JSON).
+  static const Map<String, Set<String>> _kolomBoolPerTabel = {
+    'apotek': {'aktif'},
+    'pengaturan_apotek': {'status_pkp', 'harga_termasuk_ppn', 'pph_final_aktif'},
+    'pengguna': {'aktif', 'wajib_ganti_sandi'},
+    'pemasok': {'aktif', 'status_pkp'},
+    'barang': {'aktif', 'wajib_resep'},
+    'penjualan': {'status_pkp_saat_transaksi'},
+    'notifikasi': {'dibaca'},
+    'aset_tetap': {'aktif'},
+  };
+
+  /// Daftar kolom teks JSON per tabel SQLite yang wajib dikirim sebagai objek/list.
+  static const Map<String, Map<String, String>> _kolomJsonPerTabel = {
+    'resep_terverifikasi': {
+      'daftar_obat_json': 'daftar_obat',
+      'peringatan_ai_json': 'peringatan_ai',
+    },
+    'jejak_audit': {
+      'detail_json': 'detail',
+    },
+    'surat_pesanan': {
+      'baris_json': 'baris',
+    },
+  };
+
+  /// Normalisasi satu baris mentah dari SQLite agar semua kolom boolean menjadi `bool` asli
+  /// dan kolom JSON menjadi objek/list ter-decode (tidak pernah bocor sebagai 0/1 atau string mentah).
+  static Map<String, dynamic> normalisasiBaris(
+    String tabel,
+    Map<String, dynamic> mentah,
+  ) {
+    final hasil = Map<String, dynamic>.from(mentah);
+    final kolomBool = _kolomBoolPerTabel[tabel];
+    if (kolomBool != null) {
+      for (final k in kolomBool) {
+        if (hasil.containsKey(k) && hasil[k] != null) {
+          hasil[k] = bacaBool(hasil[k]);
+        }
+      }
+    }
+    final kolomJson = _kolomJsonPerTabel[tabel];
+    if (kolomJson != null) {
+      for (final entry in kolomJson.entries) {
+        final raw = hasil[entry.key];
+        if (raw is String && raw.isNotEmpty) {
+          try {
+            hasil[entry.value] = jsonDecode(raw);
+          } catch (_) {
+            // Biarkan apa adanya jika bukan JSON valid
+          }
+        }
+      }
+    }
+    return hasil;
+  }
 
   @override
   void close({bool force = false}) {}
@@ -185,10 +243,10 @@ class AdapterLokalPos implements HttpClientAdapter {
         ).get();
         return _json({
           'data': rows
-              .map((r) => {
+              .map((r) => normalisasiBaris('pemasok', {
                     ...r.data,
                     'status_pkp': (r.readNullable<int>('status_pkp') ?? 1) == 1,
-                  })
+                  }))
               .toList()
         });
       }
@@ -268,7 +326,7 @@ class AdapterLokalPos implements HttpClientAdapter {
              ORDER BY o.waktu DESC LIMIT 30''',
           variables: [Variable.withInt(apotekId)],
         ).get();
-        return _json({'data': rows.map((r) => r.data).toList()});
+        return _json({'data': rows.map((r) => normalisasiBaris('opname', r.data)).toList()});
       }
       if (method == 'GET' && path == '/pengajuan-pengurangan') {
         return await _handleDaftarPengajuan(apotekId);
@@ -465,7 +523,10 @@ class AdapterLokalPos implements HttpClientAdapter {
               : 'SELECT * FROM notifikasi WHERE apotek_id = ? ORDER BY dibuat_pada DESC LIMIT 30',
           variables: [Variable.withInt(apotekId)],
         ).get();
-        return _json({'data': rows.map((r) => r.data).toList(), 'meta': {'total': rows.length}});
+        return _json({
+          'data': rows.map((r) => normalisasiBaris('notifikasi', r.data)).toList(),
+          'meta': {'total': rows.length}
+        });
       }
       if (method == 'POST' && path == '/notifikasi/dibaca-semua') {
         await db.customStatement('UPDATE notifikasi SET dibaca = 1 WHERE apotek_id = ?', [apotekId]);
@@ -484,14 +545,14 @@ class AdapterLokalPos implements HttpClientAdapter {
           'SELECT * FROM jejak_audit WHERE apotek_id = ? ORDER BY waktu DESC LIMIT 50',
           variables: [Variable.withInt(apotekId)],
         ).get();
-        return _json({'data': rows.map((r) => r.data).toList()});
+        return _json({'data': rows.map((r) => normalisasiBaris('jejak_audit', r.data)).toList()});
       }
       if (method == 'GET' && path == '/periode') {
         final rows = await db.customSelect(
           'SELECT * FROM periode_akuntansi WHERE apotek_id = ? ORDER BY periode DESC',
           variables: [Variable.withInt(apotekId)],
         ).get();
-        return _json({'data': rows.map((r) => r.data).toList()});
+        return _json({'data': rows.map((r) => normalisasiBaris('periode_akuntansi', r.data)).toList()});
       }
       final mPerTutup = RegExp(r'^/periode/([^/]+)/tutup$').firstMatch(path);
       if (method == 'POST' && mPerTutup != null) {
@@ -515,7 +576,7 @@ class AdapterLokalPos implements HttpClientAdapter {
              WHERE sp.apotek_id = ? ORDER BY sp.dibuat_pada DESC''',
           variables: [Variable.withInt(apotekId)],
         ).get();
-        return _json({'data': rows.map((r) => r.data).toList()});
+        return _json({'data': rows.map((r) => normalisasiBaris('surat_pesanan', r.data)).toList()});
       }
       if (method == 'POST' && path == '/surat-pesanan') {
         return await _handleBuatSuratPesanan(apotekId, _bodyMap(options.data));
@@ -539,7 +600,7 @@ class AdapterLokalPos implements HttpClientAdapter {
              WHERE u.apotek_id = ? ORDER BY u.id DESC''',
           variables: [Variable.withInt(apotekId)],
         ).get();
-        return _json({'data': rows.map((r) => r.data).toList()});
+        return _json({'data': rows.map((r) => normalisasiBaris('utang_pemasok', r.data)).toList()});
       }
       final mUtangBayar = RegExp(r'^/utang-pemasok/(\d+)/bayar$').firstMatch(path);
       if (method == 'POST' && mUtangBayar != null) {
@@ -734,7 +795,7 @@ class AdapterLokalPos implements HttpClientAdapter {
          ORDER BY b.nama ASC''',
       variables: [Variable.withInt(apotekId)],
     ).get();
-    var list = rows.map((r) => Map<String, dynamic>.from(r.data)).toList();
+    var list = rows.map((r) => normalisasiBaris('barang', r.data)).toList();
     if (barcode != null && barcode.isNotEmpty) {
       list = list.where((b) => '${b['barcode'] ?? ''}' == barcode).toList();
     } else if (q != null && q.trim().isNotEmpty) {
@@ -886,7 +947,7 @@ class AdapterLokalPos implements HttpClientAdapter {
       'SELECT * FROM batch_barang WHERE apotek_id = ? AND barang_id = ? AND stok > 0 ORDER BY tanggal_kedaluwarsa ASC, id ASC',
       variables: [Variable.withInt(apotekId), Variable.withInt(barangId)],
     ).get();
-    return _json({'data': rows.map((r) => r.data).toList()});
+    return _json({'data': rows.map((r) => normalisasiBaris('batch_barang', r.data)).toList()});
   }
 
   Future<ResponseBody> _handleBatchFefo(int apotekId) async {
@@ -1101,14 +1162,14 @@ class AdapterLokalPos implements HttpClientAdapter {
         if (!cocokNomor && !cocokObat) continue;
       }
 
-      semua.add({
+      semua.add(normalisasiBaris('penjualan', {
         ...r.data,
         'kasir': {'id': r.read<int>('kasir_id'), 'nama_lengkap': r.readNullable<String>('kasir_nama') ?? 'Kasir'},
         'jumlah_item': barisRows.length,
         'ringkasan_obat': ringkasanObat,
         'ada_resep': r.readNullable<String>('resep_nomor') != null &&
             r.readNullable<String>('resep_nomor')!.isNotEmpty,
-      });
+      }));
     }
 
     final total = semua.length;
@@ -1901,7 +1962,7 @@ class AdapterLokalPos implements HttpClientAdapter {
          ORDER BY p.dibuat_pada DESC''',
       variables: [Variable.withInt(apotekId)],
     ).get();
-    return _json({'data': rows.map((r) => r.data).toList()});
+    return _json({'data': rows.map((r) => normalisasiBaris('pengajuan_pengurangan', r.data)).toList()});
   }
 
   Future<ResponseBody> _handleBuatPengajuan(int apotekId, int userId, Map<String, dynamic> body) async {
@@ -1959,7 +2020,7 @@ class AdapterLokalPos implements HttpClientAdapter {
       variables: [Variable.withInt(id)],
     ).get();
     return _json({
-      'data': {
+      'data': normalisasiBaris('pengajuan_pengurangan', {
         ...pRows.first.data,
         'baris': bRows
             .map((r) => {
@@ -1972,7 +2033,7 @@ class AdapterLokalPos implements HttpClientAdapter {
                   'barang': {'nama': r.read<String>('barang_nama')},
                 })
             .toList(),
-      }
+      }),
     });
   }
 
