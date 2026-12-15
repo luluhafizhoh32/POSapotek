@@ -20,6 +20,7 @@ import '../../master/tampilan/layar_form_barang.dart';
 import '../../master/tampilan/layar_master.dart';
 import '../../opname/tampilan/layar_opname.dart';
 import '../../pengajuan/tampilan/layar_pengajuan.dart';
+import '../../stok/tampilan/layar_kartu_stok.dart';
 import '../../penjualan/tampilan/layar_pindai_barcode.dart';
 
 class _BarisTerima {
@@ -816,6 +817,25 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
                 style: TokenTipografi.keterangan,
               ),
               const SizedBox(height: TokenJarak.j3),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => LayarKartuStok(
+                          barangIdAwal: (b['id'] as num).toInt(),
+                          namaBarangAwal: '${b['nama']}',
+                        ),
+                      ),
+                    );
+                  },
+                  icon: const Icon(LucideIcons.clipboardList, size: 16),
+                  label: const Text('Buka Kartu Stok'),
+                ),
+              ),
+              const SizedBox(height: 8),
               Row(
                 children: [
                   Expanded(
@@ -1614,31 +1634,49 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
                     padat: true,
                   ),
                   tampilPanah: false,
-                  bawah: sisa <= 90
-                      ? Align(
-                          alignment: Alignment.centerRight,
-                          child: TextButton.icon(
-                            onPressed: () {
-                              Navigator.of(context)
-                                  .push(MaterialPageRoute(
-                                    builder: (_) => LayarBuatPengajuan(
-                                      alasanAwal: sisa < 0
-                                          ? 'kedaluwarsa'
-                                          : 'retur_pbf',
-                                      batchIdAwal:
-                                          (item['batch_id'] as num).toInt(),
-                                      jumlahAwal: (item['stok'] as num).toInt(),
-                                    ),
-                                  ))
-                                  .then((_) => _muatSemua());
-                            },
-                            icon: const Icon(LucideIcons.fileMinus, size: 15),
-                            label: Text(sisa < 0
-                                ? 'Ajukan Pengurangan ED'
-                                : 'Ajukan Retur PBF'),
-                          ),
-                        )
-                      : null,
+                  bawah: Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 4,
+                    runSpacing: 4,
+                    children: [
+                      TextButton.icon(
+                        onPressed: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => LayarKartuStok(
+                                barangIdAwal: (brg['id'] as num).toInt(),
+                                batchIdAwal: (item['batch_id'] as num).toInt(),
+                                namaBarangAwal: '${brg['nama']}',
+                              ),
+                            ),
+                          );
+                        },
+                        icon: const Icon(LucideIcons.clipboardList, size: 15),
+                        label: const Text('Kartu Stok'),
+                      ),
+                      if (sisa <= 90)
+                        TextButton.icon(
+                          onPressed: () {
+                            Navigator.of(context)
+                                .push(MaterialPageRoute(
+                                  builder: (_) => LayarBuatPengajuan(
+                                    alasanAwal: sisa < 0
+                                        ? 'kedaluwarsa'
+                                        : 'retur_pbf',
+                                    batchIdAwal:
+                                        (item['batch_id'] as num).toInt(),
+                                    jumlahAwal: (item['stok'] as num).toInt(),
+                                  ),
+                                ))
+                                .then((_) => _muatSemua());
+                          },
+                          icon: const Icon(LucideIcons.fileMinus, size: 15),
+                          label: Text(sisa < 0
+                              ? 'Ajukan Pengurangan ED'
+                              : 'Ajukan Retur PBF'),
+                        ),
+                    ],
+                  ),
                 ),
               );
             }),

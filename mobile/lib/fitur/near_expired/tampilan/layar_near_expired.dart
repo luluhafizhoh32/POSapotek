@@ -8,6 +8,7 @@ import '../../../inti/format.dart';
 import '../../../inti/klien_api.dart';
 import '../../../inti/sesi.dart';
 import '../../pengajuan/tampilan/layar_pengajuan.dart';
+import '../../stok/tampilan/layar_kartu_stok.dart';
 
 class LayarNearExpired extends ConsumerStatefulWidget {
   const LayarNearExpired({super.key});
@@ -143,22 +144,41 @@ class _LayarNearExpiredState extends ConsumerState<LayarNearExpired> {
                       ],
                     ),
                   ),
-                  if (isSg)
-                    TextButton(
-                      onPressed: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => LayarBuatPengajuan(
-                              alasanAwal:
-                                  sisaHari < 0 ? 'kedaluwarsa' : 'rusak',
-                              batchIdAwal: (item['batch_id'] as num).toInt(),
-                              jumlahAwal: (item['stok'] as num).toInt(),
+                  Wrap(
+                    spacing: 4,
+                    children: [
+                      TextButton(
+                        onPressed: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => LayarKartuStok(
+                                barangIdAwal: (brg['id'] as num).toInt(),
+                                batchIdAwal: (item['batch_id'] as num).toInt(),
+                                namaBarangAwal: '${brg['nama']}',
+                              ),
                             ),
-                          ),
-                        );
-                      },
-                      child: const Text('Ajukan'),
-                    ),
+                          );
+                        },
+                        child: const Text('Kartu Stok'),
+                      ),
+                      if (isSg)
+                        TextButton(
+                          onPressed: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => LayarBuatPengajuan(
+                                  alasanAwal:
+                                      sisaHari < 0 ? 'kedaluwarsa' : 'rusak',
+                                  batchIdAwal: (item['batch_id'] as num).toInt(),
+                                  jumlahAwal: (item['stok'] as num).toInt(),
+                                ),
+                              ),
+                            );
+                          },
+                          child: const Text('Ajukan'),
+                        ),
+                    ],
+                  ),
                 ],
               ),
             );

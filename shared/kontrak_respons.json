@@ -521,6 +521,48 @@
           }
         }
       }
+    },
+    "GET /kartu-stok": {
+      "tipe": "object",
+      "field": {
+        "barang": {
+          "tipe": "object",
+          "field": {
+            "id": "number",
+            "kode": "string",
+            "nama": "string",
+            "golongan": "string",
+            "satuan": "string"
+          }
+        },
+        "ringkasan": {
+          "tipe": "object",
+          "field": {
+            "stok_sistem": "number",
+            "jumlah_batch_aktif": "number"
+          }
+        },
+        "saldo_awal_periode": "number",
+        "saldo_akhir_periode": "number",
+        "stok_sistem_saat_ini": "number",
+        "status_integritas": "string",
+        "baris": {
+          "tipe": "array",
+          "elemen": {
+            "id": "number",
+            "tanggal": "string",
+            "jenis": "string",
+            "label_jenis": "string",
+            "nomor_dokumen": "string",
+            "keterangan": "string",
+            "masuk": "number",
+            "keluar": "number",
+            "sisa": "number",
+            "pengguna": "string",
+            "sesuai_fefo": "boolean"
+          }
+        }
+      }
     }
   }
 }

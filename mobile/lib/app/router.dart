@@ -25,6 +25,7 @@ import '../fitur/pengguna/tampilan/layar_pengguna.dart';
 import '../fitur/penjualan/state/ditahan_provider.dart';
 import '../fitur/penjualan/tampilan/layar_ditahan.dart';
 import '../fitur/penjualan/tampilan/layar_penjualan.dart';
+import '../fitur/stok/tampilan/layar_kartu_stok.dart';
 import '../inti/antrean.dart';
 import '../inti/klien_api.dart';
 import '../inti/mode_aplikasi.dart';
@@ -85,6 +86,18 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/mulai',
         builder: (_, __) => const LayarMulaiMode(),
+      ),
+      GoRoute(
+        path: '/kartu-stok',
+        builder: (_, state) => LayarKartuStok(
+          barangIdAwal: int.tryParse(state.uri.queryParameters['barang_id'] ?? ''),
+          batchIdAwal: int.tryParse(state.uri.queryParameters['batch_id'] ?? ''),
+          namaBarangAwal: state.uri.queryParameters['nama'],
+        ),
+      ),
+      GoRoute(
+        path: '/opname',
+        builder: (_, __) => const LayarOpname(),
       ),
       GoRoute(
         path: '/masuk',
@@ -364,6 +377,11 @@ class _CangkangUtamaState extends ConsumerState<CangkangUtama>
             layar: _LayarLainnya(
               item: [
                 (
+                  'Kartu Stok',
+                  LucideIcons.clipboardList,
+                  () => const LayarKartuStok()
+                ),
+                (
                   'Surat Pesanan (SP)',
                   LucideIcons.fileSignature,
                   () => const LayarSuratPesanan()
@@ -405,6 +423,11 @@ class _CangkangUtamaState extends ConsumerState<CangkangUtama>
             ikon: LucideIcons.menu,
             layar: _LayarLainnya(
               item: [
+                (
+                  'Kartu Stok',
+                  LucideIcons.clipboardList,
+                  () => const LayarKartuStok()
+                ),
                 (
                   'Stok & Barang',
                   LucideIcons.package,
@@ -451,6 +474,11 @@ class _CangkangUtamaState extends ConsumerState<CangkangUtama>
             ikon: LucideIcons.menu,
             layar: _LayarLainnya(
               item: [
+                (
+                  'Kartu Stok',
+                  LucideIcons.clipboardList,
+                  () => const LayarKartuStok()
+                ),
                 ('Pengguna', LucideIcons.users, () => const LayarPengguna()),
                 (
                   'Pengaturan',

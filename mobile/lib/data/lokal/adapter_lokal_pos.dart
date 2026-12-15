@@ -6,6 +6,7 @@ import '../../inti/konversi.dart';
 import '../logika/akuntansi_logika.dart';
 import '../logika/fefo_logika.dart';
 import '../logika/interaksi_logika.dart';
+import '../logika/kartu_stok_logika.dart';
 import '../logika/pajak_logika.dart';
 import '../logika/sandi_lokal.dart';
 import '../logika/validasi_request_lokal.dart';
@@ -227,6 +228,12 @@ class AdapterLokalPos implements HttpClientAdapter {
           return _galat(403, 'TIDAK_DIIZINKAN', 'Tidak memiliki izin memeriksa integritas stok.');
         }
         return await _handleIntegritasStok(apotekId);
+      }
+      if (method == 'GET' && path == '/kartu-stok') {
+        if (peran != 'pemilik' && peran != 'staf_gudang' && peran != 'apa') {
+          return _galat(403, 'TIDAK_DIIZINKAN', 'Tidak memiliki izin melihat kartu stok.');
+        }
+        return await _handleKartuStok(apotekId, query);
       }
       if (method == 'GET' && path == '/near-expired') {
         return await _handleNearExpired(apotekId);
@@ -4121,6 +4128,158 @@ class AdapterLokalPos implements HttpClientAdapter {
         'total_batch': totalBatch,
         'jumlah_tidak_cocok': tidakCocok.length,
         'batch_tidak_cocok': tidakCocok.map((e) => e.keJson()).toList(),
+      },
+    });
+  }
+
+  Future<ResponseBody> _handleKartuStok(
+    int apotekId,
+    Map<String, dynamic> query,
+  ) async {
+    final barangId = int.tryParse('${query['barang_id'] ?? ''}');
+    if (barangId == null || barangId <= 0) {
+      return _galat(400, 'VALIDASI_GAGAL', 'Parameter barang_id wajib diisi.');
+    }
+    final batchIdRaw = query['batch_id']?.toString();
+    final batchId = (batchIdRaw != null && batchIdRaw.isNotEmpty)
+        ? int.tryParse(batchIdRaw)
+        : null;
+    final dari = query['dari']?.toString();
+    final sampai = query['sampai']?.toString();
+    final jenis = query['jenis']?.toString();
+
+    final brgRows = await db.customSelect(
+      'SELECT id, kode, nama, golongan, satuan, lokasi_rak FROM barang WHERE id = ? AND apotek_id = ?',
+      variables: [Variable.withInt(barangId), Variable.withInt(apotekId)],
+    ).get();
+    if (brgRows.isEmpty) {
+      return _galat(404, 'TIDAK_DITEMUKAN', 'Barang tidak ditemukan.');
+    }
+    final brg = brgRows.first;
+
+    final batchRows = await db.customSelect(
+      '''SELECT id, nomor_batch, tanggal_kedaluwarsa, stok, perlu_cek_opname
+         FROM batch_barang
+         WHERE barang_id = ? AND apotek_id = ?
+         ORDER BY tanggal_kedaluwarsa ASC, id ASC''',
+      variables: [Variable.withInt(barangId), Variable.withInt(apotekId)],
+    ).get();
+
+    final batches = batchRows
+        .map((r) => {
+              'id': r.read<int>('id'),
+              'nomor_batch': r.read<String>('nomor_batch'),
+              'tanggal_kedaluwarsa': r.read<String>('tanggal_kedaluwarsa'),
+              'stok': r.read<int>('stok'),
+              'perlu_cek_opname': bacaBool(r.data['perlu_cek_opname']),
+            })
+        .toList();
+
+    if (batchId != null && !batches.any((b) => b['id'] == batchId)) {
+      return _galat(404, 'TIDAK_DITEMUKAN', 'Batch tidak ditemukan.');
+    }
+
+    final filterBatches = batchId != null
+        ? batches.where((b) => b['id'] == batchId).toList()
+        : batches;
+
+    final stokSistemSaatIni =
+        filterBatches.fold<int>(0, (acc, b) => acc + (b['stok'] as int));
+    final batchAktif = batches.where((b) => (b['stok'] as int) > 0).toList();
+    final edTerdekat = batchAktif.isEmpty
+        ? null
+        : batchAktif.first['tanggal_kedaluwarsa'] as String;
+
+    final mutasiRows = await db.customSelect(
+      '''SELECT ms.id, ms.batch_id, bb.nomor_batch, bb.tanggal_kedaluwarsa,
+                ms.jenis, ms.jumlah, ms.waktu, ms.sumber_tipe, ms.sumber_id,
+                ms.nomor_dokumen, ms.keterangan, u.nama_lengkap AS pengguna_nama,
+                ms.sisa_batch_setelah, ms.bukan_fefo, ms.alasan_bukan_fefo
+         FROM mutasi_stok ms
+         JOIN batch_barang bb ON bb.id = ms.batch_id
+         LEFT JOIN pengguna u ON u.id = ms.pengguna_id
+         WHERE ms.apotek_id = ? AND ms.barang_id = ?
+           ${batchId != null ? 'AND ms.batch_id = ?' : ''}
+         ORDER BY ms.waktu ASC, ms.id ASC''',
+      variables: [
+        Variable.withInt(apotekId),
+        Variable.withInt(barangId),
+        if (batchId != null) Variable.withInt(batchId),
+      ],
+    ).get();
+
+    final tidakCocok = periksaIntegritasStok(
+      batches: filterBatches
+          .map((b) => BatchIntegritasInput(
+                batchId: b['id'] as int,
+                barangId: barangId,
+                nomorBatch: b['nomor_batch'] as String,
+                namaBarang: brg.read<String>('nama'),
+                stok: b['stok'] as int,
+              ))
+          .toList(),
+      mutasi: mutasiRows
+          .map((r) => MutasiIntegritasInput(
+                id: r.read<int>('id'),
+                batchId: r.read<int>('batch_id'),
+                jumlah: r.read<int>('jumlah'),
+                waktu: r.read<String>('waktu'),
+                sisaBatchSetelah: r.readNullable<int>('sisa_batch_setelah'),
+              ))
+          .toList(),
+    );
+
+    final hasil = bangunKartuStok(
+      semuaMutasi: mutasiRows
+          .map((r) => BarisMutasiKartuInput(
+                id: r.read<int>('id'),
+                batchId: r.read<int>('batch_id'),
+                nomorBatch: r.read<String>('nomor_batch'),
+                tanggalKedaluwarsa: r.read<String>('tanggal_kedaluwarsa'),
+                jenis: r.read<String>('jenis'),
+                jumlah: r.read<int>('jumlah'),
+                waktu: r.read<String>('waktu'),
+                sumberTipe: r.readNullable<String>('sumber_tipe'),
+                sumberId: r.readNullable<int>('sumber_id'),
+                nomorDokumen: r.readNullable<String>('nomor_dokumen'),
+                keterangan: r.readNullable<String>('keterangan'),
+                pengguna: r.readNullable<String>('pengguna_nama'),
+                bukanFefo: bacaBool(r.data['bukan_fefo']),
+                alasanBukanFefo: r.readNullable<String>('alasan_bukan_fefo'),
+              ))
+          .toList(),
+      dari: (dari != null && dari.isNotEmpty) ? dari : null,
+      sampai: (sampai != null && sampai.isNotEmpty) ? sampai : null,
+      jenisFilter: (jenis != null && jenis.isNotEmpty) ? jenis : null,
+      stokSistemSaatIni: stokSistemSaatIni,
+      integritasCocok: tidakCocok.isEmpty,
+    );
+
+    return _json({
+      'data': {
+        'barang': {
+          'id': brg.read<int>('id'),
+          'kode': brg.read<String>('kode'),
+          'nama': brg.read<String>('nama'),
+          'golongan': brg.read<String>('golongan'),
+          'satuan': brg.read<String>('satuan'),
+          'lokasi_rak': brg.readNullable<String>('lokasi_rak'),
+        },
+        'ringkasan': {
+          'stok_sistem': stokSistemSaatIni,
+          'jumlah_batch_aktif': batchAktif.length,
+          'ed_terdekat': edTerdekat,
+        },
+        'batches': batches,
+        'periode': {
+          'dari': (dari != null && dari.isNotEmpty) ? dari : null,
+          'sampai': (sampai != null && sampai.isNotEmpty) ? sampai : null,
+        },
+        'saldo_awal_periode': hasil.saldoAwalPeriode,
+        'baris': hasil.baris.map((b) => b.keJson()).toList(),
+        'saldo_akhir_periode': hasil.saldoAkhirPeriode,
+        'stok_sistem_saat_ini': hasil.stokSistemSaatIni,
+        'status_integritas': hasil.statusIntegritas,
       },
     });
   }
