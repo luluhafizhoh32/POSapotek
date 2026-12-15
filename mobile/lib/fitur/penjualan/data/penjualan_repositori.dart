@@ -2,7 +2,9 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../inti/drift_db.dart';
+import '../../../inti/galat.dart';
 import '../../../inti/klien_api.dart';
+import '../../../inti/konversi.dart';
 import '../../../inti/printer.dart';
 
 class ItemBarangPos {
@@ -40,7 +42,7 @@ class ItemBarangPos {
         kategori: (j['kategori'] as String?) ?? 'generik',
         hargaJual: (j['harga_jual'] as num).toInt(),
         stokTotal: (j['stok_total'] as num).toInt(),
-        aktif: j['aktif'] as bool? ?? true,
+        aktif: bacaBool(j['aktif'], bawaan: true),
       );
 
   factory ItemBarangPos.dariCache(BarangCache c) => ItemBarangPos(
@@ -49,6 +51,8 @@ class ItemBarangPos {
         barcode: c.barcode,
         nama: c.nama,
         satuan: c.satuan,
+        golongan: c.golongan,
+        kategori: c.kategori,
         hargaJual: c.hargaJual,
         stokTotal: c.stokTotal,
       );
@@ -126,6 +130,7 @@ class HasilSimpanPenjualan {
 }
 
 abstract interface class PenjualanRepositori {
+  bool get terakhirDariCache;
   Future<List<ItemBarangPos>> cariBarang({String? q, String? barcode});
   Future<void> segarkanCacheBarang();
   Future<HasilPratinjau> pratinjau(List<({int barangId, int jumlah})> baris);
@@ -143,8 +148,12 @@ abstract interface class PenjualanRepositori {
 class PenjualanRepositoriApi implements PenjualanRepositori {
   final KlienApi _klien;
   final BasisDataLokal _db;
+  bool _terakhirDariCache = false;
 
   PenjualanRepositoriApi(this._klien, this._db);
+
+  @override
+  bool get terakhirDariCache => _terakhirDariCache;
 
   @override
   Future<List<ItemBarangPos>> cariBarang({String? q, String? barcode}) async {
@@ -161,10 +170,31 @@ class PenjualanRepositoriApi implements PenjualanRepositori {
         ),
       );
       final list = res.data['data'] as List;
+      _terakhirDariCache = false;
       return list.map((e) => ItemBarangPos.dariJson(e as Map<String, dynamic>)).toList();
-    } catch (_) {
-      final cached = await _db.cariCacheBarang(barcode ?? q ?? '');
-      return cached.map(ItemBarangPos.dariCache).toList();
+    } on GalatApi catch (g) {
+      if (g.adalahGalatJaringan) {
+        _terakhirDariCache = true;
+        final cached = await _db.cariCacheBarang(barcode ?? q ?? '');
+        return cached.map(ItemBarangPos.dariCache).toList();
+      }
+      debugPrint('GalatApi saat cariBarang (bukan offline): ${g.kode} - ${g.pesan}');
+      rethrow;
+    } on DioException catch (e) {
+      final jaringan = e.type == DioExceptionType.connectionError ||
+          e.type == DioExceptionType.connectionTimeout ||
+          e.type == DioExceptionType.receiveTimeout ||
+          e.type == DioExceptionType.sendTimeout;
+      if (jaringan) {
+        _terakhirDariCache = true;
+        final cached = await _db.cariCacheBarang(barcode ?? q ?? '');
+        return cached.map(ItemBarangPos.dariCache).toList();
+      }
+      debugPrint('DioException saat cariBarang: $e');
+      rethrow;
+    } catch (e, st) {
+      debugPrint('Galat parsing/internal saat cariBarang: $e\n$st');
+      rethrow;
     }
   }
 
@@ -207,7 +237,7 @@ class PenjualanRepositoriApi implements PenjualanRepositori {
     return HasilPratinjau(
       perBarang: map,
       total: (d['total'] as num).toInt(),
-      dapatDisimpan: d['dapat_disimpan'] as bool,
+      dapatDisimpan: bacaBool(d['dapat_disimpan']),
     );
   }
 

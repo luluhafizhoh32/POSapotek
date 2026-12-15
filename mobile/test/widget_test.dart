@@ -58,6 +58,9 @@ class _RepoPenjualanPalsu implements PenjualanRepositori {
   String statusPratinjau = 'ok';
 
   @override
+  bool get terakhirDariCache => false;
+
+  @override
   Future<List<ItemBarangPos>> cariBarang({String? q, String? barcode}) async =>
       [
         const ItemBarangPos(

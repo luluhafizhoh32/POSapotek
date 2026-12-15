@@ -12,6 +12,7 @@ import '../../../data/lokal/mesin_lokal_db.dart';
 import '../../../inti/aturan_isian.dart';
 import '../../../inti/klien_api.dart';
 import '../../master/tampilan/layar_import_barang.dart';
+import '../../penjualan/data/penjualan_repositori.dart';
 import '../../../inti/mode_aplikasi.dart';
 import '../../../inti/sesi.dart';
 
@@ -567,6 +568,8 @@ class _KartuModeLokalPengaturanState
                         final k = ref.read(klienApiProvider);
                         final res = await k.kirim(() =>
                             k.dio.post('/pengaturan/isi-ulang-data-demo'));
+                        // Segarkan cache katalog barang agar golongan & stok terbaru tersimpan
+                        await ref.read(penjualanRepositoriProvider).segarkanCacheBarang();
                         if (ctx.mounted) {
                           Navigator.pop(
                             ctx,

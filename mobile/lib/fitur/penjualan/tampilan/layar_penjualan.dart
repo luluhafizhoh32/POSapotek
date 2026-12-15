@@ -75,6 +75,8 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
   String _kunciIdempoten = const Uuid().v4();
   Timer? _debouncePratinjau;
   bool _sedangOfflineEstimasi = false;
+  bool _dariCacheKatalog = false;
+  String? _galatKatalog;
   String? _pesanInfo;
   HasilSimpanPenjualan? _hasilBerhasil;
   Map<String, dynamic>? _strukTerakhir;
@@ -404,9 +406,25 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
   }
 
   Future<void> _cariBarang(String q) async {
-    final res = await ref.read(penjualanRepositoriProvider).cariBarang(q: q);
-    if (mounted) {
-      setState(() => _hasilCari = res);
+    try {
+      final repo = ref.read(penjualanRepositoriProvider);
+      final res = await repo.cariBarang(q: q);
+      if (mounted) {
+        setState(() {
+          _hasilCari = res;
+          _dariCacheKatalog = repo.terakhirDariCache;
+          _galatKatalog = null;
+        });
+      }
+    } catch (e, st) {
+      debugPrint('Gagal memuat katalog barang di Kasir: $e\n$st');
+      if (mounted) {
+        setState(() {
+          _galatKatalog = e is GalatApi
+              ? e.pesan
+              : 'Gagal memuat daftar obat. Periksa koneksi lalu coba lagi.';
+        });
+      }
     }
   }
 
@@ -1585,6 +1603,33 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
               child: PesanPos(
                 jenis: JenisPesan.informasi,
                 teks: 'Stok belum diperiksa (offline).',
+              ),
+            ),
+          if (_dariCacheKatalog)
+            const Padding(
+              padding: EdgeInsets.fromLTRB(TokenJarak.j3, 4, TokenJarak.j3, 4),
+              child: PesanPos(
+                jenis: JenisPesan.informasi,
+                teks: 'Data katalog dari cache (offline).',
+              ),
+            ),
+          if (_galatKatalog != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(TokenJarak.j3, 4, TokenJarak.j3, 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  PesanPos(jenis: JenisPesan.bahaya, teks: _galatKatalog!),
+                  const SizedBox(height: 6),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      onPressed: () => _cariBarang(_cariCtrl.text.trim()),
+                      icon: const Icon(LucideIcons.refreshCw, size: 14),
+                      label: const Text('Coba Lagi'),
+                    ),
+                  ),
+                ],
               ),
             ),
           Expanded(
