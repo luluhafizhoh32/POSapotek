@@ -12,20 +12,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart' as mui;
 import 'package:material_ui/material_ui.dart';
+import 'package:pharmapos_mobile/app/router.dart';
 import 'package:pharmapos_mobile/app/tema.dart';
 import 'package:pharmapos_mobile/data/lokal/adapter_lokal_pos.dart';
 import 'package:pharmapos_mobile/data/lokal/generator_demo_lokal.dart';
 import 'package:pharmapos_mobile/data/lokal/mesin_lokal_db.dart';
-import 'package:pharmapos_mobile/fitur/ai/tampilan/layar_cek_interaksi_ai.dart';
 import 'package:pharmapos_mobile/fitur/auth/tampilan/layar_auth.dart';
 import 'package:pharmapos_mobile/fitur/auth/tampilan/layar_mulai_mode.dart';
-import 'package:pharmapos_mobile/fitur/keuangan/tampilan/layar_keuangan.dart';
 import 'package:pharmapos_mobile/fitur/keuangan/tampilan/layar_laporan_pajak.dart';
-import 'package:pharmapos_mobile/fitur/laporan/tampilan/layar_laporan.dart';
-import 'package:pharmapos_mobile/fitur/penerimaan/tampilan/layar_penerimaan.dart';
 import 'package:pharmapos_mobile/fitur/pengaturan/tampilan/layar_pengaturan.dart';
 import 'package:pharmapos_mobile/fitur/pengaturan/tampilan/layar_tarif_pajak.dart';
-import 'package:pharmapos_mobile/fitur/penjualan/tampilan/layar_penjualan.dart';
 import 'package:pharmapos_mobile/inti/drift_db.dart';
 import 'package:pharmapos_mobile/inti/klien_api.dart';
 import 'package:pharmapos_mobile/inti/mode_aplikasi.dart';
@@ -44,7 +40,6 @@ class _PenyimpanMemori implements PenyimpanAman {
 }
 
 Future<void> _muatFontAsli() async {
-  // 1. Muat font dari FontManifest bundle (termasuk Lucide icons & MaterialIcons)
   try {
     final manifestRaw = await rootBundle.loadString('FontManifest.json');
     final manifest = jsonDecode(manifestRaw) as List<dynamic>;
@@ -63,7 +58,6 @@ Future<void> _muatFontAsli() async {
     debugPrint('Catatan FontManifest: $e');
   }
 
-  // 2. Muat font teks Windows (Segoe UI / Arial) ke family aplikasi agar teks terbaca tajam (bukan blok Ahem)
   final kandidatTeks = [
     ('C:/Windows/Fonts/segoeui.ttf', 'C:/Windows/Fonts/segoeuib.ttf'),
     ('C:/Windows/Fonts/arial.ttf', 'C:/Windows/Fonts/arialbd.ttf'),
@@ -98,6 +92,10 @@ void main() {
     await _muatFontAsli();
     if (!outDir.existsSync()) {
       outDir.createSync(recursive: true);
+    } else {
+      for (final f in outDir.listSync().whereType<File>()) {
+        if (f.path.endsWith('.png')) f.deleteSync();
+      }
     }
 
     dbLokal = MesinLokalDb.memori();
@@ -118,7 +116,7 @@ void main() {
     );
     adapterAsli = AdapterLokalPos(dbLokal, jam: () => acuan);
 
-    // Unggah QRIS contoh agar layar Pengaturan menampilkan pratinjau QRIS aktif
+    // Unggah QRIS contoh agar layar Pengaturan & Panel Bayar Kasir menampilkan QRIS aktif
     final dioTmp = Dio(BaseOptions(baseUrl: 'http://lokal/api/v1'))
       ..httpClientAdapter = adapterAsli;
     final loginRes = await dioTmp.post('/auth/masuk', data: {
@@ -138,7 +136,12 @@ void main() {
     final qrisId = upRes.data['data']['id'] as String;
     await dioTmp.put(
       '/pengaturan',
-      data: {'qris_lampiran_id': qrisId},
+      data: {
+        'qris_lampiran_id': qrisId,
+        'bank_nama': 'Bank BCA',
+        'bank_nomor_rekening': '1042008912',
+        'bank_atas_nama': 'Apotek Sehat Sentosa',
+      },
       options: Options(headers: {'Authorization': 'Bearer $tok'}),
     );
   });
@@ -200,19 +203,21 @@ void main() {
     print('Tersimpan: docs/gambar/$namaFile (${bytes!.length} bytes)');
   }
 
-  Future<void> tangkapLayar(
+  Future<void> bukaDanJalankan(
     WidgetTester tester, {
-    required String namaFile,
     required Widget layar,
     ({PenggunaSesi pengguna, String tokenAkses, String tokenSegar})? akun,
-    Future<void> Function(WidgetTester tester)? interaksi,
+    required Future<void> Function(WidgetTester tester, GlobalKey boundaryKey) skenario,
   }) async {
+    // Abaikan peringatan minor debug-only seperti ListTile ink splash saat capture
+    final prevOnError = FlutterError.onError;
+    FlutterError.onError = (details) {
+      if (details.exceptionAsString().contains('ListTile background color')) return;
+      prevOnError?.call(details);
+    };
+
     tester.view.physicalSize = const Size(412 * 2, 892 * 2);
     tester.view.devicePixelRatio = 2.0;
-    addTearDown(() {
-      tester.view.resetPhysicalSize();
-      tester.view.resetDevicePixelRatio();
-    });
 
     final boundaryKey = GlobalKey();
     final sesiBaru = SesiNotifier(_PenyimpanMemori());
@@ -238,177 +243,248 @@ void main() {
     );
     await tester.runAsync(() => modeNotifier.muatAwal());
 
-    await tester.pumpWidget(
-      RepaintBoundary(
-        key: boundaryKey,
-        child: ProviderScope(
-          overrides: [
-            sesiProvider.overrideWith((_) => sesiBaru),
-            klienApiProvider.overrideWithValue(klienBaru),
-            basisDataLokalProvider.overrideWithValue(dbCache),
-            mesinLokalDbProvider.overrideWithValue(dbLokal),
-            modeAplikasiProvider.overrideWith((_) => modeNotifier),
-          ],
-          child: MediaQuery(
-            data: const MediaQueryData(
-              size: Size(412, 892),
-              devicePixelRatio: 2.0,
-              disableAnimations: true,
-            ),
-            child: MaterialApp(
-              debugShowCheckedModeBanner: false,
-              theme: bangunTemaPos(),
-              localizationsDelegates: const [
-                mui.GlobalMaterialLocalizations.delegate,
-                fl.GlobalWidgetsLocalizations.delegate,
-                GlobalCupertinoLocalizations.delegate,
-                mui.DefaultMaterialLocalizations.delegate,
-              ],
-              home: layar,
+    try {
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: boundaryKey,
+          child: ProviderScope(
+            overrides: [
+              sesiProvider.overrideWith((_) => sesiBaru),
+              klienApiProvider.overrideWithValue(klienBaru),
+              basisDataLokalProvider.overrideWithValue(dbCache),
+              mesinLokalDbProvider.overrideWithValue(dbLokal),
+              modeAplikasiProvider.overrideWith((_) => modeNotifier),
+            ],
+            child: MediaQuery(
+              data: const MediaQueryData(
+                size: Size(412, 892),
+                devicePixelRatio: 2.0,
+                disableAnimations: true,
+              ),
+              child: MaterialApp(
+                debugShowCheckedModeBanner: false,
+                theme: bangunTemaPos(),
+                localizationsDelegates: const [
+                  mui.GlobalMaterialLocalizations.delegate,
+                  fl.GlobalWidgetsLocalizations.delegate,
+                  GlobalCupertinoLocalizations.delegate,
+                  mui.DefaultMaterialLocalizations.delegate,
+                ],
+                home: layar,
+              ),
             ),
           ),
         ),
-      ),
-    );
-    await pompaAman(tester);
-    if (interaksi != null) {
-      await interaksi(tester);
-      await pompaAman(tester, kali: 4);
-    }
-    await simpanTangkapan(tester, boundaryKey, namaFile);
+      );
+      await pompaAman(tester);
+      await skenario(tester, boundaryKey);
 
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(const Duration(milliseconds: 100));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 100));
+    } finally {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      FlutterError.onError = prevOnError;
+    }
   }
 
   testWidgets(
-    'Ambil 12 screenshot asli PharmaPOS untuk Manual Book',
+    'Ambil 24 screenshot lengkap PharmaPOS dengan navigasi bawah asli (4 peran)',
     (tester) async {
       final kasir = (await tester.runAsync(() => masukSebagai('kasir1')))!;
       final apoteker = (await tester.runAsync(() => masukSebagai('apoteker1')))!;
       final gudang = (await tester.runAsync(() => masukSebagai('gudang1')))!;
       final owner = (await tester.runAsync(() => masukSebagai('pemilik1')))!;
 
-      // 1. Pilih Mode
-      await tangkapLayar(
+      // 01. Pilih Mode
+      await bukaDanJalankan(
         tester,
-        namaFile: '01_pilih_mode.png',
         layar: const LayarMulaiMode(),
+        skenario: (t, key) => simpanTangkapan(t, key, '01_pilih_mode.png'),
       );
 
-      // 2. Masuk (Login)
-      await tangkapLayar(
+      // 02. Masuk (Login)
+      await bukaDanJalankan(
         tester,
-        namaFile: '02_masuk.png',
         layar: const LayarMasuk(),
+        skenario: (t, key) => simpanTangkapan(t, key, '02_masuk.png'),
       );
 
-      // 3. Kasir Daftar Obat (logo golongan obat)
-      await tangkapLayar(
+      // ================= KASIR (dalam CangkangUtama -> ada navigasi bawah!) =================
+      await bukaDanJalankan(
         tester,
-        namaFile: '03_kasir_daftar_obat.png',
         akun: kasir,
-        layar: const LayarPenjualan(),
-      );
+        layar: const CangkangUtama(),
+        skenario: (t, key) async {
+          // 03. Daftar Barang Kasir + Navigasi Bawah
+          await simpanTangkapan(t, key, '03_kasir_daftar_obat.png');
 
-      // 4. Kasir Dialog Obat Keras Wajib Resep
-      await tangkapLayar(
-        tester,
-        namaFile: '04_kasir_dialog_obat_keras.png',
-        akun: kasir,
-        layar: const LayarPenjualan(),
-        interaksi: (t) async {
+          // 04. Dialog Obat Keras Wajib Resep
           await t.tap(find.text('Obat Keras').first);
           await pompaAman(t, kali: 3);
           final amx = find.textContaining('Amoxicillin');
           if (amx.evaluate().isNotEmpty) {
             await t.tap(amx.first);
             await pompaAman(t, kali: 3);
+            await simpanTangkapan(t, key, '04_kasir_dialog_obat_keras.png');
+            await t.tap(find.text('Batal'));
+            await pompaAman(t, kali: 2);
           }
-        },
-      );
 
-      // 5. Kasir Keranjang Bawah + Pratinjau Struk PKP
-      await tangkapLayar(
-        tester,
-        namaFile: '05_kasir_keranjang_pkp.png',
-        akun: kasir,
-        layar: const LayarPenjualan(),
-        interaksi: (t) async {
-          final pct = find.textContaining('Paracetamol');
-          if (pct.evaluate().isNotEmpty) {
-            await t.tap(pct.first);
+          // 05. Keranjang Bawah + Pratinjau Struk PKP
+          await t.tap(find.text('Obat Bebas').first);
+          await pompaAman(t, kali: 3);
+          final ant = find.textContaining('Antasida');
+          if (ant.evaluate().isNotEmpty) {
+            await t.tap(ant.first);
             await pompaAman(t, kali: 3);
             await t.tap(find.text('Lihat Keranjang'));
             await pompaAman(t, kali: 3);
+            await simpanTangkapan(t, key, '05_kasir_keranjang_pkp.png');
+
+            // 06. Panel Pembayaran -> QRIS
+            final bayarBtn = find.textContaining('Bayar Rp');
+            if (bayarBtn.evaluate().isNotEmpty) {
+              await t.tap(bayarBtn.first);
+              await pompaAman(t, kali: 5);
+              final qrisBtn = find.textContaining('QRIS');
+              if (qrisBtn.evaluate().isNotEmpty) {
+                await t.tap(qrisBtn.first);
+                await pompaAman(t, kali: 5);
+              }
+              await simpanTangkapan(t, key, '06_kasir_panel_bayar_qris.png');
+              // Tutup bottom sheet pembayaran
+              await t.tapAt(const Offset(20, 20));
+              await pompaAman(t, kali: 3);
+            }
           }
-        },
-      );
 
-      // 6. Apoteker Cek Interaksi AI
-      await tangkapLayar(
-        tester,
-        namaFile: '06_apoteker_cek_ai.png',
-        akun: apoteker,
-        layar: const LayarCekInteraksiAi(),
-      );
+          // 07. Tab Riwayat Penjualan
+          await t.tap(find.text('Riwayat').last);
+          await pompaAman(t, kali: 5);
+          await simpanTangkapan(t, key, '07_kasir_riwayat.png');
 
-      // 7. Gudang Penerimaan & Stok
-      await tangkapLayar(
-        tester,
-        namaFile: '07_gudang_penerimaan.png',
-        akun: gudang,
-        layar: const LayarPenerimaan(),
-      );
-
-      // 8. Owner Beranda Pemilik
-      await tangkapLayar(
-        tester,
-        namaFile: '08_owner_beranda.png',
-        akun: owner,
-        layar: const LayarBerandaPemilik(),
-      );
-
-      // 9. Owner Keuangan (Neraca Saldo & Laba Rugi)
-      await tangkapLayar(
-        tester,
-        namaFile: '09_owner_keuangan.png',
-        akun: owner,
-        layar: const LayarKeuangan(),
-        interaksi: (t) async {
-          await t.tap(find.text('Laba Rugi'));
+          // 08. Tab Ditahan
+          await t.tap(find.text('Ditahan').last);
           await pompaAman(t, kali: 4);
+          await simpanTangkapan(t, key, '08_kasir_ditahan.png');
+
+          // 09. Tab Akun Kasir
+          await t.tap(find.text('Akun').last);
+          await pompaAman(t, kali: 4);
+          await simpanTangkapan(t, key, '09_kasir_akun.png');
         },
       );
 
-      // 10. Owner Laporan Pajak Bulanan
-      await tangkapLayar(
+      // ================= APOTEKER / APA (dalam CangkangUtama) =================
+      await bukaDanJalankan(
         tester,
-        namaFile: '10_owner_laporan_pajak.png',
+        akun: apoteker,
+        layar: const CangkangUtama(),
+        skenario: (t, key) async {
+          // 10. Tab Pengesahan
+          await simpanTangkapan(t, key, '10_apa_pengesahan.png');
+
+          // 11. Tab Cek AI
+          await t.tap(find.text('Cek AI').last);
+          await pompaAman(t, kali: 5);
+          await simpanTangkapan(t, key, '11_apa_cek_ai.png');
+
+          // 12. Tab Near-expired
+          await t.tap(find.text('Near-expired').last);
+          await pompaAman(t, kali: 5);
+          await simpanTangkapan(t, key, '12_apa_near_expired.png');
+        },
+      );
+
+      // ================= STAF GUDANG (dalam CangkangUtama) =================
+      await bukaDanJalankan(
+        tester,
+        akun: gudang,
+        layar: const CangkangUtama(),
+        skenario: (t, key) async {
+          // 13. Tab Penerimaan
+          await simpanTangkapan(t, key, '13_gudang_penerimaan.png');
+
+          // 14. Tab Opname
+          await t.tap(find.text('Opname').last);
+          await pompaAman(t, kali: 5);
+          await simpanTangkapan(t, key, '14_gudang_opname.png');
+
+          // 15. Tab Pengajuan
+          await t.tap(find.text('Pengajuan').last);
+          await pompaAman(t, kali: 5);
+          await simpanTangkapan(t, key, '15_gudang_pengajuan.png');
+
+          // 16. Tab Lainnya (SP, Defekta, Notifikasi, Akun)
+          await t.tap(find.text('Lainnya').last);
+          await pompaAman(t, kali: 4);
+          await simpanTangkapan(t, key, '16_gudang_lainnya.png');
+        },
+      );
+
+      // ================= PEMILIK / OWNER (dalam CangkangUtama) =================
+      await bukaDanJalankan(
+        tester,
+        akun: owner,
+        layar: const CangkangUtama(),
+        skenario: (t, key) async {
+          // 17. Tab Beranda Pemilik
+          await simpanTangkapan(t, key, '17_owner_beranda.png');
+
+          // 18. Tab Laporan
+          await t.tap(find.text('Laporan').last);
+          await pompaAman(t, kali: 5);
+          await simpanTangkapan(t, key, '18_owner_laporan.png');
+
+          // 19. Tab Keuangan -> Laba Rugi
+          await t.tap(find.text('Keuangan').last);
+          await pompaAman(t, kali: 5);
+          final lrTab = find.text('Laba Rugi');
+          if (lrTab.evaluate().isNotEmpty) {
+            await t.tap(lrTab.first);
+            await pompaAman(t, kali: 4);
+          }
+          await simpanTangkapan(t, key, '19_owner_keuangan.png');
+
+          // 20. Tab AI Insight
+          await t.tap(find.text('AI Insight').last);
+          await pompaAman(t, kali: 5);
+          await simpanTangkapan(t, key, '20_owner_ai_insight.png');
+
+          // 21. Tab Lainnya Owner (Pengguna, Pengaturan, Jejak Audit, Notifikasi, Akun)
+          await t.tap(find.text('Lainnya').last);
+          await pompaAman(t, kali: 4);
+          await simpanTangkapan(t, key, '21_owner_lainnya.png');
+        },
+      );
+
+      // Sub-layar penuh Owner (memang dibuka via Navigator.push tanpa bottom bar, dilengkapi AppBar & tombol Kembali)
+      await bukaDanJalankan(
+        tester,
         akun: owner,
         layar: const LayarLaporanPajak(),
+        skenario: (t, key) => simpanTangkapan(t, key, '22_owner_laporan_pajak.png'),
       );
 
-      // 11. Owner Tarif & Riwayat Pajak
-      await tangkapLayar(
+      await bukaDanJalankan(
         tester,
-        namaFile: '11_owner_tarif_pajak.png',
         akun: owner,
         layar: const LayarTarifPajak(),
+        skenario: (t, key) => simpanTangkapan(t, key, '23_owner_tarif_pajak.png'),
       );
 
-      // 12. Owner Pengaturan & Pratinjau QRIS Aktif
-      await tangkapLayar(
+      await bukaDanJalankan(
         tester,
-        namaFile: '12_owner_pengaturan_qris.png',
         akun: owner,
         layar: const LayarPengaturan(),
-        interaksi: (t) async {
+        skenario: (t, key) async {
           await t.drag(find.byType(ListView).first, const Offset(0, -320));
           await pompaAman(t, kali: 3);
+          await simpanTangkapan(t, key, '24_owner_pengaturan_qris.png');
         },
       );
     },
-    timeout: const Timeout(Duration(minutes: 3)),
+    timeout: const Timeout(Duration(minutes: 4)),
   );
 }
