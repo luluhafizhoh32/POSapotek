@@ -954,11 +954,17 @@ class GeneratorDemoLokal {
             await dioOwner.post('/laporan-pajak/pph-final', data: {'periode': perPenuh}),
             'pph final $perPenuh',
           );
-          waktuSimulasi = DateTime(tgl.year, tgl.month, tgl.day, 21, 30);
-          await _cekOk(
-            await dioOwner.post('/periode/$perPenuh/tutup'),
-            'tutup periode',
-          );
+          // Tutup periode dilakukan pada tanggal 1 bulan berikutnya (sesuai aturan akuntansi Bagian F)
+          final tglTutup = DateTime(tgl.year, tgl.month + 1, 1, 9, 0);
+          final bulanLaluDariAkhir = _isoBulan(DateTime(hariAkhir.year, hariAkhir.month - 1, 1));
+          // Biarkan 1 bulan lalu tetap terbuka agar Owner bisa langsung mempraktikkan Daftar Periksa Tutup Periode
+          if (perPenuh != bulanLaluDariAkhir) {
+            waktuSimulasi = tglTutup;
+            await _cekOk(
+              await dioOwner.post('/periode/$perPenuh/tutup'),
+              'tutup periode',
+            );
+          }
         }
       });
 

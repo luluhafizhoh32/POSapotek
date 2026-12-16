@@ -146,6 +146,43 @@ ${gambar('b1_04_akun_keluar', 'Ketuk tombol Keluar pada tab Akun setiap kali sel
 
 ---
 
+## Persiapan Awal oleh Pemilik (Sebelum Mulai Jualan)
+
+> **ℹ Info:** Lakukan persiapan singkat ini **satu kali di awal** pada akun **Pemilik (Owner)** sebelum Kasir mulai melayani pelanggan (terutama agar **QRIS** dan **Rekening Transfer** sudah tampil di layar pembayaran Kasir).
+
+### Tugas P.1 — Mengisi Profil Apotek, Status PKP, APJ & SIPA
+
+**Tujuan:** Mengatur nama apotek, teks struk belanja, status PKP, serta identitas Apoteker Penanggung Jawab (APJ & SIPA).  
+**Sebelum mulai:** Masuk sebagai **Owner** (\`pemilik1\`), ketuk tab **Lainnya** → **Pengaturan**.
+
+1. Pada kartu **Profil & Operasional Apotek**, isi nama apotek, batas peringatan obat mendekati kedaluwarsa, serta kepala/kaki struk.
+${gambar('b6_01_pengaturan_profil', 'Atur Profil & Operasional Apotek, batas near-expired, serta teks kepala dan kaki struk')}
+
+2. **Geser** ke bagian **Pajak & Apoteker Penanggung Jawab**, atur sakelar **Status PKP**, isi **NPWP**, **Nama Apoteker Penanggung Jawab (APJ)**, dan **Nomor SIPA**, lalu **ketuk** **Simpan Semua Pengaturan**.
+   - *Hasil:* Muncul pesan hijau **Pengaturan berhasil disimpan.** di layar.
+${gambar('b6_04b_pengaturan_simpan_hasil', 'HASIL: Pesan hijau Pengaturan berhasil disimpan tampil setelah mengetuk Simpan Semua Pengaturan')}
+
+**Selesai jika:** Pesan hijau **Pengaturan berhasil disimpan.** muncul.  
+**Jika ada masalah:** Jika ada kolom yang belum valid, aplikasi otomatis menampilkan pesan merah dan menggulir ke kolom yang perlu diperbaiki.
+
+### Tugas P.2 — Mengunggah, Mengganti, atau Menghapus QRIS & Rekening Bank
+
+**Tujuan:** Menampilkan gambar QRIS resmi apotek dan rekening transfer di layar Kasir sebelum transaksi non-tunai dimulai.  
+**Sebelum mulai:** Siapkan foto/gambar QRIS apotek di galeri HP (JPG/PNG, maksimal 5 MB).
+
+1. Di layar **Pengaturan**, geser ke kartu **Pembayaran Non-Tunai (QRIS & Transfer)**. Jika belum pernah diunggah, tampil keterangan bahwa **QRIS belum diatur** beserta tombol **Unggah Gambar QRIS**.
+2. **Ketuk** **Unggah Gambar QRIS** (atau **Ganti QRIS** untuk mengganti gambar lama, atau **Hapus QRIS** untuk melepas QRIS), pilih sumber **Galeri** atau **Kamera**, pilih gambar QRIS, lalu pastikan pratinjau QRIS tampil jelas.
+3. Lengkapi **Nama Bank**, **Nomor Rekening**, dan **Atas Nama**, lalu **ketuk** **Simpan Semua Pengaturan**.
+   - *Hasil:* Pesan hijau **Pengaturan berhasil disimpan.** tampil dan QRIS langsung aktif di layar **QRIS / E-Wallet** Kasir ([Tugas 2.4](#tugas-24-menerima-pembayaran-qris-debit-dan-transfer)).
+${gambar('b6_04_pengaturan_qris', 'Kartu QRIS (Unggah / Ganti / Hapus) dan Rekening Bank Apotek di menu Pengaturan')}
+
+**Selesai jika:** Pratinjau QRIS muncul jelas dan pesan berhasil tampil.  
+**Jika ada masalah:** Jika QRIS belum diunggah Pemilik, layar pembayaran QRIS di Kasir akan menampilkan pemberitahuan agar Pemilik mengunggah QRIS di menu **Pengaturan**.
+
+[↑ Kembali ke Daftar Isi](#daftar-isi)
+
+---
+
 ## Bab 2 — Panduan Kasir
 
 ### Mengenal Layar Kasir
@@ -192,8 +229,8 @@ ${gambar('b2_05_struk_tunai_hasil', 'HASIL: Struk digital tunai berhasil disimpa
 
 **Tujuan:** Memasukkan obat lewat pemindai barcode serta mengubah jumlah atau mengosongkan keranjang.
 
-1. Dari layar Kasir ([Gambar 5](#gambar-5)), **ketuk** tombol **Pindai** (bagian bernomor **3**) lalu arahkan kamera ke barcode kemasan obat, atau pilih ketik kode manual jika kamera tidak membaca kemasan.
-2. Untuk mengubah jumlah barang di panel **Keranjang** ([Gambar 8](#gambar-8)), **ketuk** tombol \`-\` atau \`+\` di samping nama obat. Untuk membatalkan seluruh isi keranjang, **ketuk** **Kosongkan Keranjang** di bagian bawah panel lalu setujui konfirmasi.
+1. Dari layar Kasir ([Gambar 8](#gambar-8)), **ketuk** tombol **Pindai** (bagian bernomor **3**) lalu arahkan kamera ke barcode kemasan obat, atau pilih ketik kode manual jika kamera tidak membaca kemasan.
+2. Untuk mengubah jumlah barang di panel **Keranjang** ([Gambar 11](#gambar-11)), **ketuk** tombol \`-\` atau \`+\` di samping nama obat. Untuk membatalkan seluruh isi keranjang, **ketuk** **Kosongkan Keranjang** di bagian bawah panel lalu setujui konfirmasi.
    - *Hasil:* Daftar keranjang dan total rupiah langsung diperbarui otomatis.
 
 **Selesai jika:** Jumlah obat di keranjang sesuai dengan permintaan akhir pembeli.  
@@ -223,7 +260,7 @@ ${gambar('b2_08_tab_ditahan_isi', 'HASIL: Tab Ditahan menampilkan kartu Ibu baju
 ### Tugas 2.4 — Menerima Pembayaran QRIS, Debit, dan Transfer
 
 **Tujuan:** Memproses pembayaran non-tunai sesuai pilihan pelanggan secara aman.  
-**Sebelum mulai:** Anda sudah berada di panel **Pembayaran** setelah mengetuk tombol **Bayar**.
+**Sebelum mulai:** Anda sudah berada di panel **Pembayaran** setelah mengetuk tombol **Bayar**. Untuk QRIS, **QRIS harus sudah diunggah Pemilik** (lihat [Tugas P.2](#tugas-p2-mengunggah-mengganti-atau-menghapus-qris-rekening-bank)). Jika belum diunggah, layar Kasir menampilkan informasi bahwa QRIS belum diatur oleh Pemilik.
 
 1. **Untuk QRIS / E-Wallet:** **Ketuk** tombol **QRIS / E-Wallet** pada panel pembayaran.
    - *Hasil:* Gambar kode QRIS resmi apotek tampil besar di layar.
@@ -245,34 +282,32 @@ ${gambar('b2_12_panel_transfer', 'Panel pembayaran Transfer menampilkan rekening
 **Selesai jika:** Struk digital tampil dengan metode pembayaran yang benar (**QRIS**, **DEBIT**, atau **TRANSFER**).  
 **Jika ada masalah:** Jika gambar QRIS belum muncul, minta Pemilik Apotek mengunggah QRIS di menu **Pengaturan** (lihat [Tugas 6.3](#tugas-63-mengunggah-qris-dan-mengisi-rekening-bank)).
 
-### Tugas 2.5 — Menjual Obat Keras dengan Resep Dokter
+### Tugas 2.5 — Menerima Resep Kertas & Menebus Obat Keras (Wajib Verifikasi Apoteker)
 
-**Tujuan:** Melayani obat keras (lingkaran merah huruf **K**, contoh **Amoxicillin 500 mg**) sesuai aturan wajib resep dokter.  
-**Sebelum mulai:** Pelanggan membawa resep dokter asli atau sudah memiliki resep terverifikasi dari Apoteker.
+**Tujuan:** Melayani obat keras (lingkaran merah huruf **K**, contoh **Amoxicillin 500 mg**) sesuai aturan pelayanan kefarmasian (PMK 73/2016): **Kasir menerima resep kertas dan mengirim fotonya ke Apoteker, Apoteker mengkaji & memverifikasi, lalu Kasir menebus dari resep yang sudah diverifikasi**.  
+**Sebelum mulai:** Pelanggan membawa resep dokter asli, atau Apoteker sudah memverifikasi resep tersebut di tab **Cek AI**.
 
-1. **Ketuk** penyaring **Obat Keras**, lalu **ketuk** kartu **Amoxicillin 500 mg**.
-   - *Hasil:* Kotak peringatan **Obat keras wajib dengan resep dokter** muncul otomatis.
+1. **Ketuk** penyaring **Obat Keras**, lalu **ketuk** kartu **Amoxicillin 500 mg** (atau ketuk langsung tombol **Terima Resep dari Pelanggan** di bagian atas layar Kasir).
+   - *Hasil:* Kotak peringatan **Obat keras wajib verifikasi Apoteker** muncul dengan dua pilihan: **Terima Resep dari Pelanggan** dan **Pilih Resep Terverifikasi**.
 ${gambar('b2_14_ketuk_obat_keras', 'Pilih penyaring Obat Keras lalu ketuk Amoxicillin 500 mg (logo K merah)')}
+${gambar('b2_15_dialog_obat_keras', 'Dialog wajib verifikasi Apoteker: Terima Resep dari Pelanggan (1) atau Pilih Resep Terverifikasi (2)')}
 
-2. **Pilih** salah satu dari dua cara berikut:
-   - **Ketuk** **Pilih Resep Terverifikasi** (nomor **1**) jika Apoteker sudah memverifikasi resep pasien melalui tab **Cek AI** ([Tugas 3.1](#tugas-31-memverifikasi-resep-aman-menolak-resep-berinteraksi-tinggi-tab-cek-ai)).
-   - **Ketuk** **Isi Data Resep** (nomor **2**) jika Anda menginput langsung data resep fisik dari pelanggan.
-${gambar('b2_15_dialog_obat_keras', 'Pilih Resep Terverifikasi dari Apoteker (1) atau Isi Data Resep langsung (2)')}
+2. Jika pelanggan baru menyerahkan resep kertas, **ketuk** **Terima Resep dari Pelanggan**, **ketik** **Nama Pasien** (contoh: \`Ibu Sari\`), **Nomor HP** (opsional), ambil **Foto Resep** lewat tombol **Kamera** (nomor **1**) atau **Galeri**, tambahkan catatan singkat bila perlu, lalu **ketuk** **Kirim ke Apoteker** (nomor **2**).
+   - *Hasil:* Muncul pesan hijau **"Resep dikirim ke Apoteker. Tunggu hingga resep siap ditebus."** dan Apoteker langsung menerima notifikasi **Resep Masuk**.
+${gambar('b2_16_terima_resep_pelanggan', 'Isi Nama Pasien, ambil Foto Resep lewat Kamera/Galeri (1), lalu ketuk Kirim ke Apoteker (2)')}
 
-3. Jika memilih **Isi Data Resep**, **ketik** **Nomor Resep** (contoh: \`RSP-2026-088\`), **Nama Dokter** (\`dr. Rina Kusuma\`), **Nama Pasien** (\`Budi Santoso\`), dan **Tanggal Resep**, lalu **ketuk** **Simpan Resep**.
-   - *Hasil:* Data resep terlampir di keranjang, obat masuk keranjang, dan tombol **Bayar** aktif.
-${gambar('b2_16_form_data_resep', 'Isi lengkap Nomor Resep, Nama Dokter, Nama Pasien, dan Tanggal Resep lalu ketuk Simpan Resep')}
+3. Setelah Apoteker selesai mengkaji dan memverifikasi resep ([Tugas 3.1](#tugas-31-mengkaji-resep-masuk-cek-interaksi-ai-verifikasi-atau-tolak)), **ketuk** kartu **Resep dari Apoteker Siap Ditebus** di atas layar Kasir, pilih resep pasien, lalu selesaikan pembayaran sampai struk terbit.
 
-> **⚠ Perhatian:** Tanpa data resep dokter, obat keras tidak dapat dibayar. Jika pembeli tidak membawa resep, ketuk **Batal** dan arahkan berkonsultasi dengan Apoteker.
+> **⚠ Perhatian:** Kasir tidak dapat mengisi data resep sendiri maupun menjual obat keras tanpa resep yang sudah diverifikasi Apoteker. Jika dicoba tanpa verifikasi, aplikasi otomatis menolak dengan pesan: *"Obat keras hanya bisa dijual dari resep yang sudah diverifikasi Apoteker."*
 
-**Selesai jika:** Data resep tercantum pada keranjang dan transaksi dapat diselesaikan sampai struk terbit.  
-**Jika ada masalah:** Jika muncul pesan nomor resep tidak valid, pastikan format hanya berisi huruf, angka, dan tanda hubung.
+**Selesai jika:** Resep dari Apoteker berhasil ditebus hingga struk digital terbit.  
+**Jika ada masalah:** Jika Apoteker menolak resep (misalnya foto buram atau ada interaksi obat berisiko tinggi), Kasir menerima notifikasi alasannya untuk disampaikan kepada pelanggan.
 
 ### Tugas 2.6 — Membaca Instruksi 2 Batch FEFO, Wajib Pindai Batch, dan Riwayat Transaksi
 
 **Tujuan:** Memahami instruksi ambil batch jika stok terbagi ke 2 batch, cara pindai batch kemasan, serta mencetak ulang struk dari tab **Riwayat**.
 
-1. **Instruksi FEFO 2 batch & Wajib Pindai:** Jika jumlah yang dibeli melebihi sisa stok batch pertama, kotak instruksi hijau di keranjang ([Gambar 8](#gambar-8)) otomatis menampilkan 2 baris (misal \`Ambil: 3 dari Batch A\` dan \`Ambil: 2 dari Batch B\`). Jika Pemilik mengaktifkan **Wajib pindai batch saat penjualan** ([Tugas 6.4](#tugas-64-mengaktifkan-wajib-pindai-batch-saat-penjualan)), pindai barcode batch pada dus kemasan; jika kemasan yang dipindai bukan batch FEFO, aplikasi menampilkan peringatan **"Bukan batch FEFO"** agar Anda memilih **Ambil yang benar** (atau **Gunakan batch ini** dengan menulis alasan jika batch FEFO fisik rusak/tidak ditemukan).
+1. **Instruksi FEFO 2 batch & Wajib Pindai:** Jika jumlah yang dibeli melebihi sisa stok batch pertama, kotak instruksi hijau di keranjang ([Gambar 11](#gambar-11)) otomatis menampilkan 2 baris (misal \`Ambil: 3 dari Batch A\` dan \`Ambil: 2 dari Batch B\`). Jika Pemilik mengaktifkan **Wajib pindai batch saat penjualan** ([Tugas 6.4](#tugas-64-mengaktifkan-wajib-pindai-batch-saat-penjualan)), pindai barcode batch pada dus kemasan; jika kemasan yang dipindai bukan batch FEFO, aplikasi menampilkan peringatan **"Bukan batch FEFO"** agar Anda memilih **Ambil yang benar** (atau **Gunakan batch ini** dengan menulis alasan jika batch FEFO fisik rusak/tidak ditemukan).
 2. **Melihat Riwayat & Cetak Ulang Struk:** **Ketuk** tab **Riwayat** di menu bawah untuk melihat seluruh transaksi hari ini, lalu **ketuk** salah satu nomor faktur (\`PJ-...\`).
    - *Hasil:* Layar **Detail Transaksi** terbuka menampilkan rincian obat, batch terpakai, dan tombol cetak ulang struk.
 ${gambar('b2_17_kasir_riwayat', 'Ketuk salah satu baris transaksi hari ini pada tab Riwayat')}
@@ -297,25 +332,26 @@ ${gambar('b3_00_apa_mengenal', 'Empat tab Apoteker: Pengesahan pengurangan stok 
 - **Bagian 3 — Tab Near-expired:** Memantau batch obat yang mendekati tanggal kedaluwarsa.
 - **Bagian 4 — Tab Lainnya:** Membuka **Kartu Stok**, **Kepatuhan FEFO**, **Stok & Barang**, **Notifikasi**, dan **Akun**.
 
-### Tugas 3.1 — Memverifikasi Resep Aman & Menolak Resep Berinteraksi Tinggi (Tab Cek AI)
+### Tugas 3.1 — Mengkaji Resep Masuk, Cek Interaksi AI, Verifikasi, atau Tolak
 
-**Tujuan:** Memeriksa keamanan kombinasi obat dalam resep pasien, mengirim resep aman ke Kasir, atau menolak resep yang berinteraksi bahaya.  
+**Tujuan:** Menerima foto resep kertas dari Kasir, menyalin isi resep, memeriksa keamanan kombinasi obat dengan bantuan **Cek Interaksi AI**, lalu mengirim resep yang aman ke Kasir atau menolak resep yang berisiko.  
 **Sebelum mulai:** Anda sudah masuk sebagai **Apoteker** dan mengetuk tab **Cek AI**.
 
-1. **Ketik** **Nama Pasien**, usia, dan **Nama Dokter Penulis Resep**, lalu **ketuk** **Tambah Obat** untuk memasukkan obat-obat dalam resep (contoh resep aman: Paracetamol + Vitamin C; contoh resep berisiko tinggi: Simvastatin + Klaritromisin).
-2. **Ketuk** tombol **Cek Interaksi AI**.
-   - *Hasil:* Aplikasi menganalisis kombinasi obat dan menampilkan tingkat keamanan (**Aman**, **Rendah**, **Sedang**, atau **Tinggi**) lengkap dengan penjelasan mekanisme dan saran klinis.
-${gambar('b3_01_cek_ai_form', 'Isi data pasien, dokter, dan daftar obat pada tab Cek AI lalu ketuk Cek Interaksi AI')}
+1. Jika ada resep kertas yang baru dikirim Kasir, **ketuk** kartu **Resep Masuk** di bagian atas tab **Cek AI**. Foto resep tampil dan dapat diketuk untuk diperbesar (cubit layar untuk zoom).
+2. **Salin** isi resep ke formulir: **Nama Pasien**, usia, **Nama Dokter Penulis Resep**, **SIP Dokter** (opsional), **Tanggal Resep**, serta **ketuk** **Tambah Obat** untuk memasukkan obat, dosis, dan jumlahnya.
+3. **Ketuk** tombol **Cek Interaksi AI**.
+   - *Hasil:* Aplikasi menganalisis kombinasi obat dan menampilkan tingkat keamanan (**Aman**, **Rendah**, **Sedang**, atau **Tinggi**) beserta mekanisme dan saran klinis.
+${gambar('b3_01_cek_ai_form', 'Kartu Resep Masuk, formulir kajian resep (dokter, SIP, tanggal, obat), dan tombol Cek Interaksi AI')}
 
-3. Jika hasil **Aman**, **ketuk** tombol verifikasi untuk mengirim resep ke antrean **Resep Terverifikasi** di Kasir ([Tugas 2.5](#tugas-25-menjual-obat-keras-dengan-resep-dokter)). Jika hasil **Tinggi** (berbahaya), **ketuk** **Tolak Resep**, pilih alasan penolakan, dan simpan.
-4. Untuk meninjau riwayat seluruh resep, buka bagian **Riwayat** di tab **Cek AI** lalu saring memakai tombol **Siap Ditebus** (nomor **1**), **Ditebus**, atau **Ditolak** (nomor **2**).
-   - *Hasil:* Seluruh resep yang sudah diverifikasi maupun ditolak tercatat rapi dan dapat dilihat detailnya kapan saja.
+4. Jika aman, **ketuk** **Verifikasi & Kirim ke Kasir** agar resep muncul di layar Kasir sebagai **Resep dari Apoteker Siap Ditebus** ([Tugas 2.5](#tugas-25-menerima-resep-kertas-menebus-obat-keras-wajib-verifikasi-apoteker)). Jika berisiko tinggi atau foto tidak terbaca, **ketuk** **Tolak** dan wajib isi alasannya agar Kasir mendapat notifikasi untuk disampaikan kepada pelanggan.
+5. Untuk meninjau riwayat seluruh resep, buka bagian **Riwayat** di tab **Cek AI** lalu saring berdasarkan **Siap Ditebus** (nomor **1**), **Ditebus**, atau **Ditolak** (nomor **2**).
+   - *Hasil:* Seluruh resep terverifikasi maupun ditolak tercatat rapi.
 ${gambar('b3_03_riwayat_resep', 'HASIL: Riwayat Resep tersaring berdasarkan status Siap Ditebus (1) dan Ditolak (2)')}
 
-> **⚠ Perhatian:** Hasil **Cek Interaksi AI** adalah alat bantu pendukung keputusan klinis. Keputusan akhir pengesahan atau penolakan resep tetap berada pada tanggung jawab profesional Apoteker Penanggung Jawab.
+> **⚠ Perhatian:** **Hasil AI adalah saran untuk membantu Apoteker. Keputusan tetap di tangan Apoteker.** AI tidak pernah memverifikasi resep secara otomatis.
 
-**Selesai jika:** Resep aman berstatus **Siap Ditebus** di Kasir, atau resep berisiko tinggi tercatat berstatus **Ditolak** beserta alasannya.  
-**Jika ada masalah:** Jika nama obat tidak ada di stok apotek, gunakan pilihan obat ketik manual agar interaksi tetap bisa diperiksa.
+**Selesai jika:** Resep aman berstatus **Siap Ditebus** di Kasir, atau resep berisiko tercatat **Ditolak** beserta alasannya.  
+**Jika ada masalah:** Apoteker juga tetap dapat melayani sendiri untuk apotek kecil dengan alur yang sama (verifikasi dulu di **Cek AI**, lalu tebus di Kasir).
 
 ### Tugas 3.2 — Mengesahkan, Menolak, atau Mengembalikan Pengurangan Stok dari Gudang
 
@@ -366,34 +402,53 @@ ${gambar('b4_00_gudang_mengenal', 'Empat tab Staf Gudang: Penerimaan (1), Opname
 - **Bagian 3 — Tab Pengajuan:** Mengajukan **pengurangan stok** (rusak, kedaluwarsa, hilang, retur PBF) agar disahkan Apoteker — **bukan** untuk memesan obat ke PBF.
 - **Bagian 4 — Tab Lainnya:** Membuka **Stok & Barang** (tambah obat, tab FEFO, impor CSV), **Kartu Stok**, **Surat Pesanan (SP)**, **Defekta**, **Notifikasi**, dan **Akun**.
 
-### Tugas 4.1 — Menambah Obat Baru dan Menata Rak Memakai Tab FEFO
+### Tugas 4.1 — Menambah Obat Baru (Kode Otomatis) dan Menata Rak Memakai Tab FEFO
 
-**Tujuan:** Mendaftarkan obat baru ke katalog apotek serta menata posisi kotak obat di rak berdasarkan urutan kedaluwarsa terdekat.  
+**Tujuan:** Mendaftarkan obat baru ke katalog apotek tanpa khawatir bentrok kode barang, serta menata posisi kotak obat di rak berdasarkan urutan kedaluwarsa terdekat.  
 **Sebelum mulai:** Ketuk tab **Lainnya** → **Stok & Barang**.
 
-1. Pada layar **Stok & Barang**, **ketuk** tombol tambah barang (nomor **1**) untuk membuka formulir obat baru (misalnya \`Cetirizine 10 mg\`), isi golongan obat, satuan, harga beli/jual, dan stok awal, lalu simpan. Anda juga dapat mengimpor banyak obat sekaligus lewat fitur impor CSV.
+1. Pada layar **Stok & Barang**, **ketuk** tombol tambah barang (nomor **1**) untuk membuka formulir obat baru.
 ${gambar('b4_01_master_barang', 'Layar Stok & Barang dengan tombol tambah barang (1) dan tab FEFO (2)')}
 
-2. Untuk menata rak sesuai urutan keluar FEFO, **ketuk** tab **FEFO** (nomor **2** pada [Gambar 31](#gambar-31)).
+2. Perhatikan kolom **Kode Barang** yang otomatis bertuliskan **Dibuat otomatis saat disimpan** (hanya-baca — kode \`BRG-0001\`, \`BRG-0002\`, dst. dibuat otomatis saat Anda menyimpan agar tidak pernah bentrok). **Ketik** nama obat, pindai **Barcode Kemasan** (opsional), pilih golongan, satuan, harga jual, dan stok awal bila ada, lalu simpan. (Pada impor CSV, kolom \`kode\` juga opsional dan otomatis diisi bila kosong.)
+${gambar('b4_01b_form_barang_kode_otomatis', 'Formulir Tambah Barang Baru: kolom Kode Barang hanya-baca bertuliskan Dibuat otomatis saat disimpan')}
+
+3. Untuk menata rak sesuai urutan keluar FEFO, **ketuk** tab **FEFO** (nomor **2** pada gambar **Stok & Barang** di atas).
    - *Hasil:* Seluruh batch tampil urut dari tanggal kedaluwarsa (ED) terdekat beserta lokasi raknya. Letakkan batch urutan paling atas di posisi paling depan rak agar mudah diambil Kasir.
 
 > **💡 Tips:** Setiap kali barang baru datang dengan tanggal ED lebih lama, selalu letakkan di **belakang** stok lama di rak.
 
-**Selesai jika:** Obat baru muncul di katalog dan susunan fisik rak mengikuti urutan tab **FEFO**.  
+**Selesai jika:** Obat baru tersimpan dengan kode otomatis \`BRG-xxxx\` dan susunan fisik rak mengikuti urutan tab **FEFO**.  
 **Jika ada masalah:** Jika lokasi rak masih kosong, lengkapi kode rak melalui tombol ubah barang.
 
-### Tugas 4.2 — Menerima Barang dari Pemasok (PBF)
+### Alur Pembelian ke Pemasok (PBF): Dari Defekta Sampai Lunas
 
-**Tujuan:** Mencatat stok masuk dari faktur PBF beserta nomor batch, tanggal kedaluwarsa (ED), dan foto faktur.  
+> **ℹ Info:** Agar pemesanan obat tertib dan tidak membingungkan:  
+> - **Defekta** = daftar obat yang stoknya menipis atau habis dan perlu dipesan lagi.  
+> - **Surat Pesanan (SP)** = surat resmi apotek untuk memesan obat ke PBF, dipisah otomatis per golongan (Umum, OOT, Prekursor, Psikotropika, Narkotika) dan ditandatangani Apoteker Penanggung Jawab.
+
+\`\`\`
+Defekta (centang obat menipis) → Buat Surat Pesanan (SP) → Apoteker Tandatangani
+→ Bagikan PDF SP ke PBF → Barang Datang → Penerimaan "Dari Surat Pesanan"
+→ Pilih Cara Bayar (Tempo / Tunai / Transfer) → Utang Usaha (jika Tempo) → Bayar → Lunas
+\`\`\`
+
+### Tugas 4.2 — Menerima Barang dari PBF (Dari SP / Tanpa SP, Tambah Obat Baru, & Cara Bayar)
+
+**Tujuan:** Mencatat stok masuk dari faktur PBF—baik **Dari Surat Pesanan** maupun **Tanpa Surat Pesanan**—termasuk menambah obat/pemasok baru langsung dari formulir dan memilih cara bayar **Tempo**, **Tunai**, atau **Transfer**.  
 **Sebelum mulai:** Siapkan faktur PBF dan fisik dus obat, lalu buka tab **Penerimaan**.
 
-1. **Pilih** nama pemasok (PBF) — atau tambah pemasok baru langsung dari tombol tambah pemasok jika belum terdaftar — lalu **ketik** nomor faktur dan pilih tanggal faktur.
-2. **Ketuk** tombol **Tambah** item penerimaan (ditandai kotak oranye), pilih nama obat, **ketik** **Nomor Batch** dan **Tanggal Kedaluwarsa (ED)** persis seperti yang tercetak di kemasan, isi jumlah dan harga beli, lalu **ketuk** **Tambahkan ke Daftar Penerimaan**.
-3. **Periksa** rincian Subtotal, PPN, dan Total Faktur, unggah foto faktur, lalu **ketuk** tombol simpan penerimaan.
-   - *Hasil:* Stok batch langsung bertambah, tercatat di Kartu Stok, dan aplikasi menampilkan **saran penataan rak** (apakah batch baru diletakkan di depan atau di belakang stok lama).
-${gambar('b4_02_penerimaan_form', 'Isi data pemasok, faktur, batch, dan ED pada tab Penerimaan lalu simpan')}
+1. Di bagian atas kartu **1. Info Faktur Pemasok**, **pilih** **Dari Surat Pesanan** (jika barang datang dari SP yang sudah ditandatangani — pemasok & daftar obat terisi otomatis, jumlah datang boleh kurang dan SP otomatis berstatus *Diterima Sebagian*) atau **Tanpa Surat Pesanan**.
+2. **Pilih** **Pemasok (PBF)** (atau ketuk **Tambah Pemasok Baru** jika pemasok belum terdaftar), **ketik** **Nomor Faktur PBF**, pilih **Tanggal Faktur**, lalu pilih **Cara Pembayaran Faktur**:
+   - **Tempo (dibayar nanti):** atur **Tanggal Jatuh Tempo** (bawaan +30 hari). Otomatis masuk daftar **Utang Usaha (PBF)**.
+   - **Tunai:** langsung lunas dari Kas.
+   - **Transfer:** langsung lunas dari Bank & QRIS (isi referensi bila perlu).
+3. **Ketuk** **Tambah Barang** untuk memasukkan batch, ED, jumlah datang, dan harga beli. Jika obat di faktur belum terdaftar di katalog, ketuk tombol tambah barang baru di dalam pemilih obat (kode dibuat otomatis, lihat [Tugas 4.1](#tugas-41-menambah-obat-baru-kode-otomatis-dan-menata-rak-memakai-tab-fefo)) lalu otomatis kembali dengan obat sudah terpilih.
+4. **Unggah** foto faktur, periksa Subtotal/PPN/Total, lalu **ketuk** **Simpan Penerimaan**.
+   - *Hasil:* Muncul pesan hijau penerimaan tersimpan beserta cara bayarnya, stok batch bertambah, tercatat di Kartu Stok, dan aplikasi menampilkan **saran penataan rak FEFO**.
+${gambar('b4_02_penerimaan_form', 'Tab Penerimaan dengan pilihan Dari/Tanpa Surat Pesanan, Pemasok, Faktur, dan Cara Pembayaran (Tempo/Tunai/Transfer)')}
 
-**Selesai jika:** Muncul ringkasan penerimaan tersimpan beserta saran penataan rak FEFO.  
+**Selesai jika:** Muncul pesan berhasil beserta ringkasan penerimaan dan saran penataan rak FEFO.  
 **Jika ada masalah:** Jika kemasan hanya menulis bulan dan tahun ED (misal \`05/2028\`), masukkan tanggal terakhir bulan tersebut (\`31-05-2028\`).
 
 ### Tugas 4.3 — Melakukan Stok Opname Fisik
@@ -414,7 +469,7 @@ ${gambar('b4_05_opname_isi', 'Gunakan tombol Tandai Semua Sesuai atau isi angka 
 **Tujuan:** Mengajukan pengurangan stok di luar penjualan agar stok apotek tetap akurat dan disahkan Apoteker.  
 **Sebelum mulai:** Buka tab **Pengajuan**.
 
-> **⚠ Perhatian:** Tab **Pengajuan** khusus untuk **pengurangan stok** (barang rusak, kedaluwarsa, hilang, atau retur ke PBF). Untuk memesan obat yang menipis ke PBF, gunakan **Lainnya** → **Defekta** dan **Surat Pesanan (SP)** ([Tugas 4.5](#tugas-45-melihat-defekta-membuat-surat-pesanan-dan-membuka-kartu-stok)).
+> **⚠ Perhatian:** Tab **Pengajuan** khusus untuk **pengurangan stok** (barang rusak, kedaluwarsa, hilang, atau retur ke PBF). Untuk memesan obat yang menipis ke PBF, gunakan **Lainnya** → **Defekta** dan **Surat Pesanan (SP)** ([Tugas 4.5](#tugas-45-memilih-obat-di-defekta-membuat-sp-tanda-tangan-apoteker-bagikan-pdf-ke-pbf)).
 
 1. Pada tab **Pengajuan**, **ketuk** tombol **Ajukan** di pojok kanan bawah.
    - *Hasil:* Formulir **Ajukan Pengurangan Stok** terbuka.
@@ -427,20 +482,20 @@ ${gambar('b4_06b_pengajuan_form', 'Lengkapi formulir Ajukan Pengurangan Stok lal
 **Selesai jika:** Pengajuan tercatat di daftar dan setelah disahkan Apoteker statusnya berubah menjadi **Disahkan**.  
 **Jika ada masalah:** Pastikan foto bukti kerusakan atau kemasan kedaluwarsa terbaca jelas sebelum mengirim.
 
-### Tugas 4.5 — Melihat Defekta, Membuat Surat Pesanan, dan Membuka Kartu Stok
+### Tugas 4.5 — Memilih Obat di Defekta, Membuat SP, Tanda Tangan Apoteker, & Bagikan PDF ke PBF
 
-**Tujuan:** Memantau obat yang stoknya menipis, membuat Surat Pesanan resmi ke PBF, dan membuka Kartu Stok.  
+**Tujuan:** Membuat Surat Pesanan resmi langsung dari daftar obat menipis (**Defekta**), meminta tanda tangan Apoteker, lalu membagikan **PDF Surat Pesanan** ke PBF.  
 **Sebelum mulai:** **Ketuk** tab **Lainnya** pada akun Staf Gudang.
 
 1. Dari tab **Lainnya**, kenali 4 menu penting Gudang: **Stok & Barang** (nomor **1**), **Kartu Stok** (nomor **2**), **Surat Pesanan (SP)** (nomor **3**), dan **Defekta** (nomor **4**).
 ${gambar('b4_10_gudang_lainnya', 'Menu Lainnya Gudang: Stok & Barang (1), Kartu Stok (2), Surat Pesanan (3), dan Defekta (4)')}
 
-2. **Ketuk** **Defekta** untuk melihat daftar obat dengan stok di bawah batas minimum yang perlu segera dipesan ulang ke PBF.
-${gambar('b4_08a_defekta', 'Daftar Defekta menampilkan obat yang stoknya menipis dan perlu dipesan ke pemasok')}
+2. **Ketuk** **Defekta**, centang obat yang stoknya menipis/habis (setiap baris menampilkan stok sekarang, stok minimum, dan **saran pesan**), lalu **ketuk** **Buat Surat Pesanan**. Aplikasi otomatis memisahkan SP sesuai golongan obat.
+${gambar('b4_08a_defekta', 'Daftar Defekta dengan penjelasan awam, kotak centang, dan saran jumlah pesan')}
 
-3. **Ketuk** **Surat Pesanan (SP)** untuk membuat dan mencetak dokumen pesanan resmi ke PBF sesuai daftar Defekta.
-   - *Hasil:* Surat Pesanan tersimpan rapi dan siap dikirim ke pemasok (PBF).
-${gambar('b4_08b_surat_pesanan', 'HASIL: Layar Surat Pesanan (SP) untuk menyusun dan mencetak pesanan obat resmi ke PBF')}
+3. Buka **Surat Pesanan (SP)**: Apoteker mengetuk **Tandatangani Apoteker** (muncul konfirmasi dan pesan berhasil), lalu Gudang/Apoteker mengetuk **Bagikan PDF ke PBF** untuk mengirim dokumen **PDF SP** resmi ber-kop apotek dan SIPA ke PBF.
+   - *Hasil:* Status SP berubah menjadi **Dikirim ke PBF**, dan saat barang datang langsung dipilih di **Penerimaan** → **Dari Surat Pesanan** ([Tugas 4.2](#tugas-42-menerima-barang-dari-pbf-dari-sp-tanpa-sp-tambah-obat-baru-cara-bayar)).
+${gambar('b4_08b_surat_pesanan', 'HASIL: Layar Surat Pesanan (SP) dengan status, daftar item, tombol Tandatangani Apoteker, dan Bagikan PDF ke PBF')}
 
 **Selesai jika:** Obat yang menipis sudah masuk ke Surat Pesanan (SP) dan siap dikirim ke pemasok.  
 **Jika ada masalah:** Jika daftar **Defekta** kosong, berarti seluruh obat saat ini masih berada di atas batas stok minimum.
@@ -475,9 +530,9 @@ ${gambar('b5_03_owner_laporan', 'Laporan Operasional dilengkapi tombol Unduh CSV
 **Selesai jika:** Angka omzet dan margin periode pilihan tampil lengkap dan file CSV berhasil diunduh.  
 **Jika ada masalah:** Pastikan tanggal akhir periode tidak lebih awal dari tanggal mulai.
 
-### Tugas 5.3 — Membaca Laba Rugi, Neraca Saldo, Utang PBF, Jurnal Manual, dan Tutup Periode
+### Tugas 5.3 — Membaca Laba Rugi dan Neraca Saldo
 
-**Tujuan:** Memantau keuntungan bersih apotek, memastikan pembukuan seimbang, membayar utang PBF, mencatat biaya manual, dan menutup buku bulanan.
+**Tujuan:** Memantau keuntungan bersih apotek dan memastikan pembukuan selalu seimbang.
 
 1. **Ketuk** tab **Keuangan** di menu bawah untuk melihat **Laba Rugi** (nomor **1**: Pendapatan, HPP, Laba Kotor, Beban, dan Laba Bersih).
 ${gambar('b5_04_keuangan_laba_rugi', 'Tab Keuangan menampilkan ringkasan Laba Rugi (1) dan akses tab Neraca Saldo (2)')}
@@ -486,13 +541,43 @@ ${gambar('b5_04_keuangan_laba_rugi', 'Tab Keuangan menampilkan ringkasan Laba Ru
    - *Hasil:* Status **Seimbang** memastikan seluruh transaksi penjualan, penerimaan, dan beban tercatat konsisten.
 ${gambar('b5_04b_keuangan_neraca', 'HASIL: Neraca Saldo kumulatif dengan status Seimbang (Total Debit sama dengan Total Kredit)')}
 
-3. Dari bagian lanjutan di tab **Keuangan**, Anda juga dapat:
-   - **Membayar Utang PBF:** Pilih faktur pemasok yang jatuh tempo lalu catat pembayaran utang.
-   - **Mencatat Jurnal Manual:** Catat biaya operasional (misalnya biaya ATK atau listrik). Tombol simpan hanya aktif jika total Debit sama persis dengan total Kredit.
-   - **Menutup Periode:** Mengunci pembukuan bulan yang sudah selesai agar data bulan tersebut tidak berubah lagi.
-
 **Selesai jika:** Laba bersih bulan berjalan sudah ditinjau dan Neraca Saldo berstatus **Seimbang**.  
-**Jika ada masalah:** Jika tombol simpan pada Jurnal Manual tidak aktif, periksa kembali apakah total Debit sudah sama dengan total Kredit.
+**Jika ada masalah:** Jika ingin melihat rincian per akun, ketuk **Buku Besar** di bagian **Lanjutan**.
+
+### Tugas 5.3b — Memantau & Membayar Utang Usaha (PBF)
+
+**Tujuan:** Memantau faktur pembelian tempo dari PBF beserta jatuh temponya dan mencatat pelunasan utang.  
+**Sebelum mulai:** Buka tab **Keuangan** → bagian **Lanjutan** → **Utang Usaha (PBF)**.
+
+1. **Periksa** kartu **Total Sisa Utang Usaha** (nomor **1**) serta daftar faktur. Faktur yang melewati batas waktu bertanda merah **Lewat jatuh tempo**, dan yang ≤ 7 hari lagi bertanda kuning **Jatuh tempo ≤ 7 hari**.
+2. **Ketuk** tombol **Bayar** (nomor **2**) pada faktur yang hendak dibayar, isi jumlah bayar (tidak boleh melebihi sisa utang), pilih sumber **Transfer / Bank** atau **Kas Tunai**, lalu **ketuk** **Bayar**.
+   - *Hasil:* Muncul pesan hijau **"Pembayaran Rp… untuk faktur … berhasil dicatat. Sisa utang Rp…"** dan jurnal pelunasan tercatat otomatis.
+${gambar('b5_05_utang_usaha', 'HASIL: Layar Utang Usaha (PBF) menampilkan sisa utang (1), jatuh tempo, dan tombol Bayar (2)')}
+
+**Selesai jika:** Status faktur berubah menjadi **Lunas** (atau **Sebagian** jika dicicil) dan sisa utang berkurang.
+
+### Tugas 5.3c — Mencatat Pengeluaran / Pembelian Lain (Non-Obat)
+
+**Tujuan:** Mencatat pembelian selain obat (kantong plastik, ATK, alat kebersihan, listrik, air, sewa) tanpa lewat menu Penerimaan Obat.  
+**Sebelum mulai:** Buka tab **Keuangan** → bagian **Lanjutan** → **Catat Pengeluaran / Pembelian Lain**.
+
+1. **Pilih** **Kategori Beban** (misal *Perlengkapan, Kantong Plastik, ATK & Kebersihan*), **ketik** **Jumlah (Rp)**, pilih **Tanggal Pengeluaran**, pilih **Dibayar Dari** (**Kas Tunai** atau **Bank / Rekening**), tulis keterangan, lampirkan foto nota (opsional), lalu **ketuk** **Simpan Pengeluaran**.
+   - *Hasil:* Pengeluaran tercatat di riwayat dan jurnal akuntansi terbentuk otomatis.
+${gambar('b5_06_pengeluaran_lain', 'Menu Catat Pengeluaran / Pembelian Lain (non-obat) dengan kategori beban dan tombol Simpan Pengeluaran')}
+
+> **💡 Tips:** Untuk pembelian peralatan bernilai besar (misalnya kulkas obat atau komputer kasir), gunakan tautan **Aset Tetap** di bagian atas layar ini agar penyusutannya terhitung otomatis tiap bulan.
+
+### Tugas 5.3d — Melakukan Tutup Periode Bulanan
+
+**Tujuan:** Mengunci pembukuan satu bulan secara manual oleh Pemilik setelah seluruh transaksi bulan tersebut selesai diperiksa (biasanya tanggal 1–10 bulan berikutnya).  
+**Sebelum mulai:** Buka tab **Keuangan** → bagian **Lanjutan** → **Tutup Periode**.
+
+1. **Periksa** **Daftar Periksa Sebelum Tutup Periode** (nomor **1**): stok opname sudah dilakukan, tidak ada pengajuan stok menunggu, jurnal pajak sudah dicatat, dan penyusutan aset sudah dicatat. Setiap item bertanda ✓ (selesai) atau ⚠ (tautan langsung ke layarnya).
+2. Pada periode bulan lalu (bulan yang sedang berjalan tidak bisa ditutup), **ketuk** **Tutup Periode** (nomor **2**), lalu konfirmasi di kotak dialog.
+   - *Hasil:* Muncul pesan hijau **"Periode [Bulan Tahun] berhasil ditutup."** dan status periode berubah menjadi **Ditutup**.
+${gambar('b5_07_tutup_periode', 'Layar Tutup Periode menampilkan penjelasan awam, Daftar Periksa (1), dan tombol Tutup Periode (2)')}
+
+**Selesai jika:** Periode bulan lalu berstatus **Ditutup** sehingga transaksi bulan tersebut aman terkunci.
 
 ### Tugas 5.4 — Laporan Pajak Bulanan, Kompensasi PPN, dan PPh Final UMKM
 
@@ -548,8 +633,7 @@ ${gambar('b5_11_jejak_audit', 'HASIL: Jejak Audit mencatat riwayat setiap tindak
 
 1. Pada kartu **Profil & Operasional Apotek**, ubah nama apotek, batas near-expired (1–365 hari), serta teks kepala/kaki struk (misalnya \`Terima kasih, semoga lekas sembuh\`).
 2. **Geser** ke paling bawah lalu **ketuk** **Simpan Semua Pengaturan**.
-   - *Hasil:* Nama dan teks kaki struk terbaru langsung tercetak pada transaksi berikutnya ([Gambar 10](#gambar-10)).
-${gambar('b6_01_pengaturan_profil', 'Atur Profil & Operasional Apotek, batas near-expired, serta teks struk belanja')}
+   - *Hasil:* Pesan hijau **Pengaturan berhasil disimpan.** tampil dan nama/teks kaki struk terbaru langsung tercetak pada transaksi berikutnya (lihat panduan bergambar pada [Tugas P.1](#tugas-p1-mengisi-profil-apotek-status-pkp-apj-sipa)).
 
 **Selesai jika:** Muncul pesan pengaturan berhasil disimpan.  
 **Jika ada masalah:** Pastikan batas near-expired diisi angka antara 1 sampai 365.
@@ -568,13 +652,12 @@ ${gambar('b6_03_tarif_pajak', 'Pengaturan Tarif & Riwayat Pajak Dinamis untuk me
 
 ### Tugas 6.3 — Mengunggah QRIS dan Mengisi Rekening Bank
 
-**Tujuan:** Menampilkan gambar QRIS resmi apotek dan rekening transfer di layar pembayaran Kasir.  
-**Sebelum mulai:** Siapkan gambar QRIS apotek di galeri HP (maksimal 2 MB, JPG/PNG).
+**Tujuan:** Menampilkan, mengganti, atau menghapus gambar QRIS resmi apotek dan rekening transfer di layar pembayaran Kasir.  
+**Sebelum mulai:** Siapkan gambar QRIS apotek di galeri HP (maksimal 5 MB, JPG/PNG).
 
 1. Pada layar **Pengaturan**, geser ke bagian **Pembayaran Non-Tunai (QRIS & Transfer)**.
-2. **Ketuk** **Ganti QRIS** (atau unggah QRIS), pilih gambar dari galeri HP, isi nama bank, nomor rekening, dan atas nama rekening, lalu **ketuk** **Simpan Semua Pengaturan**.
-   - *Hasil:* Muncul tanda hijau **QRIS aktif di layar pembayaran Kasir.** dan gambar QRIS langsung tampil saat Kasir memilih **QRIS / E-Wallet** ([Gambar 15](#gambar-15)).
-${gambar('b6_04_pengaturan_qris', 'Ketuk Ganti QRIS untuk memilih gambar QRIS apotek dan lengkapi nomor rekening bank')}
+2. **Ketuk** **Unggah Gambar QRIS** / **Ganti QRIS** (atau **Hapus QRIS** untuk melepas QRIS), pilih gambar dari galeri/kamera HP, isi nama bank, nomor rekening, dan atas nama rekening, lalu **ketuk** **Simpan Semua Pengaturan**.
+   - *Hasil:* Pesan hijau **Pengaturan berhasil disimpan.** tampil dan gambar QRIS langsung aktif saat Kasir memilih **QRIS / E-Wallet** (lihat panduan bergambar pada [Tugas P.2](#tugas-p2-mengunggah-mengganti-atau-menghapus-qris-rekening-bank)).
 
 **Selesai jika:** Pratinjau gambar QRIS tampil jelas dan status hijau aktif muncul.  
 **Jika ada masalah:** Jika unggah gagal, pastikan format gambar JPG/PNG dan ukurannya tidak terlalu besar.
@@ -642,7 +725,7 @@ ${gambar('b7_02_galat_coba_lagi', 'Contoh layar gagal memuat data beserta tombol
 
 | Masalah yang Muncul | Penyebab Paling Sering | Cara Mengatasi |
 |---|---|---|
-| Dialog **Obat keras wajib dengan resep dokter** ([Gambar 19](#gambar-19)) | Ada obat berlogo K merah di keranjang tanpa data resep | Ketuk **Pilih Resep Terverifikasi** atau **Isi Data Resep** lalu simpan. |
+| Dialog **Obat keras wajib verifikasi Apoteker** ([Gambar 23](#gambar-23)) | Ada obat berlogo K merah di keranjang tanpa resep terverifikasi | Ketuk **Terima Resep dari Pelanggan** untuk memfoto resep dan kirim ke Apoteker, atau **Pilih Resep Terverifikasi** jika sudah disetujui Apoteker. |
 | Peringatan **Stok tidak cukup** | Jumlah yang diminta melebihi stok layak jual (belum kedaluwarsa) | Kurangi jumlah di keranjang atau cek tab **Near-expired** / **Opname**. |
 | Dialog **Stok batch berubah** | Kasir lain baru saja mengambil batch yang sama di waktu bersamaan | Baca instruksi batch terbaru yang muncul lalu ketuk **Konfirmasi & Lanjutkan**. |
 | Peringatan **Bukan batch FEFO** saat pindai | Kemasan yang dipindai bukan batch kedaluwarsa terdekat | Pilih **Ambil yang benar** sesuai rak, atau pilih **Gunakan batch ini** dan tulis alasan jelas. |
@@ -691,7 +774,7 @@ Akun berikut tersedia otomatis saat Anda mengetuk **Coba Demo** di layar awal:
 |---|---|---|
 | Lingkaran **Hijau** bergaris tepi hitam | **Obat Bebas** | Boleh dijual langsung tanpa resep dokter. |
 | Lingkaran **Biru** bergaris tepi hitam | **Obat Bebas Terbatas** | Boleh dijual tanpa resep dengan perhatian aturan pakai pada kemasan. |
-| Lingkaran **Merah** dengan huruf **K** hitam | **Obat Keras** | **Wajib resep dokter.** Aplikasi otomatis meminta data resep sebelum bisa dibayar. |
+| Lingkaran **Merah** dengan huruf **K** hitam | **Obat Keras** | **Wajib resep dokter.** Wajib verifikasi Apoteker terlebih dahulu (Kasir memfoto resep untuk dikirim ke Apoteker, lalu menebus resep yang sudah diverifikasi). |
 
 ## Lampiran D — Arti Warna Peringatan di Aplikasi
 
@@ -730,12 +813,12 @@ for (const p of kodeData.potongan) {
   const penjelasanRapi = p.penjelasan
     .replace('#tugas-210--membaca-instruksi-ambil-batch-fefo-2-batch', '#tugas-26-membaca-instruksi-2-batch-fefo-wajib-pindai-batch-dan-riwayat-transaksi')
     .replace('#tugas-66--membuka-dan-membaca-kartu-stok-obat', '#tugas-65-membuka-dan-membaca-kartu-stok-obat-serta-laporan-kepatuhan-fefo')
-    .replace('#tugas-26--menjual-obat-keras-dengan-mengisi-data-resep', '#tugas-25-menjual-obat-keras-dengan-resep-dokter')
+    .replace('#tugas-26--menjual-obat-keras-dengan-mengisi-data-resep', '#tugas-25-menerima-resep-kertas-menebus-obat-keras-wajib-verifikasi-apoteker')
     .replace('#tugas-214--menangani-peringatan-stok-batch-berubah', '#bab-7-jika-ada-masalah-tanya-jawab-singkat')
     .replace('#tugas-58--laporan-pajak-bulanan-kompensasi-ppn-dan-pph-final', '#tugas-54-laporan-pajak-bulanan-kompensasi-ppn-dan-pph-final-umkm')
-    .replace('#tugas-31--memverifikasi-resep-yang-aman', '#tugas-31-memverifikasi-resep-aman-menolak-resep-berinteraksi-tinggi-tab-cek-ai')
-    .replace('#tugas-32--membaca-peringatan-interaksi-dan-menolak-resep', '#tugas-31-memverifikasi-resep-aman-menolak-resep-berinteraksi-tinggi-tab-cek-ai')
-    .replace('#tugas-54--membaca-laba-rugi-dan-neraca-saldo', '#tugas-53-membaca-laba-rugi-neraca-saldo-utang-pbf-jurnal-manual-dan-tutup-periode')
+    .replace('#tugas-31--memverifikasi-resep-yang-aman', '#tugas-31-mengkaji-resep-masuk-cek-interaksi-ai-verifikasi-atau-tolak')
+    .replace('#tugas-32--membaca-peringatan-interaksi-dan-menolak-resep', '#tugas-31-mengkaji-resep-masuk-cek-interaksi-ai-verifikasi-atau-tolak')
+    .replace('#tugas-54--membaca-laba-rugi-dan-neraca-saldo', '#tugas-53-membaca-laba-rugi-dan-neraca-saldo')
     .replace('#tugas-211--memindai-batch-kemasan-dan-menangani-peringatan-bukan-batch-fefo', '#tugas-26-membaca-instruksi-2-batch-fefo-wajib-pindai-batch-dan-riwayat-transaksi')
     .replace('#tugas-34--mengesahkan-pengurangan-stok-dari-gudang', '#tugas-32-mengesahkan-menolak-atau-mengembalikan-pengurangan-stok-dari-gudang');
 

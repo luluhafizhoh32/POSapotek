@@ -20,8 +20,12 @@ import 'package:pharmapos_mobile/data/lokal/generator_demo_lokal.dart';
 import 'package:pharmapos_mobile/data/lokal/mesin_lokal_db.dart';
 import 'package:pharmapos_mobile/fitur/auth/tampilan/layar_auth.dart';
 import 'package:pharmapos_mobile/fitur/auth/tampilan/layar_mulai_mode.dart';
+import 'package:pharmapos_mobile/fitur/keuangan/tampilan/layar_keuangan.dart';
 import 'package:pharmapos_mobile/fitur/keuangan/tampilan/layar_laporan_pajak.dart';
+import 'package:pharmapos_mobile/fitur/keuangan/tampilan/layar_pengeluaran_lain.dart';
+import 'package:pharmapos_mobile/fitur/keuangan/tampilan/layar_utang_buku_besar.dart';
 import 'package:pharmapos_mobile/fitur/laporan/tampilan/layar_kepatuhan_fefo.dart';
+import 'package:pharmapos_mobile/fitur/master/tampilan/layar_form_barang.dart';
 import 'package:pharmapos_mobile/fitur/master/tampilan/layar_master.dart';
 import 'package:pharmapos_mobile/fitur/near_expired/tampilan/layar_near_expired.dart';
 import 'package:pharmapos_mobile/fitur/penerimaan/tampilan/layar_surat_pesanan.dart';
@@ -146,7 +150,8 @@ void main() {
   late MesinLokalDb dbLokal;
   late BasisDataLokal dbCache;
   late AdapterLokalPos adapterAsli;
-  final acuan = DateTime(2026, 12, 16, 16, 0);
+  final _skrg = DateTime.now();
+  final acuan = DateTime(_skrg.year, _skrg.month, _skrg.day, 16, 0);
 
   final rootDir = Directory.current.parent.path;
   final mentahDir = Directory('$rootDir/docs/manual/gambar/mentah');
@@ -543,10 +548,12 @@ void main() {
             await t.tap(find.text('Simpan Penjualan').first);
             await pompa(t, kali: 6);
           }
+          // Pastikan DPP tidak tampil pada struk pelanggan (Bagian I)
+          expect(find.textContaining('DPP Nilai Lain'), findsNothing);
           final sStruk1 = await sorotFinder(t, find.textContaining('Lembar Ambil Barang'), nomor: 1, gulir: false);
           final sStruk2 = await sorotFinder(t, find.text('Transaksi Baru'), nomor: 2, gulir: false);
           await tangkap(t, key, 'b2_05_struk_tunai_hasil',
-              judul: 'Struk Digital Tunai dan Lembar Ambil Barang (FEFO)',
+              judul: 'Struk Digital Tunai (tanpa DPP) dan Lembar Ambil Barang (FEFO)',
               hasil: true,
               sorotan: [if (sStruk1 != null) sStruk1, if (sStruk2 != null) sStruk2]);
           if (find.text('Transaksi Baru').evaluate().isNotEmpty) {
@@ -707,32 +714,33 @@ void main() {
             await t.tap(amx.first);
             await pompa(t, kali: 3);
 
-            final sDlg1 = await sorotFinder(t, find.text('Pilih Resep Terverifikasi'), nomor: 1, gulir: false);
-            final sDlg2 = await sorotFinder(t, find.text('Isi Data Resep'), nomor: 2, gulir: false);
+            // Bagian A: tidak boleh ada tombol "Isi Data Resep" oleh Kasir
+            expect(find.text('Isi Data Resep'), findsNothing);
+            final terimaDlg = find.text('Terima Resep dari Pelanggan').last;
+            final pilihDlg = find.text('Pilih Resep Terverifikasi').last;
+            final sDlg1 = await sorotFinder(t, terimaDlg, nomor: 1, gulir: false);
+            final sDlg2 = await sorotFinder(t, pilihDlg, nomor: 2, gulir: false);
             await tangkap(t, key, 'b2_15_dialog_obat_keras',
-                judul: 'Dialog peringatan obat keras wajib resep dokter',
+                judul: 'Dialog obat keras wajib verifikasi Apoteker (Terima Resep / Pilih Resep Terverifikasi)',
                 sorotan: [if (sDlg1 != null) sDlg1, if (sDlg2 != null) sDlg2]);
 
-            // Buka Isi Data Resep dan isi contoh nyata!
-            if (find.text('Isi Data Resep').evaluate().isNotEmpty) {
-              await t.tap(find.text('Isi Data Resep').first);
+            // Buka Terima Resep dari Pelanggan dan isi contoh nyata!
+            await t.tap(terimaDlg);
+            await pompa(t, kali: 4);
+            final fields = find.byType(TextFormField);
+            if (fields.evaluate().isNotEmpty) {
+              await t.enterText(fields.at(0), 'Ibu Sari');
+              await pompa(t, kali: 2);
+            }
+            final sKam = await sorotFinder(t, find.text('Kamera'), nomor: 1, gulir: false);
+            final sKirim = await sorotFinder(t, find.text('Kirim ke Apoteker'), nomor: 2, gulir: false);
+            await tangkap(t, key, 'b2_16_terima_resep_pelanggan',
+                judul: 'Formulir Terima Resep dari Pelanggan (nama pasien, foto resep, Kirim ke Apoteker)',
+                sorotan: [if (sKam != null) sKam, if (sKirim != null) sKirim],
+                nilaiTerlihat: ['Ibu Sari', 'Kirim ke Apoteker']);
+            if (find.text('Kirim ke Apoteker').evaluate().isNotEmpty) {
+              Navigator.of(t.element(find.text('Kirim ke Apoteker').first)).pop();
               await pompa(t, kali: 3);
-              final fields = find.byType(TextFormField);
-              if (fields.evaluate().length >= 3) {
-                await t.enterText(fields.at(0), 'RSP-2026-088');
-                await t.enterText(fields.at(1), 'dr. Rina Kusuma');
-                await t.enterText(fields.at(2), 'Budi Santoso');
-                await pompa(t, kali: 2);
-              }
-              final sSimpanRsp = await sorotFinder(t, find.text('Simpan Resep'), gelapkanLuar: false, panah: true);
-              await tangkap(t, key, 'b2_16_form_data_resep',
-                  judul: 'Mengisi formulir Data Resep Dokter di Kasir',
-                  sorotan: [if (sSimpanRsp != null) sSimpanRsp],
-                  nilaiTerlihat: ['RSP-2026-088', 'dr. Rina Kusuma']);
-              if (find.text('Simpan Resep').evaluate().isNotEmpty) {
-                await t.tap(find.text('Simpan Resep').first);
-                await pompa(t, kali: 3);
-              }
             }
           }
 
@@ -1145,6 +1153,82 @@ void main() {
           await tangkap(t, key, 'b6_05_pengaturan_wajib_pindai',
               judul: 'Sakelar Wajib pindai batch saat penjualan di Pengaturan Apotek',
               sorotan: [if (sWajib != null) sWajib]);
+
+          // Gulir ke tombol Simpan Semua Pengaturan dan tangkap pesan berhasil
+          final tombolSimpan = find.text('Simpan Semua Pengaturan');
+          for (int i = 0; i < 6 && tombolSimpan.evaluate().isEmpty; i++) {
+            await t.drag(find.byType(ListView).first, const Offset(0, -400));
+            await pompa(t, kali: 2);
+          }
+          if (tombolSimpan.evaluate().isNotEmpty) {
+            await t.ensureVisible(tombolSimpan);
+            await pompa(t, kali: 2);
+            await t.tap(tombolSimpan);
+            await pompa(t, kali: 4);
+            expect(find.text('Pengaturan berhasil disimpan.'), findsWidgets);
+            final sSimpanOk = await sorotFinder(t, find.text('Pengaturan berhasil disimpan.'), gelapkanLuar: false, gulir: false);
+            await tangkap(t, key, 'b6_04b_pengaturan_simpan_hasil',
+                judul: 'Pesan berhasil hijau setelah menekan Simpan Semua Pengaturan',
+                hasil: true,
+                sorotan: [if (sSimpanOk != null) sSimpanOk],
+                nilaiTerlihat: ['Pengaturan berhasil disimpan.']);
+          }
+        },
+      );
+
+      // Layar baru Revisi 3: Form Barang (kode otomatis), Utang Usaha, Pengeluaran Lain, Tutup Periode
+      await bukaLayar(
+        tester,
+        akun: gudang,
+        layar: const LayarFormBarang(),
+        skenario: (t, key) async {
+          expect(find.text('Dibuat otomatis saat disimpan'), findsOneWidget);
+          final sKode = await sorotFinder(t, find.text('Dibuat otomatis saat disimpan'), gelapkanLuar: false, panah: true, gulir: false);
+          await tangkap(t, key, 'b4_01b_form_barang_kode_otomatis',
+              judul: 'Form Tambah Barang baru dengan kolom Kode Barang otomatis hanya-baca',
+              sorotan: [if (sKode != null) sKode],
+              nilaiTerlihat: ['Dibuat otomatis saat disimpan']);
+        },
+      );
+
+      await bukaLayar(
+        tester,
+        akun: owner,
+        layar: const LayarUtangPemasok(),
+        skenario: (t, key) async {
+          expect(find.textContaining('Total Sisa Utang Usaha'), findsOneWidget);
+          final sUtg = await sorotFinder(t, find.textContaining('Total Sisa Utang Usaha'), nomor: 1, gulir: false);
+          final sByr = await sorotFinder(t, find.text('Bayar'), nomor: 2, gulir: false);
+          await tangkap(t, key, 'b5_05_utang_usaha',
+              judul: 'Layar Utang Usaha (PBF) menampilkan sisa utang, jatuh tempo, dan tombol Bayar',
+              hasil: true,
+              sorotan: [if (sUtg != null) sUtg, if (sByr != null) sByr]);
+        },
+      );
+
+      await bukaLayar(
+        tester,
+        akun: owner,
+        layar: const LayarPengeluaranLain(),
+        skenario: (t, key) async {
+          final sPl = await sorotFinder(t, find.text('Simpan Pengeluaran'), gelapkanLuar: false, panah: true);
+          await tangkap(t, key, 'b5_06_pengeluaran_lain',
+              judul: 'Menu Catat Pengeluaran / Pembelian Lain (non-obat) dengan jurnal otomatis',
+              sorotan: [if (sPl != null) sPl]);
+        },
+      );
+
+      await bukaLayar(
+        tester,
+        akun: owner,
+        layar: const LayarTutupPeriode(),
+        skenario: (t, key) async {
+          expect(find.textContaining('Daftar Periksa Sebelum Tutup Periode'), findsWidgets);
+          final sTp = await sorotFinder(t, find.textContaining('Daftar Periksa'), nomor: 1, gulir: false);
+          final sBtn = await sorotFinder(t, find.text('Tutup Periode').last, nomor: 2, gulir: false);
+          await tangkap(t, key, 'b5_07_tutup_periode',
+              judul: 'Layar Tutup Periode dengan penjelasan, daftar periksa, dan tombol Tutup Periode',
+              sorotan: [if (sTp != null) sTp, if (sBtn != null) sBtn]);
         },
       );
 

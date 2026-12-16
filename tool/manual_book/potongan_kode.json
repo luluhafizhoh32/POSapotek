@@ -39,7 +39,7 @@
       "berkas": "backend/src/modul/penjualan/layanan.ts",
       "baris_mulai": 616,
       "baris_selesai": 658,
-      "penjelasan": "Potongan ini menolak transaksi obat golongan khusus jika data resep belum lengkap, sekaligus memeriksa apakah stok batch berubah di tengah transaksi (ALOKASI_BERUBAH) agar kasir tidak mengambil batch yang salah (lihat [Tugas 2.5](#tugas-25-menjual-obat-keras-dengan-resep-dokter) dan [Bab 7](#bab-7-jika-ada-masalah-tanya-jawab-singkat))."
+      "penjelasan": "Potongan ini menolak transaksi obat golongan khusus jika belum memakai resep terverifikasi Apoteker (RESEP_BELUM_DIVERIFIKASI), sekaligus memeriksa apakah stok batch berubah di tengah transaksi (ALOKASI_BERUBAH) agar kasir tidak mengambil batch yang salah (lihat [Tugas 2.5](#tugas-25-menerima-resep-kertas-menebus-obat-keras-wajib-verifikasi-apoteker) dan [Bab 7](#bab-7-jika-ada-masalah-tanya-jawab-singkat))."
     },
     {
       "id": "f5-perhitungan-ppn",
@@ -69,7 +69,7 @@
       "berkas": "mobile/lib/data/logika/interaksi_logika.dart",
       "baris_mulai": 52,
       "baris_selesai": 87,
-      "penjelasan": "Fungsi ini mencocokkan daftar obat dalam satu resep terhadap aturan interaksi obat, lalu mengelompokkan tingkat risikonya (Tinggi, Sedang, Rendah, atau Aman). Hasilnya tampil di tab Cek AI milik Apoteker (lihat [Tugas 3.1](#tugas-31-memverifikasi-resep-aman-menolak-resep-berinteraksi-tinggi-tab-cek-ai))."
+      "penjelasan": "Fungsi ini mencocokkan daftar obat dalam satu resep terhadap aturan interaksi obat, lalu mengelompokkan tingkat risikonya (Tinggi, Sedang, Rendah, atau Aman). Hasilnya tampil di tab Cek AI milik Apoteker (lihat [Tugas 3.1](#tugas-31-mengkaji-resep-masuk-cek-interaksi-ai-verifikasi-atau-tolak))."
     },
     {
       "id": "f8-laba-rugi-neraca",
@@ -79,7 +79,7 @@
       "berkas": "mobile/lib/data/logika/akuntansi_logika.dart",
       "baris_mulai": 139,
       "baris_selesai": 258,
-      "penjelasan": "Kedua fungsi ini menyusun laporan Laba Rugi (Pendapatan, HPP, Laba Kotor, Beban, Laba Bersih) serta Neraca Saldo kumulatif beserta status seimbang (Debit = Kredit). Hasilnya tampil di tab Keuangan milik Pemilik (lihat [Tugas 5.3](#tugas-53-membaca-laba-rugi-neraca-saldo-utang-pbf-jurnal-manual-dan-tutup-periode))."
+      "penjelasan": "Kedua fungsi ini menyusun laporan Laba Rugi (Pendapatan, HPP, Laba Kotor, Beban, Laba Bersih) serta Neraca Saldo kumulatif beserta status seimbang (Debit = Kredit). Hasilnya tampil di tab Keuangan milik Pemilik (lihat [Tugas 5.3](#tugas-53-membaca-laba-rugi-dan-neraca-saldo))."
     },
     {
       "id": "f9-parser-gs1",

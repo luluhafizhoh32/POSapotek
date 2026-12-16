@@ -228,6 +228,23 @@ cek(
   'Masih ditemukan nama tab salah ("Terima" / "Pesan") di manual!',
 );
 
+// 9. Cek aturan Revisi 3: tidak ada "Isi Data Resep" oleh Kasir, dan tidak ada "DPP (11/12)" di bab kasir
+const adaIsiDataResep = /\bIsi Data Resep\b/i.test(mdText);
+cek(
+  !adaIsiDataResep,
+  'Alur resep PMK 73/2016 bersih: 0 kemunculan "Isi Data Resep"',
+  'Masih ditemukan teks usang "Isi Data Resep" di manual!',
+);
+
+const idxBab3 = mdText.indexOf('## Bab 3');
+const babKasirTeks = idxBab3 > 0 ? mdText.slice(0, idxBab3) : mdText;
+const adaDppKasir = /DPP\s*\(11\/12\)|DPP Nilai Lain/i.test(babKasirTeks);
+cek(
+  !adaDppKasir,
+  'Struk & Bab Kasir bersih dari DPP (11/12) / DPP Nilai Lain',
+  'Masih ditemukan "DPP (11/12)" / "DPP Nilai Lain" di Bab Kasir!',
+);
+
 console.log('\n=== HASIL PEMERIKSAAN OTOMATIS MANUAL BOOK ===');
 for (const line of ok) console.log(`  [LULUS] ${line}`);
 if (gagal.length > 0) {
