@@ -1,0 +1,853 @@
+{
+  "dibuat_pada": "2026-12-16T16:00:00.000",
+  "jumlah": 36,
+  "langkah": [
+    {
+      "id": "01_mulai_coba_demo",
+      "judul": "Tombol Coba Demo di layar awal",
+      "lebar_dp": 412.0,
+      "tinggi_dp": 915.0,
+      "rasio_px": 2.0,
+      "sorotan": [
+        {
+          "rect": {
+            "left": 92.0,
+            "top": 340.5,
+            "width": 184.6,
+            "height": 24.0
+          },
+          "gelapkan_luar": true,
+          "panah": true
+        }
+      ]
+    },
+    {
+      "id": "02_masuk_akun",
+      "judul": "Layar Masuk dan tombol Masuk Cepat Demo",
+      "lebar_dp": 412.0,
+      "tinggi_dp": 915.0,
+      "rasio_px": 2.0,
+      "sorotan": [
+        {
+          "nomor": 1,
+          "rect": {
+            "left": 40.0,
+            "top": 331.0,
+            "width": 332.0,
+            "height": 48.0
+          },
+          "label": "Kolom Username",
+          "gelapkan_luar": false
+        },
+        {
+          "nomor": 2,
+          "rect": {
+            "left": 40.0,
+            "top": 415.0,
+            "width": 332.0,
+            "height": 48.0
+          },
+          "label": "Kolom Kata Sandi",
+          "gelapkan_luar": false
+        },
+        {
+          "nomor": 4,
+          "rect": {
+            "left": 40.0,
+            "top": 235.0,
+            "width": 332.0,
+            "height": 32.0
+          },
+          "label": "Tombol Masuk",
+          "gelapkan_luar": false
+        }
+      ]
+    },
+    {
+      "id": "03_kasir_mengenal",
+      "judul": "Mengenal layar Kasir",
+      "lebar_dp": 412.0,
+      "tinggi_dp": 915.0,
+      "rasio_px": 2.0,
+      "sorotan": [
+        {
+          "nomor": 1,
+          "rect": {
+            "left": 12.0,
+            "top": 77.0,
+            "width": 273.2,
+            "height": 48.0
+          },
+          "label": "Cari obat",
+          "gelapkan_luar": false
+        },
+        {
+          "nomor": 2,
+          "rect": {
+            "left": 339.2,
+            "top": 90.0,
+            "width": 44.8,
+            "height": 22.0
+          },
+          "label": "Pindai barcode",
+          "gelapkan_luar": false
+        },
+        {
+          "nomor": 3,
+          "rect": {
+            "left": 132.9,
+            "top": 187.0,
+            "width": 71.1,
+            "height": 20.0
+          },
+          "label": "Filter golongan",
+          "gelapkan_luar": false
+        },
+        {
+          "nomor": 4,
+          "rect": {
+            "left": 133.2,
+            "top": 893.5,
+            "width": 42.6,
+            "height": 16.0
+          },
+          "label": "Menu bawah",
+          "gelapkan_luar": false
+        }
+      ],
+      "zoom": {
+        "rect": {
+          "left": 12.0,
+          "top": 582.5,
+          "width": 388.0,
+          "height": 84.0
+        },
+        "judul": "Logo Golongan Obat & Tombol Tambah"
+      }
+    },
+    {
+      "id": "04_kasir_pilih_obat_bebas",
+      "judul": "Mengetuk obat bebas untuk dimasukkan ke keranjang",
+      "lebar_dp": 412.0,
+      "tinggi_dp": 915.0,
+      "rasio_px": 2.0,
+      "sorotan": [
+        {
+          "rect": {
+            "left": 77.0,
+            "top": 246.5,
+            "width": 165.5,
+            "height": 22.0
+          },
+          "gelapkan_luar": true,
+          "panah": true
+        }
+      ]
+    },
+    {
+      "id": "05_kasir_bilah_keranjang",
+      "judul": "Mengetuk tombol Lihat Keranjang di bilah bawah",
+      "lebar_dp": 412.0,
+      "tinggi_dp": 915.0,
+      "rasio_px": 2.0,
+      "sorotan": [
+        {
+          "rect": {
+            "left": 275.0,
+            "top": 805.0,
+            "width": 97.0,
+            "height": 20.0
+          },
+          "gelapkan_luar": true,
+          "panah": true
+        }
+      ]
+    },
+    {
+      "id": "06_kasir_keranjang_fefo_bayar",
+      "judul": "Instruksi Ambil Batch FEFO, rincian PPN 12%, dan tombol Bayar",
+      "lebar_dp": 412.0,
+      "tinggi_dp": 915.0,
+      "rasio_px": 2.0,
+      "sorotan": [
+        {
+          "rect": {
+            "left": 169.5,
+            "top": 814.0,
+            "width": 102.9,
+            "height": 22.0
+          },
+          "gelapkan_luar": true,
+          "panah": true
+        }
+      ],
+      "zoom": {
+        "rect": {
+          "left": 34.0,
+          "top": 342.8,
+          "width": 323.8,
+          "height": 36.0
+        },
+        "judul": "Instruksi Ambil Batch (FEFO)"
+      }
+    },
+    {
+      "id": "07_kasir_pilih_qris",
+      "judul": "Memilih metode pembayaran QRIS di Panel Pembayaran",
+      "lebar_dp": 412.0,
+      "tinggi_dp": 915.0,
+      "rasio_px": 2.0,
+      "sorotan": [
+        {
+          "rect": {
+            "left": 110.7,
+            "top": 482.0,
+            "width": 109.8,
+            "height": 22.0
+          },
+          "gelapkan_luar": true,
+          "panah": true
+        }
+      ]
+    },
+    {
+      "id": "08_kasir_panel_qris",
+      "judul": "Tampilan QRIS statis apotek siap dipindai pelanggan",
+      "lebar_dp": 412.0,
+      "tinggi_dp": 915.0,
+      "rasio_px": 2.0,
+      "sorotan": [
+        {
+          "rect": {
+            "left": 104.5,
+            "top": 864.0,
+            "width": 203.1,
+            "height": 22.0
+          },
+          "gelapkan_luar": true
+        }
+      ]
+    },
+    {
+      "id": "09_kasir_bayar_tunai",
+      "judul": "Mengetuk Pembayaran Sudah Diterima",
+      "lebar_dp": 412.0,
+      "tinggi_dp": 915.0,
+      "rasio_px": 2.0,
+      "sorotan": [
+        {
+          "rect": {
+            "left": 104.5,
+            "top": 864.0,
+            "width": 203.1,
+            "height": 22.0
+          },
+          "gelapkan_luar": true,
+          "panah": true
+        }
+      ]
+    },
+    {
+      "id": "10_kasir_struk_berhasil",
+      "judul": "Struk Digital, Cetak Struk, dan Lembar Ambil Barang (FEFO)",
+      "lebar_dp": 412.0,
+      "tinggi_dp": 915.0,
+      "rasio_px": 2.0,
+      "sorotan": [
+        {
+          "rect": {
+            "left": 104.6,
+            "top": 673.0,
+            "width": 218.7,
+            "height": 20.0
+          },
+          "gelapkan_luar": false,
+          "nomor": 1
+        },
+        {
+          "rect": {
+            "left": 154.5,
+            "top": 732.0,
+            "width": 103.0,
+            "height": 22.0
+          },
+          "gelapkan_luar": false,
+          "nomor": 2
+        }
+      ]
+    },
+    {
+      "id": "11_kasir_ketuk_obat_keras",
+      "judul": "Mengetuk obat keras (logo K merah)",
+      "lebar_dp": 412.0,
+      "tinggi_dp": 915.0,
+      "rasio_px": 2.0,
+      "sorotan": [
+        {
+          "rect": {
+            "left": 77.0,
+            "top": 510.5,
+            "width": 140.7,
+            "height": 22.0
+          },
+          "gelapkan_luar": true,
+          "panah": true
+        }
+      ]
+    },
+    {
+      "id": "12_kasir_dialog_obat_keras",
+      "judul": "Dialog Obat Keras Wajib Resep Dokter",
+      "lebar_dp": 412.0,
+      "tinggi_dp": 915.0,
+      "rasio_px": 2.0,
+      "sorotan": [
+        {
+          "rect": {
+            "left": 179.5,
+            "top": 559.5,
+            "width": 144.5,
+            "height": 20.0
+          },
+          "nomor": 1,
+          "gelapkan_luar": false
+        },
+        {
+          "rect": {
+            "left": 236.3,
+            "top": 607.5,
+            "width": 87.7,
+            "height": 20.0
+          },
+          "nomor": 2,
+          "gelapkan_luar": false
+        }
+      ]
+    },
+    {
+      "id": "13_kasir_riwayat",
+      "judul": "Tab Riwayat Penjualan menampilkan transaksi hari ini",
+      "lebar_dp": 412.0,
+      "tinggi_dp": 915.0,
+      "rasio_px": 2.0,
+      "sorotan": [
+        {
+          "rect": {
+            "left": 73.0,
+            "top": 442.9,
+            "width": 149.7,
+            "height": 46.0
+          },
+          "gelapkan_luar": false
+        }
+      ]
+    },
+    {
+      "id": "14_kasir_ditahan",
+      "judul": "Tab Transaksi Ditahan Kasir",
+      "lebar_dp": 412.0,
+      "tinggi_dp": 915.0,
+      "rasio_px": 2.0,
+      "sorotan": []
+    },
+    {
+      "id": "15_kasir_akun",
+      "judul": "Tab Akun, Printer Bluetooth, Ganti Kata Sandi, dan Keluar",
+      "lebar_dp": 412.0,
+      "tinggi_dp": 915.0,
+      "rasio_px": 2.0,
+      "sorotan": []
+    },
+    {
+      "id": "16_apa_mengenal_pengesahan",
+      "judul": "Mengenal layar Apoteker dan Tab Pengesahan",
+      "lebar_dp": 412.0,
+      "tinggi_dp": 915.0,
+      "rasio_px": 2.0,
+      "sorotan": [
+        {
+          "nomor": 1,
+          "rect": {
+            "left": 16.6,
+            "top": 893.5,
+            "width": 69.9,
+            "height": 16.0
+          },
+          "label": "Tab Pengesahan",
+          "gelapkan_luar": false
+        },
+        {
+          "nomor": 2,
+          "rect": {
+            "left": 136.8,
+            "top": 893.5,
+            "width": 35.4,
+            "height": 16.0
+          },
+          "label": "Tab Cek AI",
+          "gelapkan_luar": false
+        },
+        {
+          "nomor": 3,
+          "rect": {
+            "left": 221.2,
+            "top": 893.5,
+            "width": 72.6,
+            "height": 16.0
+          },
+          "label": "Tab Near-expired",
+          "gelapkan_luar": false
+        },
+        {
+          "nomor": 4,
+          "rect": {
+            "left": 339.5,
+            "top": 893.5,
+            "width": 41.9,
+            "height": 16.0
+          },
+          "label": "Menu Lainnya",
+          "gelapkan_luar": false
+        }
+      ]
+    },
+    {
+      "id": "17_apa_cek_ai",
+      "judul": "Tab Cek Interaksi AI & Verifikasi Resep",
+      "lebar_dp": 412.0,
+      "tinggi_dp": 915.0,
+      "rasio_px": 2.0,
+      "sorotan": []
+    },
+    {
+      "id": "18_apa_near_expired",
+      "judul": "Tab Near-expired dengan tombol cepat Kartu Stok",
+      "lebar_dp": 412.0,
+      "tinggi_dp": 915.0,
+      "rasio_px": 2.0,
+      "sorotan": [
+        {
+          "rect": {
+            "left": 306.5,
+            "top": 253.0,
+            "width": 64.5,
+            "height": 20.0
+          },
+          "gelapkan_luar": true
+        }
+      ]
+    },
+    {
+      "id": "19_apa_lainnya",
+      "judul": "Menu Lainnya Apoteker (Kartu Stok & Kepatuhan FEFO)",
+      "lebar_dp": 412.0,
+      "tinggi_dp": 915.0,
+      "rasio_px": 2.0,
+      "sorotan": [
+        {
+          "nomor": 1,
+          "rect": {
+            "left": 83.0,
+            "top": 95.0,
+            "width": 278.0,
+            "height": 22.0
+          },
+          "label": "Kartu Stok",
+          "gelapkan_luar": false
+        },
+        {
+          "nomor": 2,
+          "rect": {
+            "left": 83.0,
+            "top": 171.0,
+            "width": 278.0,
+            "height": 22.0
+          },
+          "label": "Kepatuhan FEFO",
+          "gelapkan_luar": false
+        },
+        {
+          "nomor": 3,
+          "rect": {
+            "left": 83.0,
+            "top": 247.0,
+            "width": 278.0,
+            "height": 22.0
+          },
+          "label": "Stok & Barang",
+          "gelapkan_luar": false
+        }
+      ]
+    },
+    {
+      "id": "20_gudang_mengenal_stok",
+      "judul": "Mengenal layar Gudang (Stok, FEFO, Penerimaan, + Tambah Barang)",
+      "lebar_dp": 412.0,
+      "tinggi_dp": 915.0,
+      "rasio_px": 2.0,
+      "sorotan": [
+        {
+          "nomor": 1,
+          "rect": {
+            "left": 77.5,
+            "top": 73.0,
+            "width": 27.3,
+            "height": 20.0
+          },
+          "label": "Sub-tab Stok",
+          "gelapkan_luar": false
+        },
+        {
+          "nomor": 2,
+          "rect": {
+            "left": 199.6,
+            "top": 73.0,
+            "width": 31.7,
+            "height": 20.0
+          },
+          "label": "Sub-tab FEFO",
+          "gelapkan_luar": false
+        },
+        {
+          "nomor": 3,
+          "rect": {
+            "left": 303.2,
+            "top": 73.0,
+            "width": 73.4,
+            "height": 20.0
+          },
+          "label": "Sub-tab Penerimaan",
+          "gelapkan_luar": false
+        },
+        {
+          "nomor": 4,
+          "rect": {
+            "left": 279.3,
+            "top": 797.0,
+            "width": 96.7,
+            "height": 20.0
+          },
+          "label": "Tambah Barang",
+          "gelapkan_luar": false
+        }
+      ]
+    },
+    {
+      "id": "21_gudang_tab_fefo",
+      "judul": "Sub-tab FEFO menunjukkan urutan keluar kasir & tombol Kartu Stok",
+      "lebar_dp": 412.0,
+      "tinggi_dp": 915.0,
+      "rasio_px": 2.0,
+      "sorotan": [
+        {
+          "rect": {
+            "left": 68.0,
+            "top": 442.0,
+            "width": 64.5,
+            "height": 20.0
+          },
+          "gelapkan_luar": false
+        }
+      ]
+    },
+    {
+      "id": "22_gudang_penerimaan",
+      "judul": "Formulir Penerimaan PO dari PBF",
+      "lebar_dp": 412.0,
+      "tinggi_dp": 915.0,
+      "rasio_px": 2.0,
+      "sorotan": []
+    },
+    {
+      "id": "23_gudang_opname",
+      "judul": "Tab Stok Opname terurut FEFO",
+      "lebar_dp": 412.0,
+      "tinggi_dp": 915.0,
+      "rasio_px": 2.0,
+      "sorotan": []
+    },
+    {
+      "id": "24_gudang_pengajuan",
+      "judul": "Tab Pengajuan Pengurangan Stok",
+      "lebar_dp": 412.0,
+      "tinggi_dp": 915.0,
+      "rasio_px": 2.0,
+      "sorotan": []
+    },
+    {
+      "id": "25_gudang_lainnya",
+      "judul": "Menu Lainnya Gudang (Kartu Stok, Surat Pesanan, Defekta)",
+      "lebar_dp": 412.0,
+      "tinggi_dp": 915.0,
+      "rasio_px": 2.0,
+      "sorotan": [
+        {
+          "nomor": 1,
+          "rect": {
+            "left": 83.0,
+            "top": 95.0,
+            "width": 278.0,
+            "height": 22.0
+          },
+          "label": "Kartu Stok",
+          "gelapkan_luar": false
+        },
+        {
+          "nomor": 2,
+          "rect": {
+            "left": 83.0,
+            "top": 171.0,
+            "width": 278.0,
+            "height": 22.0
+          },
+          "label": "Surat Pesanan",
+          "gelapkan_luar": false
+        },
+        {
+          "nomor": 3,
+          "rect": {
+            "left": 83.0,
+            "top": 247.0,
+            "width": 278.0,
+            "height": 22.0
+          },
+          "label": "Defekta",
+          "gelapkan_luar": false
+        }
+      ]
+    },
+    {
+      "id": "26_owner_beranda",
+      "judul": "Mengenal Beranda Pemilik (Omzet, Laba, Grafik, Menu Bawah)",
+      "lebar_dp": 412.0,
+      "tinggi_dp": 915.0,
+      "rasio_px": 2.0,
+      "sorotan": [
+        {
+          "nomor": 1,
+          "rect": {
+            "left": 30.0,
+            "top": 220.0,
+            "width": 140.0,
+            "height": 16.0
+          },
+          "label": "Omzet Hari Ini",
+          "gelapkan_luar": false
+        },
+        {
+          "nomor": 2,
+          "rect": {
+            "left": 227.0,
+            "top": 220.0,
+            "width": 138.0,
+            "height": 16.0
+          },
+          "label": "Laba Bulan Ini",
+          "gelapkan_luar": false
+        },
+        {
+          "nomor": 3,
+          "rect": {
+            "left": 101.3,
+            "top": 893.5,
+            "width": 44.7,
+            "height": 16.0
+          },
+          "label": "Tab Laporan",
+          "gelapkan_luar": false
+        },
+        {
+          "nomor": 4,
+          "rect": {
+            "left": 178.6,
+            "top": 893.5,
+            "width": 54.7,
+            "height": 16.0
+          },
+          "label": "Tab Keuangan",
+          "gelapkan_luar": false
+        }
+      ]
+    },
+    {
+      "id": "27_owner_laporan",
+      "judul": "Tab Laporan Operasional Pemilik",
+      "lebar_dp": 412.0,
+      "tinggi_dp": 915.0,
+      "rasio_px": 2.0,
+      "sorotan": []
+    },
+    {
+      "id": "28_owner_keuangan",
+      "judul": "Tab Keuangan (Laba Rugi & Neraca Saldo)",
+      "lebar_dp": 412.0,
+      "tinggi_dp": 915.0,
+      "rasio_px": 2.0,
+      "sorotan": []
+    },
+    {
+      "id": "29_owner_ai_insight",
+      "judul": "Tab AI Insight & Prediksi Kebutuhan Stok",
+      "lebar_dp": 412.0,
+      "tinggi_dp": 915.0,
+      "rasio_px": 2.0,
+      "sorotan": []
+    },
+    {
+      "id": "30_owner_lainnya",
+      "judul": "Menu Lainnya Pemilik",
+      "lebar_dp": 412.0,
+      "tinggi_dp": 915.0,
+      "rasio_px": 2.0,
+      "sorotan": [
+        {
+          "nomor": 1,
+          "rect": {
+            "left": 83.0,
+            "top": 95.0,
+            "width": 278.0,
+            "height": 22.0
+          },
+          "label": "Kartu Stok",
+          "gelapkan_luar": false
+        },
+        {
+          "nomor": 2,
+          "rect": {
+            "left": 83.0,
+            "top": 171.0,
+            "width": 278.0,
+            "height": 22.0
+          },
+          "label": "Kepatuhan FEFO",
+          "gelapkan_luar": false
+        },
+        {
+          "nomor": 3,
+          "rect": {
+            "left": 83.0,
+            "top": 247.0,
+            "width": 278.0,
+            "height": 22.0
+          },
+          "label": "Pengguna",
+          "gelapkan_luar": false
+        },
+        {
+          "nomor": 4,
+          "rect": {
+            "left": 83.0,
+            "top": 323.0,
+            "width": 278.0,
+            "height": 22.0
+          },
+          "label": "Pengaturan",
+          "gelapkan_luar": false
+        }
+      ]
+    },
+    {
+      "id": "31_kartu_stok",
+      "judul": "Layar Kartu Stok Obat (Permenkes 73/2016)",
+      "lebar_dp": 412.0,
+      "tinggi_dp": 915.0,
+      "rasio_px": 2.0,
+      "sorotan": [
+        {
+          "nomor": 1,
+          "rect": {
+            "left": 72.0,
+            "top": 447.5,
+            "width": 70.9,
+            "height": 20.0
+          },
+          "label": "Unduh PDF",
+          "gelapkan_luar": false
+        },
+        {
+          "nomor": 2,
+          "rect": {
+            "left": 214.9,
+            "top": 447.5,
+            "width": 71.2,
+            "height": 20.0
+          },
+          "label": "Unduh CSV",
+          "gelapkan_luar": false
+        },
+        {
+          "nomor": 3,
+          "rect": {
+            "left": 31.0,
+            "top": 520.5,
+            "width": 290.4,
+            "height": 20.0
+          },
+          "label": "Saldo Awal",
+          "gelapkan_luar": false
+        },
+        {
+          "nomor": 4,
+          "rect": {
+            "left": 52.0,
+            "top": 599.5,
+            "width": 64.1,
+            "height": 15.0
+          },
+          "label": "Bukti FEFO",
+          "gelapkan_luar": false
+        }
+      ]
+    },
+    {
+      "id": "32_kepatuhan_fefo",
+      "judul": "Laporan Kepatuhan FEFO & Daftar Batch Perlu Cek Opname",
+      "lebar_dp": 412.0,
+      "tinggi_dp": 915.0,
+      "rasio_px": 2.0,
+      "sorotan": []
+    },
+    {
+      "id": "33_owner_laporan_pajak",
+      "judul": "Laporan Pajak Bulanan (PPN & PPh Final UMKM)",
+      "lebar_dp": 412.0,
+      "tinggi_dp": 915.0,
+      "rasio_px": 2.0,
+      "sorotan": []
+    },
+    {
+      "id": "34_owner_tarif_pajak",
+      "judul": "Pengaturan Tarif & Riwayat Pajak Dinamis",
+      "lebar_dp": 412.0,
+      "tinggi_dp": 915.0,
+      "rasio_px": 2.0,
+      "sorotan": []
+    },
+    {
+      "id": "35_owner_pengaturan_qris",
+      "judul": "Pengaturan QRIS Statis & Rekening Bank Apotek",
+      "lebar_dp": 412.0,
+      "tinggi_dp": 915.0,
+      "rasio_px": 2.0,
+      "sorotan": []
+    },
+    {
+      "id": "36_owner_pengaturan_wajib_pindai",
+      "judul": "Pengaturan Wajib Pindai Batch saat Penjualan",
+      "lebar_dp": 412.0,
+      "tinggi_dp": 915.0,
+      "rasio_px": 2.0,
+      "sorotan": [
+        {
+          "rect": {
+            "left": 19.0,
+            "top": 1294.3,
+            "width": 298.0,
+            "height": 50.0
+          },
+          "gelapkan_luar": true
+        }
+      ]
+    }
+  ]
+}
