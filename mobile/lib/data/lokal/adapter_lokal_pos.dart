@@ -583,10 +583,24 @@ class AdapterLokalPos implements HttpClientAdapter {
       }
       if (method == 'GET' && (path == '/audit' || path == '/jejak-audit')) {
         final rows = await db.customSelect(
-          'SELECT * FROM jejak_audit WHERE apotek_id = ? ORDER BY waktu DESC LIMIT 50',
+          '''SELECT ja.*, u.nama_lengkap AS pengguna_nama, u.peran AS pengguna_peran
+             FROM jejak_audit ja
+             LEFT JOIN pengguna u ON u.id = ja.pengguna_id
+             WHERE ja.apotek_id = ?
+             ORDER BY ja.waktu DESC LIMIT 100''',
           variables: [Variable.withInt(apotekId)],
         ).get();
-        return _json({'data': rows.map((r) => normalisasiBaris('jejak_audit', r.data)).toList()});
+        return _json({
+          'data': rows.map((r) {
+            final base = normalisasiBaris('jejak_audit', r.data);
+            final nama = r.readNullable<String>('pengguna_nama');
+            final prn = r.readNullable<String>('pengguna_peran');
+            if (nama != null) {
+              base['pengguna'] = {'nama_lengkap': nama, 'peran': prn};
+            }
+            return base;
+          }).toList()
+        });
       }
       if (method == 'GET' && path == '/periode') {
         return await _handleDaftarPeriode(apotekId);
@@ -4500,7 +4514,7 @@ class AdapterLokalPos implements HttpClientAdapter {
     await db.catatAuditLokal(
       apotekId: apotekId,
       penggunaId: userId,
-      aksi: 'TAMBAH_TARIF_PAJAK',
+      aksi: 'pajak.tambah_tarif',
       entitas: 'tarif_pajak',
       entitasId: '$id',
       detail: body,
@@ -4557,7 +4571,7 @@ class AdapterLokalPos implements HttpClientAdapter {
     await db.catatAuditLokal(
       apotekId: apotekId,
       penggunaId: userId,
-      aksi: 'UBAH_TARIF_PAJAK',
+      aksi: 'pajak.ubah_tarif',
       entitas: 'tarif_pajak',
       entitasId: '$id',
       detail: body,
@@ -4585,7 +4599,7 @@ class AdapterLokalPos implements HttpClientAdapter {
     await db.catatAuditLokal(
       apotekId: apotekId,
       penggunaId: userId,
-      aksi: 'HAPUS_TARIF_PAJAK',
+      aksi: 'pajak.hapus_tarif',
       entitas: 'tarif_pajak',
       entitasId: '$id',
       detail: {'berlaku_mulai': tglLama, 'jenis': lama.first.read<String>('jenis')},
@@ -4624,7 +4638,7 @@ class AdapterLokalPos implements HttpClientAdapter {
     await db.catatAuditLokal(
       apotekId: apotekId,
       penggunaId: userId,
-      aksi: 'KEMBALIKAN_TARIF_BAWAAN',
+      aksi: 'pajak.kembalikan_bawaan',
       entitas: 'tarif_pajak',
       entitasId: hariIni,
       detail: {'berlaku_mulai': hariIni},

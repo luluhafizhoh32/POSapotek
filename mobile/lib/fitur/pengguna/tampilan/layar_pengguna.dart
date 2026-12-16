@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../app/komponen.dart';
 import '../../../app/komponen_v2.dart';
 import '../../../app/token.dart';
+import '../../../data/logika/audit_awam.dart';
 import '../../../inti/aturan_isian.dart';
 import '../../../inti/format.dart';
 import '../../../inti/galat.dart';
@@ -323,28 +324,159 @@ class LayarJejakAudit extends ConsumerStatefulWidget {
 class _LayarJejakAuditState extends ConsumerState<LayarJejakAudit> {
   List<Map<String, dynamic>> _daftar = [];
   bool _memuat = true;
+  String? _filterKategori;
+  String? _filterPengguna;
 
   @override
   void initState() {
     super.initState();
-    Future.microtask(() async {
-      try {
-        final k = ref.read(klienApiProvider);
-        final res = await k.kirim(() =>
-            k.dio.get('/jejak-audit', queryParameters: {'per_halaman': 50}));
-        if (mounted) {
-          setState(() => _daftar =
-              (res.data['data'] as List).cast<Map<String, dynamic>>());
-        }
-      } catch (_) {
-      } finally {
-        if (mounted) setState(() => _memuat = false);
+    Future.microtask(_muat);
+  }
+
+  Future<void> _muat() async {
+    setState(() => _memuat = true);
+    try {
+      final k = ref.read(klienApiProvider);
+      final res = await k.kirim(() =>
+          k.dio.get('/jejak-audit', queryParameters: {'per_halaman': 100}));
+      if (mounted) {
+        setState(() => _daftar =
+            (res.data['data'] as List).cast<Map<String, dynamic>>());
       }
-    });
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _memuat = false);
+    }
+  }
+
+  static String _labelKelompokTanggal(dynamic waktuRaw) {
+    final dt = DateTime.tryParse('${waktuRaw ?? ''}')?.toLocal();
+    if (dt == null) return 'Lainnya';
+    final now = DateTime.now();
+    final hariIni = DateTime(now.year, now.month, now.day);
+    final tgl = DateTime(dt.year, dt.month, dt.day);
+    final diff = hariIni.difference(tgl).inDays;
+    if (diff == 0) return 'Hari ini';
+    if (diff == 1) return 'Kemarin';
+    return formatTanggal(dt.toIso8601String());
+  }
+
+  void _bukaDetailAudit(Map<String, dynamic> a) {
+    final pengguna = (a['pengguna'] as Map?)?.cast<String, dynamic>();
+    final namaPengguna = (pengguna?['nama_lengkap'] ?? 'Sistem').toString();
+    final peranPengguna = pengguna?['peran']?.toString();
+    final detail = a['detail'] is Map
+        ? Map<String, dynamic>.from(a['detail'] as Map)
+        : null;
+    final berhasil = a['hasil'] == 'berhasil';
+    final kalimat = teksAuditAwam(
+      '${a['aksi'] ?? ''}',
+      detail,
+      namaPengguna: namaPengguna,
+      peranPengguna: peranPengguna,
+    );
+    final rincian = ringkasanDetailAudit(detail);
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(TokenJarak.j4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text('Detail Aktivitas', style: TokenTipografi.seksi),
+                  ),
+                  StatusBadge(
+                    label: berhasil ? 'Berhasil' : 'Gagal',
+                    varian:
+                        berhasil ? VarianStatus.success : VarianStatus.danger,
+                  ),
+                ],
+              ),
+              const SizedBox(height: TokenJarak.j3),
+              Text(kalimat,
+                  style: TokenTipografi.dasar
+                      .copyWith(fontWeight: FontWeight.w600)),
+              const SizedBox(height: TokenJarak.j2),
+              Text(
+                'Pelaku: $namaPengguna${labelPeranAwam(peranPengguna).isNotEmpty ? ' (${labelPeranAwam(peranPengguna)})' : ''}',
+                style: TokenTipografi.keterangan,
+              ),
+              Text(
+                'Waktu: ${formatTanggalJam(a['waktu'])}',
+                style: TokenTipografi.keterangan,
+              ),
+              if (rincian.isNotEmpty) ...[
+                const Divider(height: 20),
+                ...rincian.map((item) => Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SizedBox(
+                            width: 120,
+                            child: Text(item.label,
+                                style: TokenTipografi.keterangan),
+                          ),
+                          Expanded(
+                            child: Text(item.nilai,
+                                style: TokenTipografi.tabel
+                                    .copyWith(fontWeight: FontWeight.w600)),
+                          ),
+                        ],
+                      ),
+                    )),
+              ],
+              const SizedBox(height: TokenJarak.j3),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final daftarNamaPengguna = _daftar
+        .map((a) =>
+            ((a['pengguna'] as Map?)?['nama_lengkap'] ?? 'Sistem').toString())
+        .toSet()
+        .toList()
+      ..sort();
+
+    final tersaring = _daftar.where((a) {
+      if (_filterKategori != null &&
+          kategoriAudit('${a['aksi'] ?? ''}') != _filterKategori) {
+        return false;
+      }
+      if (_filterPengguna != null) {
+        final nama =
+            ((a['pengguna'] as Map?)?['nama_lengkap'] ?? 'Sistem').toString();
+        if (nama != _filterPengguna) return false;
+      }
+      return true;
+    }).toList();
+
+    // Kelompokkan per tanggal
+    final kelompok = <String, List<Map<String, dynamic>>>{};
+    for (final a in tersaring) {
+      final grp = _labelKelompokTanggal(a['waktu']);
+      kelompok.putIfAbsent(grp, () => []).add(a);
+    }
+
+    int hitungKat(String kat) => _daftar
+        .where((a) => kategoriAudit('${a['aksi'] ?? ''}') == kat)
+        .length;
+
     return Scaffold(
       appBar: AppBar(title: const Text('Jejak Audit')),
       body: _memuat
@@ -355,51 +487,183 @@ class _LayarJejakAuditState extends ConsumerState<LayarJejakAudit> {
                   judul: 'Belum ada jejak audit',
                   keterangan: 'Aktivitas penting pengguna tercatat otomatis.',
                 )
-              : PageContainer(
-                  maxWidth: 820,
-                  child: ListView.separated(
-                    itemCount: _daftar.length,
-                    separatorBuilder: (_, __) =>
-                        const SizedBox(height: TokenJarak.j2),
-                    itemBuilder: (ctx, i) {
-                      final a = _daftar[i];
-                      final pengguna = a['pengguna'] as Map<String, dynamic>?;
-                      final berhasil = a['hasil'] == 'berhasil';
-                      return Container(
-                        padding: const EdgeInsets.all(TokenJarak.j3),
-                        decoration: BoxDecoration(
-                          color: AppColors.surface,
-                          borderRadius:
-                              BorderRadius.circular(TokenRadius.sedang),
-                          border: Border.all(color: AppColors.border),
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text('${a['aksi']}',
-                                      style: TokenTipografi.tabel.copyWith(
-                                          fontWeight: FontWeight.w600)),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    '${pengguna?['nama_lengkap'] ?? 'Sistem'} · ${formatTanggalJam(a['waktu'])}',
-                                    style: TokenTipografi.keterangan,
-                                  ),
-                                ],
-                              ),
+              : RefreshIndicator(
+                  onRefresh: _muat,
+                  child: PageContainer(
+                    maxWidth: 820,
+                    child: ListView(
+                      children: [
+                        BarisKartuFilter(
+                          nilaiAktif: _filterKategori,
+                          totalSemua: _daftar.length,
+                          onPilih: (v) => setState(() => _filterKategori = v),
+                          item: [
+                            ItemKartuFilter(
+                              nilai: 'penjualan',
+                              label: 'Penjualan',
+                              jumlah: hitungKat('penjualan'),
+                              warna: AppColors.primary,
+                              latar: AppColors.primaryTint,
                             ),
-                            StatusBadge(
-                              label: '${a['hasil']}',
-                              varian: berhasil
-                                  ? VarianStatus.success
-                                  : VarianStatus.danger,
+                            ItemKartuFilter(
+                              nilai: 'stok',
+                              label: 'Stok',
+                              jumlah: hitungKat('stok'),
+                              warna: AppColors.info,
+                              latar: AppColors.infoBg,
+                            ),
+                            ItemKartuFilter(
+                              nilai: 'resep',
+                              label: 'Resep',
+                              jumlah: hitungKat('resep'),
+                              warna: AppColors.success,
+                              latar: AppColors.successBg,
+                            ),
+                            ItemKartuFilter(
+                              nilai: 'keuangan',
+                              label: 'Keuangan',
+                              jumlah: hitungKat('keuangan'),
+                              warna: AppColors.warning,
+                              latar: AppColors.warningBg,
+                            ),
+                            ItemKartuFilter(
+                              nilai: 'pengaturan',
+                              label: 'Pengaturan',
+                              jumlah: hitungKat('pengaturan'),
+                              warna: AppColors.textSecondary,
+                              latar: AppColors.border,
+                            ),
+                            ItemKartuFilter(
+                              nilai: 'akun',
+                              label: 'Akun',
+                              jumlah: hitungKat('akun'),
+                              warna: AppColors.primary,
+                              latar: AppColors.primaryTint,
                             ),
                           ],
                         ),
-                      );
-                    },
+                        if (daftarNamaPengguna.length > 1) ...[
+                          const SizedBox(height: TokenJarak.j2),
+                          DropdownButtonFormField<String?>(
+                            initialValue: _filterPengguna,
+                            decoration: const InputDecoration(
+                              labelText: 'Filter Pengguna',
+                              isDense: true,
+                            ),
+                            items: [
+                              const DropdownMenuItem<String?>(
+                                value: null,
+                                child: Text('Semua Pengguna'),
+                              ),
+                              ...daftarNamaPengguna.map(
+                                (n) => DropdownMenuItem<String?>(
+                                  value: n,
+                                  child: Text(n),
+                                ),
+                              ),
+                            ],
+                            onChanged: (v) =>
+                                setState(() => _filterPengguna = v),
+                          ),
+                        ],
+                        const SizedBox(height: TokenJarak.j3),
+                        if (tersaring.isEmpty)
+                          const EmptyState(
+                            ikon: LucideIcons.searchX,
+                            judul: 'Tidak ada aktivitas pada filter ini',
+                            keterangan:
+                                'Pilih kategori lain atau tampilkan semua aktivitas.',
+                          )
+                        else
+                          ...kelompok.entries.expand((entry) => [
+                                Padding(
+                                  padding: const EdgeInsets.only(
+                                      top: TokenJarak.j2, bottom: TokenJarak.j2),
+                                  child: Text(
+                                    entry.key,
+                                    style: TokenTipografi.tabel.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.textSecondary,
+                                    ),
+                                  ),
+                                ),
+                                ...entry.value.map((a) {
+                                  final pengguna = (a['pengguna'] as Map?)
+                                      ?.cast<String, dynamic>();
+                                  final nama =
+                                      pengguna?['nama_lengkap']?.toString();
+                                  final prn = pengguna?['peran']?.toString();
+                                  final detail = a['detail'] is Map
+                                      ? Map<String, dynamic>.from(
+                                          a['detail'] as Map)
+                                      : null;
+                                  final berhasil = a['hasil'] == 'berhasil';
+                                  final kalimat = teksAuditAwam(
+                                    '${a['aksi'] ?? ''}',
+                                    detail,
+                                    namaPengguna: nama,
+                                    peranPengguna: prn,
+                                  );
+                                  return Padding(
+                                    padding: const EdgeInsets.only(
+                                        bottom: TokenJarak.j2),
+                                    child: InkWell(
+                                      onTap: () => _bukaDetailAudit(a),
+                                      borderRadius: BorderRadius.circular(
+                                          TokenRadius.sedang),
+                                      child: Container(
+                                        padding:
+                                            const EdgeInsets.all(TokenJarak.j3),
+                                        decoration: BoxDecoration(
+                                          color: AppColors.surface,
+                                          borderRadius: BorderRadius.circular(
+                                              TokenRadius.sedang),
+                                          border: Border.all(
+                                              color: AppColors.border),
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    kalimat,
+                                                    style: TokenTipografi.tabel
+                                                        .copyWith(
+                                                            fontWeight:
+                                                                FontWeight
+                                                                    .w600),
+                                                  ),
+                                                  const SizedBox(height: 2),
+                                                  Text(
+                                                    formatTanggalJam(
+                                                        a['waktu']),
+                                                    style: TokenTipografi
+                                                        .keterangan,
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            StatusBadge(
+                                              label: berhasil
+                                                  ? 'Berhasil'
+                                                  : 'Gagal',
+                                              varian: berhasil
+                                                  ? VarianStatus.success
+                                                  : VarianStatus.danger,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }),
+                              ]),
+                      ],
+                    ),
                   ),
                 ),
     );

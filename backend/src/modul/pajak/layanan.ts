@@ -263,7 +263,7 @@ export async function tambahTarifPajakLayanan(
     await catatAudit(client, {
       apotekId: pengguna.apotekId,
       penggunaId: pengguna.id,
-      aksi: 'TAMBAH_TARIF_PAJAK',
+      aksi: 'pajak.tambah_tarif',
       entitas: 'tarif_pajak',
       entitasId: String(id),
       hasil: 'berhasil',
@@ -327,7 +327,7 @@ export async function ubahTarifPajakLayanan(
     await catatAudit(client, {
       apotekId: pengguna.apotekId,
       penggunaId: pengguna.id,
-      aksi: 'UBAH_TARIF_PAJAK',
+      aksi: 'pajak.ubah_tarif',
       entitas: 'tarif_pajak',
       entitasId: String(id),
       hasil: 'berhasil',
@@ -357,7 +357,7 @@ export async function hapusTarifPajakLayanan(pengguna: KonteksPengguna, id: numb
     await catatAudit(client, {
       apotekId: pengguna.apotekId,
       penggunaId: pengguna.id,
-      aksi: 'HAPUS_TARIF_PAJAK',
+      aksi: 'pajak.hapus_tarif',
       entitas: 'tarif_pajak',
       entitasId: String(id),
       hasil: 'berhasil',
@@ -390,7 +390,7 @@ export async function kembalikanTarifBawaanLayanan(pengguna: KonteksPengguna) {
     await catatAudit(client, {
       apotekId: pengguna.apotekId,
       penggunaId: pengguna.id,
-      aksi: 'KEMBALIKAN_TARIF_BAWAAN',
+      aksi: 'pajak.kembalikan_bawaan',
       entitas: 'tarif_pajak',
       entitasId: hariIni,
       hasil: 'berhasil',
