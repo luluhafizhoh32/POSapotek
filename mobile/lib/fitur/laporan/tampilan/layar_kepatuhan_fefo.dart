@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app/komponen.dart';
 import '../../../app/komponen_v2.dart';
 import '../../../app/token.dart';
+import '../../../data/logika/pajak_logika.dart';
 import '../../../inti/format.dart';
 import '../../../inti/klien_api.dart';
 import '../../../inti/konversi.dart';
@@ -123,7 +124,7 @@ class _LayarKepatuhanFefoState extends ConsumerState<LayarKepatuhanFefo> {
                 children: [
                   _KartuKpiFefo(
                     label: 'Kepatuhan FEFO',
-                    nilai: '${bacaDouble(d['persen_kepatuhan']).toStringAsFixed(1)}%',
+                    nilai: formatPersenRingkas(bacaDouble(d['persen_kepatuhan'])),
                     warna: bacaDouble(d['persen_kepatuhan']) >= 95
                         ? AppColors.success
                         : AppColors.warning,

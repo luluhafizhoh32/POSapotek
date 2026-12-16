@@ -1275,9 +1275,11 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
     }
     sb.writeln('--------------------------------');
     if (statusPkp && ppn > 0) {
+      final labelPpn =
+          'PPN ${formatPersenRingkas((ap['tarif_ppn_persen'] as num?) ?? _tarifPpnPersen)}';
       sb.writeln('Harga Jual    : ${formatRupiah(subtotal)}');
-      sb.writeln('DPP (11/12)   : ${formatRupiah(dpp)}');
-      sb.writeln('PPN 12%       : ${formatRupiah(ppn)}');
+      sb.writeln('DPP (${ap['dpp_pembilang'] ?? _dppPembilang}/${ap['dpp_penyebut'] ?? _dppPenyebut})   : ${formatRupiah(dpp)}');
+      sb.writeln('${labelPpn.padRight(14)}: ${formatRupiah(ppn)}');
     }
     sb.writeln('TOTAL         : ${formatRupiah(total)}');
     if (struk['uang_diterima'] != null) {
@@ -1546,7 +1548,7 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
                             formatRupiah(rincian.dppNilaiLain),
                           ),
                           _barisStruk(
-                            'PPN ${rincian.tarifPpnPersen}%',
+                            'PPN ${formatPersenRingkas(rincian.tarifPpnPersen)}',
                             formatRupiah(rincian.ppn),
                           ),
                           const Divider(height: 12, color: AppColors.border),
@@ -1876,7 +1878,10 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
               'DPP Nilai Lain (${ap['dpp_pembilang'] ?? 11}/${ap['dpp_penyebut'] ?? 12})',
               formatRupiah(dpp),
             ),
-            _barisStruk('PPN ${ap['tarif_ppn_persen'] ?? 12}%', formatRupiah(ppn)),
+            _barisStruk(
+              'PPN ${formatPersenRingkas((ap['tarif_ppn_persen'] as num?) ?? _tarifPpnPersen)}',
+              formatRupiah(ppn),
+            ),
             const Divider(height: 12, color: AppColors.border),
           ],
           _barisStruk(
