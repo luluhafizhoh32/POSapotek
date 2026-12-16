@@ -382,6 +382,11 @@ class _CangkangUtamaState extends ConsumerState<CangkangUtama>
             layar: _LayarLainnya(
               item: [
                 (
+                  'Stok & Barang',
+                  LucideIcons.package,
+                  () => const LayarMasterBarang()
+                ),
+                (
                   'Kartu Stok',
                   LucideIcons.clipboardList,
                   () => const LayarKartuStok()
@@ -429,6 +434,11 @@ class _CangkangUtamaState extends ConsumerState<CangkangUtama>
             layar: _LayarLainnya(
               item: [
                 (
+                  'Stok & Barang',
+                  LucideIcons.package,
+                  () => const LayarMasterBarang()
+                ),
+                (
                   'Kartu Stok',
                   LucideIcons.clipboardList,
                   () => const LayarKartuStok()
@@ -437,11 +447,6 @@ class _CangkangUtamaState extends ConsumerState<CangkangUtama>
                   'Kepatuhan FEFO',
                   LucideIcons.shieldCheck,
                   () => const LayarKepatuhanFefo()
-                ),
-                (
-                  'Stok & Barang',
-                  LucideIcons.package,
-                  () => const LayarMasterBarang()
                 ),
                 ('Notifikasi', LucideIcons.bell, () => const LayarNotifikasi()),
                 ('Akun', LucideIcons.user, () => const LayarAkun()),
@@ -484,6 +489,11 @@ class _CangkangUtamaState extends ConsumerState<CangkangUtama>
             ikon: LucideIcons.menu,
             layar: _LayarLainnya(
               item: [
+                (
+                  'Stok & Barang',
+                  LucideIcons.package,
+                  () => const LayarMasterBarang()
+                ),
                 (
                   'Kartu Stok',
                   LucideIcons.clipboardList,
