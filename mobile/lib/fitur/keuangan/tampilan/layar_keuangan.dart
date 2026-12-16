@@ -1051,6 +1051,7 @@ class LayarTutupPeriode extends ConsumerStatefulWidget {
 class _LayarTutupPeriodeState extends ConsumerState<LayarTutupPeriode> {
   List<Map<String, dynamic>> _daftar = [];
   String? _pesanGalat;
+  String? _memprosesPeriode;
 
   @override
   void initState() {
@@ -1079,63 +1080,265 @@ class _LayarTutupPeriodeState extends ConsumerState<LayarTutupPeriode> {
     }
   }
 
+  static String _labelPeriode(String ym) {
+    const namaBulan = [
+      '',
+      'Januari',
+      'Februari',
+      'Maret',
+      'April',
+      'Mei',
+      'Juni',
+      'Juli',
+      'Agustus',
+      'September',
+      'Oktober',
+      'November',
+      'Desember',
+    ];
+    final parts = ym.split('-');
+    if (parts.length == 2) {
+      final bln = int.tryParse(parts[1]) ?? 0;
+      if (bln >= 1 && bln <= 12) return '${namaBulan[bln]} ${parts[0]}';
+    }
+    return ym;
+  }
+
+  Widget _barisChecklist({
+    required bool selesai,
+    required String label,
+    String? labelTautan,
+    VoidCallback? onTautan,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        children: [
+          Icon(
+            selesai ? LucideIcons.checkCircle2 : LucideIcons.alertTriangle,
+            size: 16,
+            color: selesai ? AppColors.success : AppColors.warning,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              label,
+              style: TokenTipografi.keterangan.copyWith(
+                color: selesai ? AppColors.textPrimary : AppColors.warning,
+              ),
+            ),
+          ),
+          if (!selesai && labelTautan != null && onTautan != null)
+            TextButton(
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              onPressed: onTautan,
+              child: Text(labelTautan, style: const TextStyle(fontSize: 12)),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _tutupPeriode(Map<String, dynamic> p) async {
+    final periode = p['periode'] as String;
+    final labelBln = _labelPeriode(periode);
+    final ck = (p['checklist'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final opnameOk = ck['opname_selesai'] == true;
+    final pgjMenunggu = ((ck['pengajuan_menunggu'] ?? 0) as num).toInt();
+    final pajakOk = ck['jurnal_pajak_ada'] == true;
+    final susutOk = ck['penyusutan_ada'] == true;
+    final adaPeringatan =
+        !opnameOk || pgjMenunggu > 0 || !pajakOk || !susutOk;
+
+    final yakin = await tampilkanDialogPos<bool>(
+      context: context,
+      judul: 'Tutup Periode $labelBln?',
+      isi: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Setelah ditutup, transaksi dan jurnal pada periode ini tidak bisa diubah.',
+          ),
+          if (adaPeringatan) ...[
+            const SizedBox(height: 10),
+            const PesanPos(
+              jenis: JenisPesan.peringatan,
+              teks:
+                  'Masih ada item daftar periksa bertanda ⚠. Anda tetap boleh melanjutkan jika sudah yakin.',
+            ),
+          ],
+        ],
+      ),
+      tombol: [
+        TombolPos(
+          label: 'Batal',
+          jenis: JenisTombol.sekunder,
+          penuh: false,
+          onPressed: () => Navigator.pop(context, false),
+        ),
+        TombolPos(
+          label: 'Tutup Periode',
+          penuh: false,
+          onPressed: () => Navigator.pop(context, true),
+        ),
+      ],
+    );
+    if (yakin != true || !mounted) return;
+    setState(() => _memprosesPeriode = periode);
+    try {
+      final k = ref.read(klienApiProvider);
+      await k.kirim(() => k.dio.post('/periode/$periode/tutup'));
+      if (!mounted) return;
+      tampilkanBerhasil(context, 'Periode $labelBln berhasil ditutup.');
+      await _muat();
+    } on GalatApi catch (g) {
+      if (mounted) {
+        setState(() => _pesanGalat = g.pesan);
+        tampilkanGagal(context, g.pesan);
+      }
+    } catch (e) {
+      if (mounted) tampilkanGagal(context, 'Gagal menutup periode: $e');
+    } finally {
+      if (mounted) setState(() => _memprosesPeriode = null);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final bulanBerjalan =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}';
+
     return Scaffold(
       appBar: AppBar(title: const Text('Tutup Periode')),
-      body: ListView(
-        padding: const EdgeInsets.all(TokenJarak.j4),
-        children: [
-          if (_pesanGalat != null) ...[
-            PesanPos(jenis: JenisPesan.bahaya, teks: _pesanGalat!),
+      body: RefreshIndicator(
+        onRefresh: _muat,
+        child: ListView(
+          padding: const EdgeInsets.all(TokenJarak.j4),
+          children: [
+            const PesanPos(
+              jenis: JenisPesan.informasi,
+              teks:
+                  'Tutup periode = mengunci pembukuan satu bulan setelah semua transaksi bulan itu selesai dicatat. Setelah ditutup, transaksi bulan itu tidak bisa diubah. Dilakukan sebulan sekali oleh Pemilik, biasanya tanggal 1–10 bulan berikutnya.',
+            ),
             const SizedBox(height: TokenJarak.j3),
+            if (_pesanGalat != null) ...[
+              PesanPos(jenis: JenisPesan.bahaya, teks: _pesanGalat!),
+              const SizedBox(height: TokenJarak.j3),
+            ],
+            ..._daftar.map((p) {
+              final periode = p['periode'] as String;
+              final status = p['status'] as String;
+              final labelBln = _labelPeriode(periode);
+              final adalahBulanIni = p['adalah_bulan_berjalan'] == true ||
+                  periode.compareTo(bulanBerjalan) >= 0;
+              final ck =
+                  (p['checklist'] as Map?)?.cast<String, dynamic>() ?? const {};
+              final opnameOk = ck['opname_selesai'] == true;
+              final pgjMenunggu =
+                  ((ck['pengajuan_menunggu'] ?? 0) as num).toInt();
+              final pajakOk = ck['jurnal_pajak_ada'] == true;
+              final susutOk = ck['penyusutan_ada'] == true;
+              final sedangProses = _memprosesPeriode == periode;
+
+              return Container(
+                margin: const EdgeInsets.only(bottom: TokenJarak.j3),
+                padding: const EdgeInsets.all(TokenJarak.j4),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(TokenRadius.sedang),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(labelBln, style: TokenTipografi.seksi),
+                              Text('Periode $periode',
+                                  style: TokenTipografi.keterangan),
+                            ],
+                          ),
+                        ),
+                        LencanaStatusPos(status: status),
+                      ],
+                    ),
+                    if (status == 'terbuka' && adalahBulanIni) ...[
+                      const SizedBox(height: TokenJarak.j2),
+                      const Text(
+                        'Bulan yang sedang berjalan belum bisa ditutup. Tunggu sampai bulan ini berakhir.',
+                        style: TokenTipografi.keterangan,
+                      ),
+                    ],
+                    if (status == 'terbuka' && !adalahBulanIni) ...[
+                      const SizedBox(height: TokenJarak.j3),
+                      Text('Daftar Periksa Sebelum Tutup Periode:',
+                          style: TokenTipografi.tabel
+                              .copyWith(fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 6),
+                      _barisChecklist(
+                        selesai: opnameOk,
+                        label: opnameOk
+                            ? 'Stok opname bulan ini sudah dilakukan'
+                            : 'Stok opname bulan ini belum dilakukan',
+                      ),
+                      _barisChecklist(
+                        selesai: pgjMenunggu == 0,
+                        label: pgjMenunggu == 0
+                            ? 'Tidak ada pengajuan stok menunggu'
+                            : 'Masih ada $pgjMenunggu pengajuan stok menunggu',
+                      ),
+                      _barisChecklist(
+                        selesai: pajakOk,
+                        label: pajakOk
+                            ? 'Jurnal pajak bulan ini sudah dicatat'
+                            : 'Jurnal pajak (PPN/PPh Final) belum dicatat',
+                        labelTautan: 'Buka Pajak',
+                        onTautan: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                              builder: (_) => const LayarLaporanPajak()),
+                        ),
+                      ),
+                      _barisChecklist(
+                        selesai: susutOk,
+                        label: susutOk
+                            ? 'Penyusutan aset sudah dicatat'
+                            : 'Penyusutan aset belum dicatat',
+                        labelTautan: 'Buka Aset',
+                        onTautan: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                              builder: (_) => const LayarAsetAnggaran()),
+                        ),
+                      ),
+                      const SizedBox(height: TokenJarak.j2),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TombolPos(
+                          label: 'Tutup Periode',
+                          ikon: LucideIcons.lock,
+                          penuh: false,
+                          memuat: sedangProses,
+                          onPressed:
+                              sedangProses ? null : () => _tutupPeriode(p),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              );
+            }),
           ],
-          ..._daftar.map((p) {
-            final periode = p['periode'] as String;
-            final status = p['status'] as String;
-            return ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(periode, style: TokenTipografi.seksi),
-              subtitle: LencanaStatusPos(status: status),
-              trailing: status == 'terbuka'
-                  ? TombolPos(
-                      label: 'Tutup Periode',
-                      penuh: false,
-                      onPressed: () async {
-                        final yakin = await tampilkanDialogPos<bool>(
-                          context: context,
-                          judul: 'Tutup Periode $periode',
-                          isi: const Text(
-                              'Periode yang ditutup tidak dapat menerima jurnal baru.'),
-                          tombol: [
-                            TombolPos(
-                              label: 'Batal',
-                              jenis: JenisTombol.sekunder,
-                              penuh: false,
-                              onPressed: () => Navigator.pop(context, false),
-                            ),
-                            TombolPos(
-                              label: 'Tutup Periode',
-                              penuh: false,
-                              onPressed: () => Navigator.pop(context, true),
-                            ),
-                          ],
-                        );
-                        if (yakin != true) return;
-                        try {
-                          final k = ref.read(klienApiProvider);
-                          await k.kirim(
-                              () => k.dio.post('/periode/$periode/tutup'));
-                          await _muat();
-                        } on GalatApi catch (g) {
-                          if (mounted) setState(() => _pesanGalat = g.pesan);
-                        }
-                      },
-                    )
-                  : null,
-            );
-          }),
-        ],
+        ),
       ),
     );
   }

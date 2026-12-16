@@ -589,19 +589,31 @@ class AdapterLokalPos implements HttpClientAdapter {
         return _json({'data': rows.map((r) => normalisasiBaris('jejak_audit', r.data)).toList()});
       }
       if (method == 'GET' && path == '/periode') {
-        final rows = await db.customSelect(
-          'SELECT * FROM periode_akuntansi WHERE apotek_id = ? ORDER BY periode DESC',
-          variables: [Variable.withInt(apotekId)],
-        ).get();
-        return _json({'data': rows.map((r) => normalisasiBaris('periode_akuntansi', r.data)).toList()});
+        return await _handleDaftarPeriode(apotekId);
       }
       final mPerTutup = RegExp(r'^/periode/([^/]+)/tutup$').firstMatch(path);
       if (method == 'POST' && mPerTutup != null) {
         if (peran != 'pemilik') return _galat(403, 'TIDAK_DIIZINKAN', 'Hanya pemilik.');
         final p = mPerTutup.group(1)!;
+        final bulanIni = _hariIni().substring(0, 7);
+        if (p.compareTo(bulanIni) >= 0) {
+          return _galat(
+            422,
+            'PERIODE_BELUM_BERAKHIR',
+            'Bulan yang sedang berjalan belum bisa ditutup.',
+          );
+        }
         await db.customStatement(
           "INSERT OR REPLACE INTO periode_akuntansi (periode, apotek_id, status, ditutup_pada) VALUES (?, ?, 'ditutup', ?)",
           [p, apotekId, _sekarang().toIso8601String()],
+        );
+        await db.catatAuditLokal(
+          apotekId: apotekId,
+          penggunaId: userId,
+          aksi: 'periode.tutup',
+          entitas: 'periode_akuntansi',
+          entitasId: p,
+          detail: {'periode': p},
         );
         return _json({'data': {'periode': p, 'status': 'ditutup'}});
       }
@@ -2847,6 +2859,108 @@ class AdapterLokalPos implements HttpClientAdapter {
       },
     );
     return _json({'data': {'id': id, 'nomor_resep': noResep, 'status': statusBaru}}, 201);
+  }
+
+  Future<ResponseBody> _handleDaftarPeriode(int apotekId) async {
+    final now = _sekarang();
+    final bulanIni = '${now.year}-${now.month.toString().padLeft(2, '0')}';
+    final statusRows = await db.customSelect(
+      'SELECT periode, status, ditutup_pada FROM periode_akuntansi WHERE apotek_id = ?',
+      variables: [Variable.withInt(apotekId)],
+    ).get();
+    final petaStatus = <String, ({String status, String? ditutupPada})>{
+      for (final r in statusRows)
+        r.read<String>('periode'): (
+          status: r.read<String>('status'),
+          ditutupPada: r.readNullable<String>('ditutup_pada'),
+        ),
+    };
+
+    final periodeSet = <String>{bulanIni, ...petaStatus.keys};
+    // Sertakan 2 bulan sebelumnya agar pemilik selalu bisa menutup bulan lalu
+    for (int i = 1; i <= 2; i++) {
+      final dt = DateTime(now.year, now.month - i, 1);
+      periodeSet.add('${dt.year}-${dt.month.toString().padLeft(2, '0')}');
+    }
+    final jRows = await db.customSelect(
+      'SELECT DISTINCT periode FROM jurnal WHERE apotek_id = ?',
+      variables: [Variable.withInt(apotekId)],
+    ).get();
+    for (final r in jRows) {
+      final p = r.readNullable<String>('periode');
+      if (p != null && p.length == 7) periodeSet.add(p);
+    }
+
+    final pgjMenunggu = (await db.customSelect(
+      "SELECT COUNT(*) AS c FROM pengajuan_pengurangan WHERE apotek_id = ? AND status = 'menunggu'",
+      variables: [Variable.withInt(apotekId)],
+    ).get())
+        .first
+        .read<int>('c');
+
+    final daftarPeriode = periodeSet.toList()..sort((a, b) => b.compareTo(a));
+    final hasil = <Map<String, dynamic>>[];
+
+    // Notifikasi pengingat otomatis jika bulan lalu belum ditutup (mulai tgl 1)
+    final dtLalu = DateTime(now.year, now.month - 1, 1);
+    final bulanLalu = '${dtLalu.year}-${dtLalu.month.toString().padLeft(2, '0')}';
+    if ((petaStatus[bulanLalu]?.status ?? 'terbuka') != 'ditutup') {
+      final cekNotif = await db.customSelect(
+        "SELECT id FROM notifikasi WHERE apotek_id = ? AND jenis = 'pengingat_tutup_periode' AND judul LIKE ?",
+        variables: [Variable.withInt(apotekId), Variable.withString('%$bulanLalu%')],
+      ).get();
+      if (cekNotif.isEmpty) {
+        await db.customInsert(
+          'INSERT INTO notifikasi (apotek_id, jenis, judul, isi, dibaca, dibuat_pada) VALUES (?, ?, ?, ?, 0, ?)',
+          variables: [
+            Variable.withInt(apotekId),
+            Variable.withString('pengingat_tutup_periode'),
+            Variable.withString('Pengingat Tutup Periode $bulanLalu'),
+            Variable.withString(
+              'Periode $bulanLalu belum ditutup. Periksa opname, pengajuan, pajak, dan penyusutan lalu lakukan Tutup Periode.',
+            ),
+            Variable.withString(now.toIso8601String()),
+          ],
+        );
+      }
+    }
+
+    for (final p in daftarPeriode) {
+      final info = petaStatus[p];
+      final status = info?.status ?? 'terbuka';
+      final opCount = (await db.customSelect(
+        'SELECT COUNT(*) AS c FROM opname WHERE apotek_id = ? AND substr(waktu, 1, 7) = ?',
+        variables: [Variable.withInt(apotekId), Variable.withString(p)],
+      ).get())
+          .first
+          .read<int>('c');
+      final pajakCount = (await db.customSelect(
+        "SELECT COUNT(*) AS c FROM jurnal WHERE apotek_id = ? AND periode = ? AND (jenis IN ('pph_final','kompensasi_ppn') OR LOWER(keterangan) LIKE '%pajak%' OR LOWER(keterangan) LIKE '%ppn%' OR LOWER(keterangan) LIKE '%pph%')",
+        variables: [Variable.withInt(apotekId), Variable.withString(p)],
+      ).get())
+          .first
+          .read<int>('c');
+      final susutCount = (await db.customSelect(
+        "SELECT COUNT(*) AS c FROM jurnal WHERE apotek_id = ? AND periode = ? AND (jenis = 'penyusutan' OR LOWER(keterangan) LIKE '%penyusutan%')",
+        variables: [Variable.withInt(apotekId), Variable.withString(p)],
+      ).get())
+          .first
+          .read<int>('c');
+
+      hasil.add({
+        'periode': p,
+        'status': status,
+        'ditutup_pada': info?.ditutupPada,
+        'adalah_bulan_berjalan': p.compareTo(bulanIni) >= 0,
+        'checklist': {
+          'opname_selesai': opCount > 0,
+          'pengajuan_menunggu': pgjMenunggu,
+          'jurnal_pajak_ada': pajakCount > 0,
+          'penyusutan_ada': susutCount > 0,
+        },
+      });
+    }
+    return _json({'data': hasil});
   }
 
   Future<ResponseBody> _handleRingkasan(int apotekId) async {
