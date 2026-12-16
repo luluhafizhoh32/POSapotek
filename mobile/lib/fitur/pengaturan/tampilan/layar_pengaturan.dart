@@ -430,7 +430,9 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
                         border: Border.all(color: AppColors.border),
                         boxShadow: AppShadows.card,
                       ),
-                      child: Column(
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           const SectionHeader(
@@ -511,6 +513,7 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
                           ),
                         ],
                       ),
+                      ),
                     ),
                     const SizedBox(height: TokenJarak.j4),
                     Container(
@@ -521,7 +524,9 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
                         border: Border.all(color: AppColors.border),
                         boxShadow: AppShadows.card,
                       ),
-                      child: Column(
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           const SectionHeader(
@@ -641,17 +646,21 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
                           ),
                         ],
                       ),
+                      ),
                     ),
                     const SizedBox(height: TokenJarak.j4),
                     Container(
-                      padding: const EdgeInsets.all(TokenJarak.j4),
                       decoration: BoxDecoration(
-                        color: AppColors.surface,
                         borderRadius: BorderRadius.circular(TokenRadius.besar),
                         border: Border.all(color: AppColors.border),
                         boxShadow: AppShadows.card,
                       ),
-                      child: Column(
+                      child: Material(
+                        color: AppColors.surface,
+                        borderRadius: BorderRadius.circular(TokenRadius.besar),
+                        child: Padding(
+                          padding: const EdgeInsets.all(TokenJarak.j4),
+                          child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           const SectionHeader(
@@ -815,6 +824,8 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
                             onPressed: _simpan,
                           ),
                         ],
+                      ),
+                        ),
                       ),
                     ),
                     const KartuModeLokalPengaturan(),
