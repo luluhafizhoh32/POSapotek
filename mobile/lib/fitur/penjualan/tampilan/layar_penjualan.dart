@@ -498,7 +498,7 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
       ),
     );
     final label = labelCtrl.text.trim();
-    labelCtrl.dispose();
+    Future<void>.delayed(const Duration(milliseconds: 300), labelCtrl.dispose);
     if (ok != true || !mounted) return;
 
     final items = _keranjang
