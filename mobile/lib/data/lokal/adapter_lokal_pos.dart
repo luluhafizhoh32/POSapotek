@@ -393,6 +393,12 @@ class AdapterLokalPos implements HttpClientAdapter {
       if (method == 'GET' && path == '/resep-terverifikasi') {
         return await _handleDaftarResep(apotekId, query['status']?.toString());
       }
+      if (method == 'POST' && path == '/resep-terverifikasi/terima') {
+        if (peran != 'kasir' && peran != 'apa' && peran != 'pemilik') {
+          return _galat(403, 'TIDAK_DIIZINKAN', 'Tidak memiliki izin menerima resep.');
+        }
+        return await _handleTerimaResep(apotekId, userId, _bodyMap(options.data));
+      }
       if (method == 'POST' && path == '/resep-terverifikasi') {
         if (peran != 'apa' && peran != 'pemilik') {
           return _galat(403, 'TIDAK_DIIZINKAN', 'Hanya Apoteker yang dapat memverifikasi resep.');
@@ -763,7 +769,11 @@ class AdapterLokalPos implements HttpClientAdapter {
         },
       }, 409);
     } on GalatValidasiLokal catch (e) {
-      final status = (e.kode == 'BATCH_KEDALUWARSA' || e.kode == 'STOK_TIDAK_CUKUP') ? 422 : 400;
+      final status = (e.kode == 'BATCH_KEDALUWARSA' ||
+              e.kode == 'STOK_TIDAK_CUKUP' ||
+              e.kode == 'RESEP_BELUM_DIVERIFIKASI')
+          ? 422
+          : 400;
       return _galat(status, e.kode, e.pesan);
     } catch (e) {
       return _galat(400, 'VALIDASI_GAGAL', e.toString());
@@ -1425,7 +1435,7 @@ class AdapterLokalPos implements HttpClientAdapter {
     final baris = (body['baris'] as List).cast<Map<String, dynamic>>();
     final caraBayar = body['cara_bayar'] as String;
     final uangDiterima = body['uang_diterima'] as int?;
-    final resep = body['resep'] as Map<String, dynamic>?;
+    final resepVerifId = (body['resep_terverifikasi_id'] as num?)?.toInt();
     final hariIni = _hariIni();
     final nowIso = _sekarang().toIso8601String();
 
@@ -1434,6 +1444,8 @@ class AdapterLokalPos implements HttpClientAdapter {
       int subtotalItems = 0;
       final versiDiminta = body['versi_alokasi']?.toString();
       int totalHpp = 0;
+      bool butuhResep = false;
+      final barangWajibResep = <({int brgId, String namaBrg, int qty})>[];
       final rencana = <({
         int brgId,
         String namaBrg,
@@ -1461,15 +1473,12 @@ class AdapterLokalPos implements HttpClientAdapter {
         final brg = brgRows.first;
         final namaBrg = brg.read<String>('nama');
         final gol = brg.read<String>('golongan');
-        if ((gol == 'keras' ||
-                gol == 'prekursor' ||
-                gol == 'psikotropika' ||
-                gol == 'narkotika') &&
-            resep == null) {
-          throw GalatValidasiLokal(
-            'Obat golongan $gol ($namaBrg) wajib menyertakan data resep dokter.',
-            kode: 'RESEP_WAJIB',
-          );
+        if (gol == 'keras' ||
+            gol == 'prekursor' ||
+            gol == 'psikotropika' ||
+            gol == 'narkotika') {
+          butuhResep = true;
+          barangWajibResep.add((brgId: brgId, namaBrg: namaBrg, qty: qty));
         }
         final btRows = await db.customSelect(
           'SELECT * FROM batch_barang WHERE barang_id = ? AND apotek_id = ?',
@@ -1574,6 +1583,77 @@ class AdapterLokalPos implements HttpClientAdapter {
         ));
       }
 
+      Map<String, String>? resep;
+      if (butuhResep || resepVerifId != null) {
+        if (resepVerifId == null) {
+          throw const GalatValidasiLokal(
+            'Obat keras hanya bisa dijual dari resep yang sudah diverifikasi Apoteker.',
+            kode: 'RESEP_BELUM_DIVERIFIKASI',
+          );
+        }
+        final rRows = await db.customSelect(
+          '''SELECT id, nomor_resep, nama_dokter, nama_pasien, daftar_obat_json, status, penjualan_id
+             FROM resep_terverifikasi
+             WHERE id = ? AND apotek_id = ?''',
+          variables: [Variable.withInt(resepVerifId), Variable.withInt(apotekId)],
+        ).get();
+        if (rRows.isEmpty) {
+          throw const GalatValidasiLokal(
+            'Obat keras hanya bisa dijual dari resep yang sudah diverifikasi Apoteker.',
+            kode: 'RESEP_BELUM_DIVERIFIKASI',
+          );
+        }
+        final rRow = rRows.first;
+        if (rRow.read<String>('status') != 'siap_ditebus' ||
+            rRow.readNullable<int>('penjualan_id') != null) {
+          throw const GalatValidasiLokal(
+            'Obat keras hanya bisa dijual dari resep yang sudah diverifikasi Apoteker.',
+            kode: 'RESEP_BELUM_DIVERIFIKASI',
+          );
+        }
+        if (butuhResep) {
+          final daftarObatResep = (jsonDecode(rRow.read<String>('daftar_obat_json')) as List)
+              .whereType<Map>()
+              .toList();
+          for (final wajib in barangWajibResep) {
+            Map? cocok;
+            for (final o in daftarObatResep) {
+              final oBrgId = (o['barang_id'] as num?)?.toInt();
+              if (oBrgId != null && oBrgId == wajib.brgId) {
+                cocok = o;
+                break;
+              }
+              final namaResep = (o['nama']?.toString() ?? '').trim().toLowerCase();
+              final namaBrg = wajib.namaBrg.trim().toLowerCase();
+              if (namaResep.isNotEmpty &&
+                  (namaBrg.contains(namaResep) || namaResep.contains(namaBrg))) {
+                cocok = o;
+                break;
+              }
+            }
+            if (cocok == null) {
+              throw const GalatValidasiLokal(
+                'Obat keras hanya bisa dijual dari resep yang sudah diverifikasi Apoteker.',
+                kode: 'RESEP_BELUM_DIVERIFIKASI',
+              );
+            }
+            final mQty = RegExp(r'\d+').firstMatch('${cocok['jumlah'] ?? '1'}');
+            final maksQty = int.tryParse(mQty?.group(0) ?? '1') ?? 1;
+            if (wajib.qty > maksQty) {
+              throw const GalatValidasiLokal(
+                'Obat keras hanya bisa dijual dari resep yang sudah diverifikasi Apoteker.',
+                kode: 'RESEP_BELUM_DIVERIFIKASI',
+              );
+            }
+          }
+        }
+        resep = {
+          'nomor_resep': rRow.read<String>('nomor_resep'),
+          'nama_pasien': rRow.read<String>('nama_pasien'),
+          'nama_dokter': rRow.readNullable<String>('nama_dokter') ?? '-',
+        };
+      }
+
       final versiSekarang = 'fefo-${fragmenVersi.join('|')}';
       if (versiDiminta != null &&
           versiDiminta.isNotEmpty &&
@@ -1639,6 +1719,13 @@ class AdapterLokalPos implements HttpClientAdapter {
               : Variable.withString('${resep['nama_dokter']}'),
         ],
       );
+
+      if (resepVerifId != null && resep != null) {
+        await db.customStatement(
+          "UPDATE resep_terverifikasi SET status = 'ditebus', penjualan_id = ?, ditebus_pada = ? WHERE id = ? AND apotek_id = ?",
+          [penId, nowIso, resepVerifId, apotekId],
+        );
+      }
 
       for (final r in rencana) {
         final bpId = await db.customInsert(
@@ -2388,8 +2475,16 @@ class AdapterLokalPos implements HttpClientAdapter {
   Future<ResponseBody> _handleDaftarResep(int apotekId, String? status) async {
     final rows = await db.customSelect(
       status == null
-          ? 'SELECT * FROM resep_terverifikasi WHERE apotek_id = ? ORDER BY diverifikasi_pada DESC'
-          : 'SELECT * FROM resep_terverifikasi WHERE apotek_id = ? AND status = ? ORDER BY diverifikasi_pada DESC',
+          ? '''SELECT r.*, u.nama_lengkap AS nama_apoteker
+               FROM resep_terverifikasi r
+               LEFT JOIN pengguna u ON u.id = r.diverifikasi_oleh
+               WHERE r.apotek_id = ?
+               ORDER BY COALESCE(r.diverifikasi_pada, r.dikirim_pada) DESC, r.id DESC'''
+          : '''SELECT r.*, u.nama_lengkap AS nama_apoteker
+               FROM resep_terverifikasi r
+               LEFT JOIN pengguna u ON u.id = r.diverifikasi_oleh
+               WHERE r.apotek_id = ? AND r.status = ?
+               ORDER BY COALESCE(r.diverifikasi_pada, r.dikirim_pada) DESC, r.id DESC''',
       variables: [
         Variable.withInt(apotekId),
         if (status != null) Variable.withString(status),
@@ -2400,8 +2495,13 @@ class AdapterLokalPos implements HttpClientAdapter {
           .map((r) => {
                 'id': r.read<int>('id'),
                 'nomor_resep': r.read<String>('nomor_resep'),
-                'nama_dokter': r.read<String>('nama_dokter'),
+                'nama_dokter': r.readNullable<String>('nama_dokter') ?? '',
+                'sip_dokter': r.readNullable<String>('sip_dokter'),
+                'tanggal_resep': r.readNullable<String>('tanggal_resep'),
                 'nama_pasien': r.read<String>('nama_pasien'),
+                'telepon_pasien': r.readNullable<String>('telepon_pasien'),
+                'lampiran_id': r.readNullable<String>('lampiran_id'),
+                'catatan_kasir': r.readNullable<String>('catatan_kasir'),
                 'usia_pasien': r.readNullable<int>('usia_pasien'),
                 'satuan_usia': r.read<String>('satuan_usia'),
                 'daftar_obat': jsonDecode(r.read<String>('daftar_obat_json')),
@@ -2409,40 +2509,181 @@ class AdapterLokalPos implements HttpClientAdapter {
                 'catatan_klinis': r.readNullable<String>('catatan_klinis'),
                 'status': r.read<String>('status'),
                 'alasan_penolakan': r.readNullable<String>('alasan_penolakan'),
-                'diverifikasi_pada': r.read<String>('diverifikasi_pada'),
+                'nama_apoteker': r.readNullable<String>('nama_apoteker'),
+                'dikirim_pada': r.readNullable<String>('dikirim_pada'),
+                'diverifikasi_pada': r.readNullable<String>('diverifikasi_pada'),
+                'penjualan_id': r.readNullable<int>('penjualan_id'),
+                'ditebus_pada': r.readNullable<String>('ditebus_pada'),
               })
           .toList()
     });
+  }
+
+  Future<ResponseBody> _handleTerimaResep(
+    int apotekId,
+    int userId,
+    Map<String, dynamic> body,
+  ) async {
+    final namaPasien = (body['nama_pasien']?.toString() ?? '').trim();
+    final telepon = body['telepon_pasien']?.toString().trim();
+    final lampiranId = (body['lampiran_id']?.toString() ?? '').trim();
+    final catatan = body['catatan_kasir']?.toString().trim();
+    if (namaPasien.length < 2) {
+      throw const GalatValidasiLokal('Nama pasien wajib diisi (minimal 2 karakter).');
+    }
+    if (lampiranId.isEmpty) {
+      throw const GalatValidasiLokal('Foto resep wajib diunggah.', kode: 'LAMPIRAN_WAJIB');
+    }
+    final noResep = await db.buatNomorUrut('RSP', waktu: _sekarang());
+    final nowIso = _sekarang().toIso8601String();
+    final id = await db.customInsert(
+      '''INSERT INTO resep_terverifikasi
+         (uuid, apotek_id, nomor_resep, nama_dokter, nama_pasien, telepon_pasien, lampiran_id, catatan_kasir,
+          daftar_obat_json, peringatan_ai_json, status, dikirim_oleh, dikirim_pada)
+         VALUES (?, ?, ?, NULL, ?, ?, ?, ?, '[]', '[]', 'menunggu_verifikasi', ?, ?)''',
+      variables: [
+        Variable.withString(_uuid.v4()),
+        Variable.withInt(apotekId),
+        Variable.withString(noResep),
+        Variable.withString(namaPasien),
+        (telepon == null || telepon.isEmpty) ? const Variable<String>(null) : Variable.withString(telepon),
+        Variable.withString(lampiranId),
+        (catatan == null || catatan.isEmpty) ? const Variable<String>(null) : Variable.withString(catatan),
+        Variable.withInt(userId),
+        Variable.withString(nowIso),
+      ],
+    );
+    await db.customInsert(
+      'INSERT INTO notifikasi (apotek_id, jenis, judul, isi, dibaca, dibuat_pada) VALUES (?, ?, ?, ?, 0, ?)',
+      variables: [
+        Variable.withInt(apotekId),
+        Variable.withString('resep_masuk'),
+        Variable.withString('Resep masuk baru ($noResep)'),
+        Variable.withString('Pasien $namaPasien menunggu pengkajian dan verifikasi Apoteker.'),
+        Variable.withString(nowIso),
+      ],
+    );
+    await db.catatAuditLokal(
+      apotekId: apotekId,
+      penggunaId: userId,
+      aksi: 'resep.terima',
+      entitas: 'resep_terverifikasi',
+      entitasId: '$id',
+      detail: {'nomor_resep': noResep, 'nama_pasien': namaPasien},
+    );
+    return _json({
+      'data': {
+        'id': id,
+        'nomor_resep': noResep,
+        'nama_pasien': namaPasien,
+        'telepon_pasien': (telepon == null || telepon.isEmpty) ? null : telepon,
+        'lampiran_id': lampiranId,
+        'catatan_kasir': (catatan == null || catatan.isEmpty) ? null : catatan,
+        'status': 'menunggu_verifikasi',
+        'dikirim_pada': nowIso,
+      }
+    }, 201);
   }
 
   Future<ResponseBody> _handleSimpanResep(
       int apotekId, int userId, Map<String, dynamic> bodyMentah,
       {required bool ditolak}) async {
     final body = validasiPayloadResep(bodyMentah, ditolak: ditolak);
-    final noResep = await db.buatNomorUrut('RSP', waktu: _sekarang());
+    final resepMasukId = body['resep_masuk_id'] as int?;
     final nowIso = _sekarang().toIso8601String();
-    final id = await db.customInsert(
-      '''INSERT INTO resep_terverifikasi
-         (uuid, apotek_id, nomor_resep, nama_dokter, nama_pasien, usia_pasien, satuan_usia, daftar_obat_json, peringatan_ai_json, catatan_klinis, status, alasan_penolakan, diverifikasi_oleh, diverifikasi_pada)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+    final statusBaru = ditolak ? 'ditolak' : 'siap_ditebus';
+    int id;
+    String noResep;
+
+    if (resepMasukId != null) {
+      final cek = await db.customSelect(
+        "SELECT id, nomor_resep FROM resep_terverifikasi WHERE id = ? AND apotek_id = ? AND status = 'menunggu_verifikasi'",
+        variables: [Variable.withInt(resepMasukId), Variable.withInt(apotekId)],
+      ).get();
+      if (cek.isEmpty) {
+        return _galat(409, 'STATUS_TIDAK_VALID', 'Resep masuk tidak ditemukan atau sudah diproses.');
+      }
+      id = resepMasukId;
+      noResep = cek.first.read<String>('nomor_resep');
+      await db.customStatement(
+        '''UPDATE resep_terverifikasi
+           SET nama_dokter = ?, sip_dokter = ?, tanggal_resep = ?, nama_pasien = ?,
+               usia_pasien = ?, satuan_usia = ?, daftar_obat_json = ?, peringatan_ai_json = ?,
+               catatan_klinis = ?, status = ?, alasan_penolakan = ?,
+               diverifikasi_oleh = ?, diverifikasi_pada = ?
+           WHERE id = ? AND apotek_id = ?''',
+        [
+          '${body['nama_dokter']}',
+          body['sip_dokter'],
+          body['tanggal_resep'] ?? _hariIni(),
+          '${body['nama_pasien']}',
+          body['usia_pasien'],
+          '${body['satuan_usia'] ?? 'tahun'}',
+          jsonEncode(body['daftar_obat']),
+          jsonEncode(body['peringatan_ai']),
+          body['catatan_klinis'],
+          statusBaru,
+          body['alasan_penolakan'],
+          userId,
+          nowIso,
+          id,
+          apotekId,
+        ],
+      );
+    } else {
+      noResep = await db.buatNomorUrut('RSP', waktu: _sekarang());
+      id = await db.customInsert(
+        '''INSERT INTO resep_terverifikasi
+           (uuid, apotek_id, nomor_resep, nama_dokter, sip_dokter, tanggal_resep, nama_pasien, usia_pasien, satuan_usia, daftar_obat_json, peringatan_ai_json, catatan_klinis, status, alasan_penolakan, diverifikasi_oleh, diverifikasi_pada)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+        variables: [
+          Variable.withString(_uuid.v4()),
+          Variable.withInt(apotekId),
+          Variable.withString(noResep),
+          Variable.withString('${body['nama_dokter']}'),
+          body['sip_dokter'] == null ? const Variable<String>(null) : Variable.withString('${body['sip_dokter']}'),
+          Variable.withString('${body['tanggal_resep'] ?? _hariIni()}'),
+          Variable.withString('${body['nama_pasien']}'),
+          body['usia_pasien'] == null ? const Variable<int>(null) : Variable.withInt((body['usia_pasien'] as num).toInt()),
+          Variable.withString('${body['satuan_usia'] ?? 'tahun'}'),
+          Variable.withString(jsonEncode(body['daftar_obat'])),
+          Variable.withString(jsonEncode(body['peringatan_ai'])),
+          body['catatan_klinis'] == null ? const Variable<String>(null) : Variable.withString('${body['catatan_klinis']}'),
+          Variable.withString(statusBaru),
+          body['alasan_penolakan'] == null ? const Variable<String>(null) : Variable.withString('${body['alasan_penolakan']}'),
+          Variable.withInt(userId),
+          Variable.withString(nowIso),
+        ],
+      );
+    }
+
+    await db.customInsert(
+      'INSERT INTO notifikasi (apotek_id, jenis, judul, isi, dibaca, dibuat_pada) VALUES (?, ?, ?, ?, 0, ?)',
       variables: [
-        Variable.withString(_uuid.v4()),
         Variable.withInt(apotekId),
-        Variable.withString(noResep),
-        Variable.withString('${body['nama_dokter']}'),
-        Variable.withString('${body['nama_pasien']}'),
-        body['usia_pasien'] == null ? const Variable<int>(null) : Variable.withInt((body['usia_pasien'] as num).toInt()),
-        Variable.withString('${body['satuan_usia'] ?? 'tahun'}'),
-        Variable.withString(jsonEncode(body['daftar_obat'])),
-        Variable.withString(jsonEncode(body['peringatan_ai'])),
-        body['catatan_klinis'] == null ? const Variable<String>(null) : Variable.withString('${body['catatan_klinis']}'),
-        Variable.withString(ditolak ? 'ditolak' : 'siap_ditebus'),
-        body['alasan_penolakan'] == null ? const Variable<String>(null) : Variable.withString('${body['alasan_penolakan']}'),
-        Variable.withInt(userId),
+        Variable.withString(ditolak ? 'resep_ditolak' : 'resep_siap'),
+        Variable.withString(ditolak ? 'Resep ditolak Apoteker ($noResep)' : 'Resep siap ditebus ($noResep)'),
+        Variable.withString(
+          ditolak
+              ? 'Resep pasien ${body['nama_pasien']} ditolak: ${body['alasan_penolakan']}'
+              : 'Resep atas nama ${body['nama_pasien']} sudah diverifikasi Apoteker dan siap ditebus di Kasir.',
+        ),
         Variable.withString(nowIso),
       ],
     );
-    return _json({'data': {'id': id, 'nomor_resep': noResep, 'status': ditolak ? 'ditolak' : 'siap_ditebus'}}, 201);
+    await db.catatAuditLokal(
+      apotekId: apotekId,
+      penggunaId: userId,
+      aksi: ditolak ? 'resep.tolak' : 'resep.verifikasi',
+      entitas: 'resep_terverifikasi',
+      entitasId: '$id',
+      detail: {
+        'nomor_resep': noResep,
+        'nama_pasien': body['nama_pasien'],
+        if (ditolak) 'alasan_penolakan': body['alasan_penolakan'],
+      },
+    );
+    return _json({'data': {'id': id, 'nomor_resep': noResep, 'status': statusBaru}}, 201);
   }
 
   Future<ResponseBody> _handleRingkasan(int apotekId) async {
@@ -4318,7 +4559,8 @@ class AdapterLokalPos implements HttpClientAdapter {
       }
     }
 
-    if (jenis != 'faktur' && jenis != 'bukti_pengurangan' && jenis != 'qris') {
+    const jenisValid = {'faktur', 'bukti_pengurangan', 'qris', 'resep', 'nota_beban'};
+    if (!jenisValid.contains(jenis)) {
       return _galat(400, 'VALIDASI_GAGAL', 'Jenis lampiran tidak valid.');
     }
     if (bytes.isEmpty) {

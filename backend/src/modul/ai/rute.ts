@@ -360,10 +360,20 @@ PERTANYAAN (${u.peran}): ${pertanyaan}`;
     },
   );
 
-  // 4. Resep Terverifikasi Apoteker -> Antrean Siap Tebus di Kasir POS
+  // 4. Resep Masuk (Kasir) & Resep Terverifikasi (Apoteker) -> Antrean Siap Tebus di Kasir POS
+  const skemaTerimaResep = z.object({
+    nama_pasien: z.string().trim().min(2).max(160),
+    telepon_pasien: z.string().trim().max(30).optional().nullable(),
+    lampiran_id: z.string().uuid('Foto resep wajib diunggah.'),
+    catatan_kasir: z.string().trim().max(500).optional().nullable(),
+  });
+
   const skemaVerifikasiResep = z.object({
+    resep_masuk_id: z.number().int().positive().optional().nullable(),
     nomor_resep: z.string().trim().max(60).optional(),
     nama_dokter: z.string().trim().min(1).max(160),
+    sip_dokter: z.string().trim().max(80).optional().nullable(),
+    tanggal_resep: z.string().trim().max(20).optional().nullable(),
     nama_pasien: z.string().trim().min(1).max(160),
     usia_pasien: zUsia.nullable().optional(),
     satuan_usia: zSatuanUsia.optional().default('tahun'),
@@ -383,12 +393,110 @@ PERTANYAAN (${u.peran}): ${pertanyaan}`;
   });
 
   const skemaDaftarResepQuery = z.object({
-    status: z.enum(['siap_ditebus', 'ditebus', 'ditolak', 'batal']).optional(),
+    status: z
+      .enum(['menunggu_verifikasi', 'siap_ditebus', 'ditebus', 'ditolak', 'batal'])
+      .optional(),
   });
 
-  const skemaTolakResep = skemaVerifikasiResep.extend({
+  const skemaTolakResep = z.object({
+    resep_masuk_id: z.number().int().positive().optional().nullable(),
+    nomor_resep: z.string().trim().max(60).optional(),
+    nama_dokter: z.string().trim().max(160).optional().default('-'),
+    nama_pasien: z.string().trim().min(1).max(160),
+    daftar_obat: z
+      .array(
+        z.object({
+          barang_id: z.number().int().positive().nullable().optional(),
+          nama: z.string().trim().min(1).max(200),
+          dosis: z.string().trim().max(160).optional().default('Sesuai anjuran dokter'),
+          jumlah: z.string().trim().max(60).optional().default('1'),
+        }),
+      )
+      .optional()
+      .default([]),
+    peringatan_ai: z.array(z.record(z.unknown())).optional().default([]),
+    catatan_klinis: z.string().trim().max(1000).optional().nullable(),
     alasan_penolakan: zAlasan,
   });
+
+  app.post(
+    '/resep-terverifikasi/terima',
+    { preHandler: [autentikasi, izinkanPeran(['kasir', 'apa', 'pemilik'])] },
+    async (request, reply) => {
+      const body = validasiZod(skemaTerimaResep, request.body);
+      const u = request.pengguna!;
+      const hariIni = Jam.hariIniWib();
+      const waktuIso = Jam.sekarang().toISO()!;
+
+      const data = await withApotek(u.apotekId, async (client) => {
+        const nomorResep = await buatNomorDokumen(client, u.apotekId, 'RSP', hariIni);
+        const ins = await client.query<{
+          id: string;
+          nomor_resep: string;
+          nama_pasien: string;
+          telepon_pasien: string | null;
+          lampiran_id: string | null;
+          catatan_kasir: string | null;
+          status: string;
+          dikirim_pada: Date;
+        }>(
+          `INSERT INTO resep_terverifikasi
+            (apotek_id, nomor_resep, nama_dokter, nama_pasien, telepon_pasien, lampiran_id, catatan_kasir,
+             daftar_obat, peringatan_ai, status, dikirim_oleh, dikirim_pada)
+           VALUES ($1, $2, NULL, $3, $4, $5, $6, '[]'::jsonb, '[]'::jsonb, 'menunggu_verifikasi', $7, $8)
+           RETURNING id, nomor_resep, nama_pasien, telepon_pasien, lampiran_id, catatan_kasir, status, dikirim_pada`,
+          [
+            u.apotekId,
+            nomorResep,
+            body.nama_pasien,
+            body.telepon_pasien ?? null,
+            body.lampiran_id,
+            body.catatan_kasir ?? null,
+            u.id,
+            waktuIso,
+          ],
+        );
+
+        const row = ins.rows[0]!;
+        await client.query(
+          `INSERT INTO notifikasi (apotek_id, jenis, judul, isi, peran_tujuan, dibuat_pada)
+           VALUES ($1, 'resep_masuk', $2, $3, 'apa', $4)`,
+          [
+            u.apotekId,
+            `Resep masuk baru (${row.nomor_resep})`,
+            `Pasien ${row.nama_pasien} menunggu pengkajian dan verifikasi Apoteker.`,
+            waktuIso,
+          ],
+        ).catch(() => {});
+
+        await catatAudit(client, {
+          apotekId: u.apotekId,
+          penggunaId: u.id,
+          aksi: 'resep.terima',
+          entitas: 'resep_terverifikasi',
+          entitasId: Number(row.id),
+          hasil: 'berhasil',
+          detail: {
+            nomor_resep: row.nomor_resep,
+            nama_pasien: row.nama_pasien,
+          },
+        });
+
+        return {
+          id: Number(row.id),
+          nomor_resep: row.nomor_resep,
+          nama_pasien: row.nama_pasien,
+          telepon_pasien: row.telepon_pasien,
+          lampiran_id: row.lampiran_id,
+          catatan_kasir: row.catatan_kasir,
+          status: row.status,
+          dikirim_pada: Jam.keIsoWib(row.dikirim_pada),
+        };
+      });
+
+      return reply.status(201).send({ data });
+    },
+  );
 
   const skemaIdResepParam = z.object({ id: z.coerce.number().int().positive() });
 
@@ -418,12 +526,7 @@ PERTANYAAN (${u.peran}): ${pertanyaan}`;
       const waktuIso = Jam.sekarang().toISO()!;
 
       const data = await withApotek(u.apotekId, async (client) => {
-        const nomorResep =
-          body.nomor_resep && body.nomor_resep.length > 0
-            ? body.nomor_resep
-            : await buatNomorDokumen(client, u.apotekId, 'RSP', hariIni);
-
-        const ins = await client.query<{
+        let row: {
           id: string;
           nomor_resep: string;
           nama_dokter: string;
@@ -433,27 +536,83 @@ PERTANYAAN (${u.peran}): ${pertanyaan}`;
           catatan_klinis: string | null;
           status: string;
           diverifikasi_pada: Date;
-        }>(
-          `INSERT INTO resep_terverifikasi
-            (apotek_id, nomor_resep, nama_dokter, nama_pasien, usia_pasien, satuan_usia, daftar_obat, peringatan_ai, catatan_klinis, status, diverifikasi_oleh, diverifikasi_pada)
-           VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9, 'siap_ditebus', $10, $11)
-           RETURNING id, nomor_resep, nama_dokter, nama_pasien, usia_pasien, satuan_usia, daftar_obat, peringatan_ai, catatan_klinis, status, diverifikasi_pada`,
+        };
+
+        if (body.resep_masuk_id) {
+          const upd = await client.query<typeof row>(
+            `UPDATE resep_terverifikasi
+             SET nama_dokter = $1,
+                 sip_dokter = $2,
+                 tanggal_resep = $3,
+                 nama_pasien = $4,
+                 usia_pasien = $5,
+                 satuan_usia = $6,
+                 daftar_obat = $7::jsonb,
+                 peringatan_ai = $8::jsonb,
+                 catatan_klinis = $9,
+                 status = 'siap_ditebus',
+                 diverifikasi_oleh = $10,
+                 diverifikasi_pada = $11
+             WHERE id = $12 AND status = 'menunggu_verifikasi'
+             RETURNING id, nomor_resep, nama_dokter, nama_pasien, daftar_obat, peringatan_ai, catatan_klinis, status, diverifikasi_pada`,
+            [
+              body.nama_dokter,
+              body.sip_dokter ?? null,
+              body.tanggal_resep ?? hariIni,
+              body.nama_pasien,
+              body.usia_pasien ?? null,
+              body.satuan_usia ?? 'tahun',
+              JSON.stringify(body.daftar_obat),
+              JSON.stringify(body.peringatan_ai),
+              body.catatan_klinis ?? null,
+              u.id,
+              waktuIso,
+              body.resep_masuk_id,
+            ],
+          );
+          if (upd.rowCount === 0) throw new GalatAplikasi('STATUS_TIDAK_VALID');
+          row = upd.rows[0]!;
+        } else {
+          const nomorResep =
+            body.nomor_resep && body.nomor_resep.length > 0
+              ? body.nomor_resep
+              : await buatNomorDokumen(client, u.apotekId, 'RSP', hariIni);
+
+          const ins = await client.query<typeof row>(
+            `INSERT INTO resep_terverifikasi
+              (apotek_id, nomor_resep, nama_dokter, sip_dokter, tanggal_resep, nama_pasien, usia_pasien, satuan_usia, daftar_obat, peringatan_ai, catatan_klinis, status, diverifikasi_oleh, diverifikasi_pada)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb, $11, 'siap_ditebus', $12, $13)
+             RETURNING id, nomor_resep, nama_dokter, nama_pasien, daftar_obat, peringatan_ai, catatan_klinis, status, diverifikasi_pada`,
+            [
+              u.apotekId,
+              nomorResep,
+              body.nama_dokter,
+              body.sip_dokter ?? null,
+              body.tanggal_resep ?? hariIni,
+              body.nama_pasien,
+              body.usia_pasien ?? null,
+              body.satuan_usia ?? 'tahun',
+              JSON.stringify(body.daftar_obat),
+              JSON.stringify(body.peringatan_ai),
+              body.catatan_klinis ?? null,
+              u.id,
+              waktuIso,
+            ],
+          );
+          row = ins.rows[0]!;
+        }
+
+        await client.query(
+          `INSERT INTO notifikasi (apotek_id, jenis, judul, isi, peran_tujuan, dibuat_pada)
+           VALUES ($1, 'resep_siap', $2, $3, 'kasir', $4)`,
           [
             u.apotekId,
-            nomorResep,
-            body.nama_dokter,
-            body.nama_pasien,
-            body.usia_pasien ?? null,
-            body.satuan_usia ?? 'tahun',
-            JSON.stringify(body.daftar_obat),
-            JSON.stringify(body.peringatan_ai),
-            body.catatan_klinis ?? null,
-            u.id,
+            `Resep siap ditebus (${row.nomor_resep})`,
+            `Resep atas nama ${row.nama_pasien} sudah diverifikasi Apoteker dan siap ditebus di Kasir.`,
             waktuIso,
           ],
-        );
+        ).catch(() => {});
 
-        const row = ins.rows[0]!;
         await catatAudit(client, {
           apotekId: u.apotekId,
           penggunaId: u.id,
@@ -496,15 +655,10 @@ PERTANYAAN (${u.peran}): ${pertanyaan}`;
       const waktuIso = Jam.sekarang().toISO()!;
 
       const data = await withApotek(u.apotekId, async (client) => {
-        const nomorResep =
-          body.nomor_resep && body.nomor_resep.length > 0
-            ? body.nomor_resep
-            : await buatNomorDokumen(client, u.apotekId, 'RSP', hariIni);
-
-        const ins = await client.query<{
+        let row: {
           id: string;
           nomor_resep: string;
-          nama_dokter: string;
+          nama_dokter: string | null;
           nama_pasien: string;
           daftar_obat: unknown;
           peringatan_ai: unknown;
@@ -512,26 +666,75 @@ PERTANYAAN (${u.peran}): ${pertanyaan}`;
           status: string;
           alasan_penolakan: string;
           ditolak_pada: Date;
-        }>(
-          `INSERT INTO resep_terverifikasi
-            (apotek_id, nomor_resep, nama_dokter, nama_pasien, daftar_obat, peringatan_ai, catatan_klinis, status, alasan_penolakan, diverifikasi_oleh, diverifikasi_pada, ditolak_pada)
-           VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, 'ditolak', $8, $9, $10, $10)
-           RETURNING id, nomor_resep, nama_dokter, nama_pasien, daftar_obat, peringatan_ai, catatan_klinis, status, alasan_penolakan, ditolak_pada`,
+        };
+
+        if (body.resep_masuk_id) {
+          const upd = await client.query<typeof row>(
+            `UPDATE resep_terverifikasi
+             SET nama_dokter = COALESCE(NULLIF($1, '-'), nama_dokter, '-'),
+                 nama_pasien = $2,
+                 daftar_obat = $3::jsonb,
+                 peringatan_ai = $4::jsonb,
+                 catatan_klinis = $5,
+                 status = 'ditolak',
+                 alasan_penolakan = $6,
+                 diverifikasi_oleh = $7,
+                 diverifikasi_pada = $8,
+                 ditolak_pada = $8
+             WHERE id = $9 AND status = 'menunggu_verifikasi'
+             RETURNING id, nomor_resep, nama_dokter, nama_pasien, daftar_obat, peringatan_ai, catatan_klinis, status, alasan_penolakan, ditolak_pada`,
+            [
+              body.nama_dokter ?? '-',
+              body.nama_pasien,
+              JSON.stringify(body.daftar_obat ?? []),
+              JSON.stringify(body.peringatan_ai ?? []),
+              body.catatan_klinis ?? null,
+              body.alasan_penolakan,
+              u.id,
+              waktuIso,
+              body.resep_masuk_id,
+            ],
+          );
+          if (upd.rowCount === 0) throw new GalatAplikasi('STATUS_TIDAK_VALID');
+          row = upd.rows[0]!;
+        } else {
+          const nomorResep =
+            body.nomor_resep && body.nomor_resep.length > 0
+              ? body.nomor_resep
+              : await buatNomorDokumen(client, u.apotekId, 'RSP', hariIni);
+
+          const ins = await client.query<typeof row>(
+            `INSERT INTO resep_terverifikasi
+              (apotek_id, nomor_resep, nama_dokter, nama_pasien, daftar_obat, peringatan_ai, catatan_klinis, status, alasan_penolakan, diverifikasi_oleh, diverifikasi_pada, ditolak_pada)
+             VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, 'ditolak', $8, $9, $10, $10)
+             RETURNING id, nomor_resep, nama_dokter, nama_pasien, daftar_obat, peringatan_ai, catatan_klinis, status, alasan_penolakan, ditolak_pada`,
+            [
+              u.apotekId,
+              nomorResep,
+              body.nama_dokter ?? '-',
+              body.nama_pasien,
+              JSON.stringify(body.daftar_obat ?? []),
+              JSON.stringify(body.peringatan_ai ?? []),
+              body.catatan_klinis ?? null,
+              body.alasan_penolakan,
+              u.id,
+              waktuIso,
+            ],
+          );
+          row = ins.rows[0]!;
+        }
+
+        await client.query(
+          `INSERT INTO notifikasi (apotek_id, jenis, judul, isi, peran_tujuan, dibuat_pada)
+           VALUES ($1, 'resep_ditolak', $2, $3, 'kasir', $4)`,
           [
             u.apotekId,
-            nomorResep,
-            body.nama_dokter,
-            body.nama_pasien,
-            JSON.stringify(body.daftar_obat),
-            JSON.stringify(body.peringatan_ai),
-            body.catatan_klinis ?? null,
-            body.alasan_penolakan,
-            u.id,
+            `Resep ditolak Apoteker (${row.nomor_resep})`,
+            `Resep pasien ${row.nama_pasien} ditolak: ${row.alasan_penolakan}`,
             waktuIso,
           ],
-        );
+        ).catch(() => {});
 
-        const row = ins.rows[0]!;
         await catatAudit(client, {
           apotekId: u.apotekId,
           penggunaId: u.id,
@@ -580,27 +783,34 @@ PERTANYAAN (${u.peran}): ${pertanyaan}`;
         const res = await client.query<{
           id: string;
           nomor_resep: string;
-          nama_dokter: string;
+          nama_dokter: string | null;
+          sip_dokter: string | null;
+          tanggal_resep: Date | string | null;
           nama_pasien: string;
+          telepon_pasien: string | null;
+          lampiran_id: string | null;
+          catatan_kasir: string | null;
           daftar_obat: unknown;
           peringatan_ai: unknown;
           catatan_klinis: string | null;
           status: string;
           alasan_penolakan: string | null;
-          nama_apoteker: string;
-          diverifikasi_pada: Date;
+          nama_apoteker: string | null;
+          dikirim_pada: Date | null;
+          diverifikasi_pada: Date | null;
           penjualan_id: string | null;
           ditebus_pada: Date | null;
           ditolak_pada: Date | null;
         }>(
-          `SELECT r.id, r.nomor_resep, r.nama_dokter, r.nama_pasien, r.daftar_obat,
-                  r.peringatan_ai, r.catatan_klinis, r.status, r.alasan_penolakan,
-                  p.nama_lengkap AS nama_apoteker, r.diverifikasi_pada,
+          `SELECT r.id, r.nomor_resep, r.nama_dokter, r.sip_dokter, r.tanggal_resep,
+                  r.nama_pasien, r.telepon_pasien, r.lampiran_id, r.catatan_kasir,
+                  r.daftar_obat, r.peringatan_ai, r.catatan_klinis, r.status, r.alasan_penolakan,
+                  p.nama_lengkap AS nama_apoteker, r.dikirim_pada, r.diverifikasi_pada,
                   r.penjualan_id, r.ditebus_pada, r.ditolak_pada
            FROM resep_terverifikasi r
-           JOIN pengguna p ON p.id = r.diverifikasi_oleh
+           LEFT JOIN pengguna p ON p.id = r.diverifikasi_oleh
            ${whereSql}
-           ORDER BY r.diverifikasi_pada DESC, r.id DESC
+           ORDER BY COALESCE(r.diverifikasi_pada, r.dikirim_pada) DESC, r.id DESC
            LIMIT 50`,
           params,
         );
@@ -608,15 +818,21 @@ PERTANYAAN (${u.peran}): ${pertanyaan}`;
         return res.rows.map((r) => ({
           id: Number(r.id),
           nomor_resep: r.nomor_resep,
-          nama_dokter: r.nama_dokter,
+          nama_dokter: r.nama_dokter ?? '',
+          sip_dokter: r.sip_dokter,
+          tanggal_resep: r.tanggal_resep ? Jam.keTanggalWib(r.tanggal_resep) : null,
           nama_pasien: r.nama_pasien,
+          telepon_pasien: r.telepon_pasien,
+          lampiran_id: r.lampiran_id,
+          catatan_kasir: r.catatan_kasir,
           daftar_obat: r.daftar_obat,
           peringatan_ai: r.peringatan_ai,
           catatan_klinis: r.catatan_klinis,
           status: r.status,
           alasan_penolakan: r.alasan_penolakan,
           nama_apoteker: r.nama_apoteker,
-          diverifikasi_pada: Jam.keIsoWib(r.diverifikasi_pada),
+          dikirim_pada: r.dikirim_pada ? Jam.keIsoWib(r.dikirim_pada) : null,
+          diverifikasi_pada: r.diverifikasi_pada ? Jam.keIsoWib(r.diverifikasi_pada) : null,
           penjualan_id: r.penjualan_id ? Number(r.penjualan_id) : null,
           ditebus_pada: r.ditebus_pada ? Jam.keIsoWib(r.ditebus_pada) : null,
           ditolak_pada: r.ditolak_pada ? Jam.keIsoWib(r.ditolak_pada) : null,

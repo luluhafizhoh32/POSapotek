@@ -25,9 +25,11 @@ Map<String, dynamic> validasiPayloadResep(
   Map<String, dynamic> body, {
   required bool ditolak,
 }) {
-  final dokter = (body['nama_dokter']?.toString() ?? '').trim();
+  final resepMasukId = (body['resep_masuk_id'] as num?)?.toInt();
+  final dokterRaw = (body['nama_dokter']?.toString() ?? '').trim();
+  final dokter = (ditolak && resepMasukId != null && dokterRaw.isEmpty) ? '-' : dokterRaw;
   final pasien = (body['nama_pasien']?.toString() ?? '').trim();
-  if (dokter.length < 2) {
+  if (!(ditolak && resepMasukId != null) && dokter.length < 2) {
     throw const GalatValidasiLokal('Nama dokter wajib diisi (minimal 2 karakter).');
   }
   if (pasien.length < 2) {
@@ -35,27 +37,29 @@ Map<String, dynamic> validasiPayloadResep(
   }
 
   final obatRaw = body['daftar_obat'];
-  if (obatRaw is! List || obatRaw.isEmpty) {
+  if (!(ditolak && resepMasukId != null) && (obatRaw is! List || obatRaw.isEmpty)) {
     throw const GalatValidasiLokal('daftar_obat wajib berupa daftar objek dan minimal 1 obat.');
   }
   final daftarObat = <Map<String, dynamic>>[];
-  for (final item in obatRaw) {
-    if (item is! Map) {
-      throw const GalatValidasiLokal(
-        'Setiap elemen daftar_obat wajib berupa objek {nama, dosis, jumlah}, bukan teks polos.',
-      );
+  if (obatRaw is List) {
+    for (final item in obatRaw) {
+      if (item is! Map) {
+        throw const GalatValidasiLokal(
+          'Setiap elemen daftar_obat wajib berupa objek {nama, dosis, jumlah}, bukan teks polos.',
+        );
+      }
+      final nama = (item['nama']?.toString() ?? '').trim();
+      if (nama.isEmpty) {
+        throw const GalatValidasiLokal('Nama obat pada daftar_obat wajib diisi.');
+      }
+      daftarObat.add({
+        if (item['barang_id'] != null)
+          'barang_id': (item['barang_id'] as num).toInt(),
+        'nama': nama,
+        'dosis': (item['dosis']?.toString() ?? item['aturan_pakai']?.toString() ?? 'Sesuai anjuran dokter').trim(),
+        'jumlah': (item['jumlah']?.toString() ?? '1').trim(),
+      });
     }
-    final nama = (item['nama']?.toString() ?? '').trim();
-    if (nama.isEmpty) {
-      throw const GalatValidasiLokal('Nama obat pada daftar_obat wajib diisi.');
-    }
-    daftarObat.add({
-      if (item['barang_id'] != null)
-        'barang_id': (item['barang_id'] as num).toInt(),
-      'nama': nama,
-      'dosis': (item['dosis']?.toString() ?? item['aturan_pakai']?.toString() ?? 'Sesuai anjuran dokter').trim(),
-      'jumlah': (item['jumlah']?.toString() ?? '1').trim(),
-    });
   }
 
   final perRaw = body['peringatan_ai'];
@@ -90,7 +94,10 @@ Map<String, dynamic> validasiPayloadResep(
   }
 
   return {
+    'resep_masuk_id': resepMasukId,
     'nama_dokter': dokter,
+    'sip_dokter': body['sip_dokter']?.toString().trim(),
+    'tanggal_resep': body['tanggal_resep']?.toString().trim(),
     'nama_pasien': pasien,
     'usia_pasien': usia,
     'satuan_usia': (body['satuan_usia']?.toString() ?? 'tahun') == 'bulan' ? 'bulan' : 'tahun',
@@ -129,28 +136,7 @@ Map<String, dynamic> validasiPayloadPenjualan(Map<String, dynamic> body) {
     throw GalatValidasiLokal('Metode pembayaran tidak dikenal: $cara.');
   }
 
-  Map<String, dynamic>? resepObj;
-  if (body['resep'] is Map) {
-    final r = body['resep'] as Map;
-    final no = (r['nomor_resep']?.toString() ?? '').trim();
-    final pas = (r['nama_pasien']?.toString() ?? '').trim();
-    final dok = (r['nama_dokter']?.toString() ?? '').trim();
-    if (no.isNotEmpty) {
-      resepObj = {
-        'nomor_resep': no,
-        'nama_pasien': pas.isEmpty ? 'Pasien Resep' : pas,
-        'nama_dokter': dok.isEmpty ? 'Dokter Penulis Resep' : dok,
-        if (r['tanggal_resep'] != null) 'tanggal_resep': '${r['tanggal_resep']}',
-      };
-    }
-  } else if (body['resep_nomor'] != null &&
-      body['resep_nomor'].toString().trim().isNotEmpty) {
-    resepObj = {
-      'nomor_resep': body['resep_nomor'].toString().trim(),
-      'nama_pasien': (body['resep_pasien']?.toString() ?? 'Pasien Resep').trim(),
-      'nama_dokter': (body['resep_dokter']?.toString() ?? 'Dokter Penulis Resep').trim(),
-    };
-  }
+  final resepVerifId = (body['resep_terverifikasi_id'] as num?)?.toInt();
 
   return {
     'baris': baris,
@@ -163,7 +149,8 @@ Map<String, dynamic> validasiPayloadPenjualan(Map<String, dynamic> body) {
     if (body['versi_alokasi'] != null &&
         body['versi_alokasi'].toString().trim().isNotEmpty)
       'versi_alokasi': body['versi_alokasi'].toString().trim(),
-    'resep': resepObj,
+    if (resepVerifId != null && resepVerifId > 0)
+      'resep_terverifikasi_id': resepVerifId,
   };
 }
 

@@ -25,7 +25,8 @@ class MesinLokalDb extends GeneratedDatabase {
   /// - v3: pajak PKP/PPh Final, pemasok.status_pkp, 5 akun pajak COA, format resep terstruktur
   /// - v4: riwayat tarif_pajak dinamis + snapshot tarif pada penjualan & penerimaan
   /// - v5: buku besar mutasi_stok append-only, backfill migrasi_saldo, wajib_pindai_batch & perlu_cek_opname
-  static const int versiSkemaSaatIni = 5;
+  /// - v6: alur resep masuk (menunggu_verifikasi), lampiran resep/nota_beban, SP-Penerimaan, cara bayar faktur, pengeluaran_lain
+  static const int versiSkemaSaatIni = 6;
 
   /// Catatan hasil migrasi/pemeriksaan skema terakhir untuk diagnostik & log.
   final List<String> logMigrasi = [];
@@ -160,7 +161,7 @@ class MesinLokalDb extends GeneratedDatabase {
       '''CREATE TABLE IF NOT EXISTS lampiran (
         id TEXT PRIMARY KEY,
         apotek_id INTEGER NOT NULL,
-        jenis TEXT NOT NULL CHECK (jenis IN ('faktur','bukti_pengurangan','qris')),
+        jenis TEXT NOT NULL CHECK (jenis IN ('faktur','bukti_pengurangan','qris','resep','nota_beban')),
         nama_berkas TEXT NOT NULL,
         tipe_mime TEXT NOT NULL,
         data_base64 TEXT NOT NULL,
@@ -216,17 +217,24 @@ class MesinLokalDb extends GeneratedDatabase {
         uuid TEXT NOT NULL UNIQUE,
         apotek_id INTEGER NOT NULL,
         nomor_resep TEXT NOT NULL,
-        nama_dokter TEXT NOT NULL,
+        nama_dokter TEXT,
+        sip_dokter TEXT,
+        tanggal_resep TEXT,
         nama_pasien TEXT NOT NULL,
+        telepon_pasien TEXT,
         usia_pasien INTEGER CHECK (usia_pasien IS NULL OR (usia_pasien BETWEEN 0 AND 120)),
         satuan_usia TEXT NOT NULL DEFAULT 'tahun' CHECK (satuan_usia IN ('tahun','bulan')),
-        daftar_obat_json TEXT NOT NULL,
+        daftar_obat_json TEXT NOT NULL DEFAULT '[]',
         peringatan_ai_json TEXT NOT NULL DEFAULT '[]',
         catatan_klinis TEXT,
-        status TEXT NOT NULL CHECK (status IN ('siap_ditebus','ditebus','ditolak','batal')),
+        catatan_kasir TEXT,
+        lampiran_id TEXT,
+        status TEXT NOT NULL CHECK (status IN ('menunggu_verifikasi','siap_ditebus','ditebus','ditolak','batal')),
         alasan_penolakan TEXT,
-        diverifikasi_oleh INTEGER NOT NULL,
-        diverifikasi_pada TEXT NOT NULL,
+        dikirim_oleh INTEGER,
+        dikirim_pada TEXT,
+        diverifikasi_oleh INTEGER,
+        diverifikasi_pada TEXT,
         ditebus_pada TEXT,
         penjualan_id INTEGER
       )''',
@@ -237,8 +245,12 @@ class MesinLokalDb extends GeneratedDatabase {
         nomor TEXT NOT NULL UNIQUE,
         kunci_idempoten TEXT NOT NULL UNIQUE,
         pemasok_id INTEGER NOT NULL,
+        surat_pesanan_id INTEGER,
         nomor_faktur TEXT NOT NULL,
         tanggal_faktur TEXT NOT NULL,
+        cara_bayar TEXT NOT NULL DEFAULT 'tempo',
+        jatuh_tempo TEXT,
+        referensi_pembayaran TEXT,
         waktu TEXT NOT NULL,
         total INTEGER NOT NULL CHECK (total >= 0),
         ppn_masukan INTEGER NOT NULL DEFAULT 0,
@@ -345,6 +357,7 @@ class MesinLokalDb extends GeneratedDatabase {
         pemasok_id INTEGER NOT NULL,
         penerimaan_id INTEGER NOT NULL,
         nomor_faktur TEXT NOT NULL,
+        tanggal_faktur TEXT,
         total INTEGER NOT NULL,
         terbayar INTEGER NOT NULL DEFAULT 0,
         status TEXT NOT NULL DEFAULT 'belum_lunas',
@@ -355,8 +368,27 @@ class MesinLokalDb extends GeneratedDatabase {
         apotek_id INTEGER NOT NULL,
         nomor TEXT NOT NULL UNIQUE,
         pemasok_id INTEGER NOT NULL,
+        golongan TEXT NOT NULL DEFAULT 'umum',
+        catatan TEXT,
         status TEXT NOT NULL DEFAULT 'menunggu_ttd',
         daftar_item_json TEXT NOT NULL,
+        dibuat_oleh INTEGER,
+        ditandatangani_oleh INTEGER,
+        ditandatangani_pada TEXT,
+        dibagikan_pada TEXT,
+        dibuat_pada TEXT NOT NULL
+      )''',
+      '''CREATE TABLE IF NOT EXISTS pengeluaran_lain (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        apotek_id INTEGER NOT NULL,
+        tanggal TEXT NOT NULL,
+        kategori_akun_kode TEXT NOT NULL,
+        jumlah INTEGER NOT NULL CHECK (jumlah > 0),
+        akun_bayar_kode TEXT NOT NULL,
+        keterangan TEXT NOT NULL,
+        lampiran_id TEXT,
+        jurnal_id INTEGER,
+        dibuat_oleh INTEGER NOT NULL,
         dibuat_pada TEXT NOT NULL
       )''',
       '''CREATE TABLE IF NOT EXISTS notifikasi (
@@ -454,6 +486,7 @@ class MesinLokalDb extends GeneratedDatabase {
 
   Future<void> _migrasiV2QrisRekening() async {
     await _bangunUlangLampiranJikaPerlu();
+    await _bangunUlangResepJikaPerlu();
   }
 
   Future<void> _migrasiV3PajakPemasok() async {
@@ -790,21 +823,25 @@ class MesinLokalDb extends GeneratedDatabase {
     return hasil;
   }
 
-  /// Bangun ulang tabel `lampiran` di dalam transaksi jika CHECK constraint lama belum mengizinkan 'qris'.
+  /// Bangun ulang tabel `lampiran` di dalam transaksi jika CHECK constraint lama belum mengizinkan 'qris', 'resep', dan 'nota_beban'.
   Future<void> _bangunUlangLampiranJikaPerlu() async {
     final rows = await customSelect(
       "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'lampiran'",
     ).get();
     if (rows.isEmpty) return;
     final sqlLama = rows.first.readNullable<String>('sql') ?? '';
-    if (sqlLama.contains("'qris'")) return;
+    if (sqlLama.contains("'qris'") &&
+        sqlLama.contains("'resep'") &&
+        sqlLama.contains("'nota_beban'")) {
+      return;
+    }
 
     await transaction(() async {
       await customStatement('DROP TABLE IF EXISTS lampiran_migrasi_baru');
       await customStatement('''CREATE TABLE lampiran_migrasi_baru (
         id TEXT PRIMARY KEY,
         apotek_id INTEGER NOT NULL,
-        jenis TEXT NOT NULL CHECK (jenis IN ('faktur','bukti_pengurangan','qris')),
+        jenis TEXT NOT NULL CHECK (jenis IN ('faktur','bukti_pengurangan','qris','resep','nota_beban')),
         nama_berkas TEXT NOT NULL,
         tipe_mime TEXT NOT NULL,
         data_base64 TEXT NOT NULL,
@@ -817,7 +854,87 @@ class MesinLokalDb extends GeneratedDatabase {
       await customStatement('DROP TABLE lampiran');
       await customStatement('ALTER TABLE lampiran_migrasi_baru RENAME TO lampiran');
     });
-    await _catatLogMigrasi("Tabel 'lampiran' dibangun ulang agar mendukung jenis 'qris' (data lama dipertahankan).");
+    await _catatLogMigrasi("Tabel 'lampiran' dibangun ulang agar mendukung jenis 'qris', 'resep', dan 'nota_beban'.");
+  }
+
+  /// Bangun ulang tabel `resep_terverifikasi` jika CHECK constraint lama belum mendukung 'menunggu_verifikasi'.
+  Future<void> _bangunUlangResepJikaPerlu() async {
+    final rows = await customSelect(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'resep_terverifikasi'",
+    ).get();
+    if (rows.isEmpty) return;
+    final sqlLama = rows.first.readNullable<String>('sql') ?? '';
+    if (sqlLama.contains("'menunggu_verifikasi'")) return;
+
+    await transaction(() async {
+      await customStatement('DROP TABLE IF EXISTS resep_migrasi_baru');
+      await customStatement('''CREATE TABLE resep_migrasi_baru (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        uuid TEXT NOT NULL UNIQUE,
+        apotek_id INTEGER NOT NULL,
+        nomor_resep TEXT NOT NULL,
+        nama_dokter TEXT,
+        sip_dokter TEXT,
+        tanggal_resep TEXT,
+        nama_pasien TEXT NOT NULL,
+        telepon_pasien TEXT,
+        usia_pasien INTEGER CHECK (usia_pasien IS NULL OR (usia_pasien BETWEEN 0 AND 120)),
+        satuan_usia TEXT NOT NULL DEFAULT 'tahun' CHECK (satuan_usia IN ('tahun','bulan')),
+        daftar_obat_json TEXT NOT NULL DEFAULT '[]',
+        peringatan_ai_json TEXT NOT NULL DEFAULT '[]',
+        catatan_klinis TEXT,
+        catatan_kasir TEXT,
+        lampiran_id TEXT,
+        status TEXT NOT NULL CHECK (status IN ('menunggu_verifikasi','siap_ditebus','ditebus','ditolak','batal')),
+        alasan_penolakan TEXT,
+        dikirim_oleh INTEGER,
+        dikirim_pada TEXT,
+        diverifikasi_oleh INTEGER,
+        diverifikasi_pada TEXT,
+        ditebus_pada TEXT,
+        penjualan_id INTEGER
+      )''');
+      await customStatement('''INSERT INTO resep_migrasi_baru
+        (id, uuid, apotek_id, nomor_resep, nama_dokter, nama_pasien, usia_pasien, satuan_usia,
+         daftar_obat_json, peringatan_ai_json, catatan_klinis, status, alasan_penolakan,
+         diverifikasi_oleh, diverifikasi_pada, ditebus_pada, penjualan_id)
+        SELECT id, uuid, apotek_id, nomor_resep, nama_dokter, nama_pasien, usia_pasien, satuan_usia,
+               daftar_obat_json, peringatan_ai_json, catatan_klinis, status, alasan_penolakan,
+               diverifikasi_oleh, diverifikasi_pada, ditebus_pada, penjualan_id
+        FROM resep_terverifikasi''');
+      await customStatement('DROP TABLE resep_terverifikasi');
+      await customStatement('ALTER TABLE resep_migrasi_baru RENAME TO resep_terverifikasi');
+    });
+    await _catatLogMigrasi("Tabel 'resep_terverifikasi' dibangun ulang untuk mendukung alur resep masuk (menunggu_verifikasi).");
+  }
+
+  /// Buat kode barang otomatis unik per apotek (BRG-0001, BRG-0002, ...) aman dari bentrok.
+  Future<String> buatKodeBarangOtomatis(int apotekId) async {
+    final kunci = 'BRG-$apotekId';
+    final existing = await customSelect(
+      'SELECT kode FROM barang WHERE apotek_id = ?',
+      variables: [Variable.withInt(apotekId)],
+    ).get();
+    int maksKode = 0;
+    final pola = RegExp(r'^BRG-(\d+)$', caseSensitive: false);
+    for (final r in existing) {
+      final m = pola.firstMatch(r.read<String>('kode').trim());
+      if (m != null) {
+        final n = int.tryParse(m.group(1)!) ?? 0;
+        if (n > maksKode) maksKode = n;
+      }
+    }
+    final cur = await customSelect(
+      'SELECT nilai FROM urutan_nomor WHERE kunci = ?',
+      variables: [Variable.withString(kunci)],
+    ).get();
+    final nilaiUrutan = cur.isEmpty ? 0 : cur.first.read<int>('nilai');
+    final berikut = (nilaiUrutan > maksKode ? nilaiUrutan : maksKode) + 1;
+    await customStatement(
+      'INSERT OR REPLACE INTO urutan_nomor (kunci, nilai) VALUES (?, ?)',
+      [kunci, berikut],
+    );
+    return 'BRG-${berikut.toString().padLeft(4, '0')}';
   }
 
   /// Pemeriksaan otomatis skema setiap aplikasi dibuka:
@@ -831,6 +948,7 @@ class MesinLokalDb extends GeneratedDatabase {
     }
 
     await _bangunUlangLampiranJikaPerlu();
+    await _bangunUlangResepJikaPerlu();
 
     for (final sql in _ddlKanonik) {
       final namaTabel = _ekstrakNamaTabel(sql);

@@ -37,6 +37,7 @@ export type KodeGalat =
   | 'BATCH_KEDALUWARSA'
   | 'BATCH_OBAT_LAIN'
   | 'ALASAN_OVERRIDE_WAJIB'
+  | 'RESEP_BELUM_DIVERIFIKASI'
   | 'JURNAL_TIDAK_SEIMBANG'
   | 'AKUN_DILARANG'
   | 'SALDO_AWAL_TIDAK_VALID'
@@ -70,6 +71,10 @@ export const PETA_GALAT: Record<KodeGalat, { status: number; pesan: string }> = 
   BATCH_KEDALUWARSA: { status: 422, pesan: 'Batch yang dipilih sudah kedaluwarsa dan tidak dapat dijual.' },
   BATCH_OBAT_LAIN: { status: 400, pesan: 'Batch yang dipilih tidak cocok dengan obat ini.' },
   ALASAN_OVERRIDE_WAJIB: { status: 400, pesan: 'Penyimpangan FEFO wajib menyertakan alasan.' },
+  RESEP_BELUM_DIVERIFIKASI: {
+    status: 422,
+    pesan: 'Obat keras hanya bisa dijual dari resep yang sudah diverifikasi Apoteker.',
+  },
   PERIODE_DITUTUP: { status: 409, pesan: 'Periode ini sudah ditutup.' },
   PERIODE_SUDAH_DITUTUP: { status: 409, pesan: 'Periode ini sudah ditutup sebelumnya.' },
   SALDO_AWAL_TIDAK_DAPAT: { status: 409, pesan: 'Saldo awal hanya bisa dibuat sebelum ada jurnal.' },

@@ -10,7 +10,7 @@ const skemaUuidParam = z.object({ id: z.string().uuid() });
 export async function ruteLampiran(app: FastifyInstance): Promise<void> {
   app.post(
     '/lampiran',
-    { preHandler: [autentikasi, izinkanPeran(['staf_gudang', 'pemilik'])] },
+    { preHandler: [autentikasi, izinkanPeran(['staf_gudang', 'pemilik', 'kasir', 'apa'])] },
     async (request, reply) => {
       const file = await request.file();
       if (!file) {

@@ -632,18 +632,11 @@ class GeneratorDemoLokal {
               'cara_bayar': bayar.cara,
               if (bayar.ref != null) 'referensi_pembayaran': bayar.ref,
               if (bayar.bankEdc != null) 'bank_edc': bayar.bankEdc,
-              'resep': {
-                'nomor_resep': resRsp['nomor_resep'],
-                'nama_dokter': namaDokter,
-                'nama_pasien': pk['nama'],
-                'tanggal_resep': tglIso,
-              },
+              'resep_terverifikasi_id': resRsp['id'],
               'baris': barisJual,
             }),
             'tebus resep kronis',
           );
-          await dioKasir.post('/resep-terverifikasi/${resRsp['id']}/tebus',
-              data: {'penjualan_id': pj['id']});
           final tot = (pj['total'] as num).toInt();
           totalTrx++;
           trxHari++;
@@ -701,18 +694,11 @@ class GeneratorDemoLokal {
               'cara_bayar': bayar.cara,
               if (bayar.ref != null) 'referensi_pembayaran': bayar.ref,
               if (bayar.bankEdc != null) 'bank_edc': bayar.bankEdc,
-              'resep': {
-                'nomor_resep': resRsp['nomor_resep'],
-                'nama_dokter': namaDokter,
-                'nama_pasien': pasien['nama'],
-                'tanggal_resep': tglIso,
-              },
+              'resep_terverifikasi_id': resRsp['id'],
               'baris': barisJual,
             }),
             'tebus resep akut',
           );
-          await dioKasir.post('/resep-terverifikasi/${resRsp['id']}/tebus',
-              data: {'penjualan_id': pj['id']});
           final tot = (pj['total'] as num).toInt();
           totalTrx++;
           trxHari++;

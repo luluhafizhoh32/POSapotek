@@ -15,6 +15,8 @@ const Map<String, String> pesanGalatBawaan = {
   'BATCH_SUDAH_ADA': 'Nomor batch ini sudah ada untuk barang tersebut.',
   'PEMBAYARAN_SUDAH_DIPAKAI': 'Pembayaran ini sudah dipakai untuk penjualan lain.',
   'STATUS_TIDAK_VALID': 'Status pengajuan tidak memungkinkan tindakan ini.',
+  'ALASAN_OVERRIDE_WAJIB': 'Penyimpangan FEFO wajib menyertakan alasan.',
+  'RESEP_BELUM_DIVERIFIKASI': 'Obat keras hanya bisa dijual dari resep yang sudah diverifikasi Apoteker.',
   'PERIODE_DITUTUP': 'Periode ini sudah ditutup.',
   'PERIODE_SUDAH_DITUTUP': 'Periode ini sudah ditutup sebelumnya.',
   'SALDO_AWAL_TIDAK_DAPAT': 'Saldo awal hanya bisa dibuat sebelum ada jurnal.',

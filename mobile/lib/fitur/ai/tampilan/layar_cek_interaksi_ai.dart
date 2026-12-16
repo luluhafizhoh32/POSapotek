@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:typed_data';
+import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -50,7 +52,15 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
   final _usiaCtrl = TextEditingController();
   String _satuanUsia = 'tahun';
   final _dokterCtrl = TextEditingController();
+  final _sipDokterCtrl = TextEditingController();
+  DateTime _tanggalResep = DateTime.now();
   final List<_ObatResep> _daftarObat = [];
+
+  // Resep Masuk dari Kasir (status = menunggu_verifikasi)
+  List<Map<String, dynamic>> _resepMasuk = [];
+  Map<String, dynamic>? _resepMasukAktif;
+  Uint8List? _fotoResepAktif;
+  bool _memuatFotoResep = false;
 
   bool _selesaiVerifikasi = false;
   bool _selesaiTolak = false;
@@ -115,6 +125,7 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
     _pasienCtrl.dispose();
     _usiaCtrl.dispose();
     _dokterCtrl.dispose();
+    _sipDokterCtrl.dispose();
     super.dispose();
   }
 
@@ -124,13 +135,174 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
       final k = ref.read(klienApiProvider);
       final res = await k.kirim(() => k.dio.get('/resep-terverifikasi'));
       if (mounted) {
+        final semua = (res.data['data'] as List).cast<Map<String, dynamic>>();
         setState(() {
-          _riwayat = (res.data['data'] as List).cast<Map<String, dynamic>>();
+          _resepMasuk = semua
+              .where((r) => r['status'] == 'menunggu_verifikasi')
+              .toList();
+          _riwayat = semua
+              .where((r) => r['status'] != 'menunggu_verifikasi')
+              .toList();
         });
       }
     } catch (_) {
     } finally {
       if (mounted) setState(() => _memuatRiwayat = false);
+    }
+  }
+
+  Future<void> _bukaResepMasuk(Map<String, dynamic> r) async {
+    setState(() {
+      _resepMasukAktif = r;
+      _pasienCtrl.text = (r['nama_pasien'] as String?) ?? '';
+      _dokterCtrl.clear();
+      _sipDokterCtrl.clear();
+      _tanggalResep = DateTime.now();
+      _daftarObat.clear();
+      _fotoResepAktif = null;
+      _galat = null;
+    });
+    final lampiranId = r['lampiran_id']?.toString();
+    if (lampiranId != null && lampiranId.isNotEmpty) {
+      setState(() => _memuatFotoResep = true);
+      try {
+        final k = ref.read(klienApiProvider);
+        final imgRes = await k.dio.get<List<int>>(
+          '/lampiran/$lampiranId',
+          options: Options(responseType: ResponseType.bytes),
+        );
+        if (mounted && imgRes.data != null && imgRes.data!.isNotEmpty) {
+          setState(() => _fotoResepAktif = Uint8List.fromList(imgRes.data!));
+        }
+      } catch (_) {
+      } finally {
+        if (mounted) setState(() => _memuatFotoResep = false);
+      }
+    }
+  }
+
+  void _perbesarFotoResep() {
+    if (_fotoResepAktif == null) return;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        insetPadding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                const SizedBox(width: 16),
+                const Expanded(
+                  child: Text('Foto Resep (Cubit untuk Perbesar)',
+                      style: TokenTipografi.subjudul),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  icon: const Icon(LucideIcons.x),
+                ),
+              ],
+            ),
+            SizedBox(
+              height: MediaQuery.of(ctx).size.height * 0.65,
+              width: double.infinity,
+              child: InteractiveViewer(
+                minScale: 0.8,
+                maxScale: 4.0,
+                child: Image.memory(_fotoResepAktif!, fit: BoxFit.contain),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _tolakResepMasukLangsung() async {
+    final aktif = _resepMasukAktif;
+    if (aktif == null) return;
+    final alasanCtrl = TextEditingController();
+    String? galatDialog;
+    final alasan = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setStateDialog) => AlertDialog(
+          title: const Text('Tolak Resep Masuk'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Alasan penolakan akan dikirim sebagai notifikasi ke Kasir untuk disampaikan kepada pelanggan.',
+                style: TokenTipografi.keterangan,
+              ),
+              const SizedBox(height: 10),
+              IsianCatatan(
+                controller: alasanCtrl,
+                label: 'Alasan Penolakan (Wajib, min. 10 karakter)',
+                placeholder: 'Contoh: Foto resep buram / dosis tidak terbaca',
+                minLength: 10,
+                maxLength: 500,
+                wajibIsi: true,
+                maksBaris: 3,
+              ),
+              if (galatDialog != null) ...[
+                const SizedBox(height: 6),
+                Text(galatDialog!,
+                    style: TokenTipografi.keterangan
+                        .copyWith(color: AppColors.danger)),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+              onPressed: () {
+                final t = alasanCtrl.text.trim();
+                if (t.length < 10) {
+                  setStateDialog(
+                      () => galatDialog = 'Alasan minimal 10 karakter.');
+                  return;
+                }
+                Navigator.pop(ctx, t);
+              },
+              child: const Text('Tolak Resep'),
+            ),
+          ],
+        ),
+      ),
+    );
+    Future<void>.delayed(const Duration(milliseconds: 300), alasanCtrl.dispose);
+    if (alasan == null || !mounted) return;
+    try {
+      final k = ref.read(klienApiProvider);
+      final res = await k.kirim(() => k.dio.post(
+            '/resep-terverifikasi/tolak',
+            data: {
+              'resep_masuk_id': (aktif['id'] as num).toInt(),
+              'nama_pasien': aktif['nama_pasien'],
+              'alasan_penolakan': alasan,
+            },
+          ));
+      final saved = res.data['data'] as Map<String, dynamic>;
+      if (!mounted) return;
+      setState(() {
+        _nomorResepTersimpan = saved['nomor_resep'] as String?;
+        _alasanPenolakanTersimpan = alasan;
+        _selesaiTolak = true;
+        _selesaiVerifikasi = false;
+        _resepMasukAktif = null;
+        _fotoResepAktif = null;
+      });
+      tampilkanBerhasil(
+          context, 'Resep ditolak. Alasan penolakan telah dikirim ke Kasir.');
+      _muatRiwayat();
+    } on GalatApi catch (g) {
+      if (mounted) tampilkanGagal(context, g.pesan);
     }
   }
 
@@ -140,7 +312,11 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
       _usiaCtrl.clear();
       _satuanUsia = 'tahun';
       _dokterCtrl.clear();
+      _sipDokterCtrl.clear();
+      _tanggalResep = DateTime.now();
       _daftarObat.clear();
+      _resepMasukAktif = null;
+      _fotoResepAktif = null;
       _selesaiVerifikasi = false;
       _selesaiTolak = false;
       _nomorResepTersimpan = null;
@@ -213,10 +389,15 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
       backgroundColor: Colors.transparent,
       builder: (ctx) => _SheetHasilCekAi(
         klienApi: ref.read(klienApiProvider),
+        resepMasukId: (_resepMasukAktif?['id'] as num?)?.toInt(),
         namaPasien: namaPasienBersih,
         usiaPasien: _usiaPasienInt,
         satuanUsia: _satuanUsia,
         namaDokter: namaDokterBersih,
+        sipDokter: _sipDokterCtrl.text.trim().isEmpty
+            ? null
+            : _sipDokterCtrl.text.trim(),
+        tanggalResep: formatIsoTanggal(_tanggalResep),
         daftarObat: List.of(_daftarObat),
       ),
     );
@@ -224,6 +405,8 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
     if (hasilKeputusan != null && mounted) {
       setState(() {
         _nomorResepTersimpan = hasilKeputusan.nomor;
+        _resepMasukAktif = null;
+        _fotoResepAktif = null;
         if (hasilKeputusan.aksi == 'verifikasi') {
           _selesaiVerifikasi = true;
           _selesaiTolak = false;
@@ -503,6 +686,188 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
               PesanPos(jenis: JenisPesan.bahaya, teks: _galat!),
               const SizedBox(height: TokenJarak.j3),
             ],
+            if (_resepMasuk.isNotEmpty) ...[
+              Container(
+                padding: const EdgeInsets.all(TokenJarak.j3),
+                decoration: BoxDecoration(
+                  color: AppColors.warningBg,
+                  borderRadius: BorderRadius.circular(TokenRadius.sedang),
+                  border: Border.all(
+                      color: AppColors.warning.withValues(alpha: 0.45)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(LucideIcons.inbox,
+                            size: 18, color: AppColors.warning),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Resep Masuk (${_resepMasuk.length})',
+                            style: TokenTipografi.subjudul
+                                .copyWith(color: AppColors.warning),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Ketuk resep di bawah untuk melihat foto resep dari Kasir, lalu salin data dan lakukan Cek Interaksi AI.',
+                      style: TokenTipografi.keterangan,
+                    ),
+                    const SizedBox(height: 8),
+                    ..._resepMasuk.map((rm) {
+                      final terpilih = _resepMasukAktif?['id'] == rm['id'];
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: InkWell(
+                          onTap: () => _bukaResepMasuk(rm),
+                          borderRadius: BorderRadius.circular(10),
+                          child: Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: terpilih
+                                  ? AppColors.primaryTint
+                                  : AppColors.surface,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: terpilih
+                                    ? AppColors.primary
+                                    : AppColors.border,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(LucideIcons.fileImage,
+                                    size: 18, color: AppColors.primary),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        '${rm['nomor_resep']} · ${rm['nama_pasien']}',
+                                        style: TokenTipografi.tabel.copyWith(
+                                            fontWeight: FontWeight.w700),
+                                      ),
+                                      if ((rm['catatan_kasir'] ?? '')
+                                          .toString()
+                                          .isNotEmpty)
+                                        Text(
+                                          'Catatan: ${rm['catatan_kasir']}',
+                                          style: TokenTipografi.keterangan,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                                Text(
+                                  terpilih ? 'Dipilih' : 'Buka',
+                                  style: TokenTipografi.keterangan.copyWith(
+                                    color: AppColors.primary,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    }),
+                  ],
+                ),
+              ),
+              const SizedBox(height: TokenJarak.j3),
+            ],
+            if (_resepMasukAktif != null) ...[
+              Container(
+                padding: const EdgeInsets.all(TokenJarak.j3),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(TokenRadius.sedang),
+                  border: Border.all(color: AppColors.primary),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Foto Resep Masuk · ${_resepMasukAktif!['nomor_resep']}',
+                            style: TokenTipografi.subjudul,
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: _tolakResepMasukLangsung,
+                          child: Text('Tolak',
+                              style: TextStyle(color: AppColors.danger)),
+                        ),
+                      ],
+                    ),
+                    if ((_resepMasukAktif!['telepon_pasien'] ?? '')
+                        .toString()
+                        .isNotEmpty)
+                      Text('No. HP: ${_resepMasukAktif!['telepon_pasien']}',
+                          style: TokenTipografi.keterangan),
+                    if ((_resepMasukAktif!['catatan_kasir'] ?? '')
+                        .toString()
+                        .isNotEmpty)
+                      Text('Catatan Kasir: ${_resepMasukAktif!['catatan_kasir']}',
+                          style: TokenTipografi.keterangan),
+                    const SizedBox(height: 8),
+                    if (_memuatFotoResep)
+                      const Center(child: CircularProgressIndicator())
+                    else if (_fotoResepAktif != null)
+                      GestureDetector(
+                        onTap: _perbesarFotoResep,
+                        child: Stack(
+                          alignment: Alignment.bottomRight,
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: Image.memory(
+                                _fotoResepAktif!,
+                                height: 180,
+                                width: double.infinity,
+                                fit: BoxFit.cover,
+                              ),
+                            ),
+                            Container(
+                              margin: const EdgeInsets.all(8),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: Colors.black54,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(LucideIcons.zoomIn,
+                                      size: 14, color: Colors.white),
+                                  SizedBox(width: 4),
+                                  Text('Ketuk untuk perbesar',
+                                      style: TextStyle(
+                                          color: Colors.white, fontSize: 11)),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      const Text('Foto resep tidak tersedia.',
+                          style: TokenTipografi.keterangan),
+                  ],
+                ),
+              ),
+              const SizedBox(height: TokenJarak.j3),
+            ],
             Container(
               padding: const EdgeInsets.all(TokenJarak.j4),
               decoration: BoxDecoration(
@@ -547,6 +912,20 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
                       setState(() {});
                       _simpanDrafCekAi();
                     },
+                  ),
+                  const SizedBox(height: TokenJarak.j3),
+                  IsianTeksPos(
+                    controller: _sipDokterCtrl,
+                    label: 'SIP Dokter (Opsional)',
+                    placeholder: 'Contoh: 503/SIP/2026/001',
+                    maxLength: 60,
+                  ),
+                  const SizedBox(height: TokenJarak.j3),
+                  PilihTanggal(
+                    label: 'Tanggal Resep',
+                    nilai: _tanggalResep,
+                    tanggalMaks: DateTime.now(),
+                    onPilih: (dt) => setState(() => _tanggalResep = dt),
                   ),
                 ],
               ),
@@ -672,7 +1051,13 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
                 ],
               ),
             ),
-            const SizedBox(height: TokenJarak.j5),
+            const SizedBox(height: TokenJarak.j3),
+            const PesanPos(
+              jenis: JenisPesan.informasi,
+              teks:
+                  'Hasil AI adalah saran untuk membantu Apoteker. Keputusan tetap di tangan Apoteker.',
+            ),
+            const SizedBox(height: TokenJarak.j3),
             TombolPos(
               label: 'Cek Interaksi AI',
               ikon: LucideIcons.sparkles,
@@ -1167,18 +1552,24 @@ class _SheetTambahObatResepState extends State<_SheetTambahObatResep> {
 /// Modal DraggableScrollableSheet untuk hasil Cek Interaksi AI + tombol Verifikasi / Tolak.
 class _SheetHasilCekAi extends StatefulWidget {
   final KlienApi klienApi;
+  final int? resepMasukId;
   final String namaPasien;
   final int? usiaPasien;
   final String satuanUsia;
   final String namaDokter;
+  final String? sipDokter;
+  final String? tanggalResep;
   final List<_ObatResep> daftarObat;
 
   const _SheetHasilCekAi({
     required this.klienApi,
+    this.resepMasukId,
     required this.namaPasien,
     this.usiaPasien,
     this.satuanUsia = 'tahun',
     required this.namaDokter,
+    this.sipDokter,
+    this.tanggalResep,
     required this.daftarObat,
   });
 
@@ -1249,7 +1640,12 @@ class _SheetHasilCekAiState extends State<_SheetHasilCekAi> {
         () => widget.klienApi.dio.post(
           '/resep-terverifikasi',
           data: {
+            if (widget.resepMasukId != null)
+              'resep_masuk_id': widget.resepMasukId,
             'nama_dokter': widget.namaDokter,
+            if (widget.sipDokter != null) 'sip_dokter': widget.sipDokter,
+            if (widget.tanggalResep != null)
+              'tanggal_resep': widget.tanggalResep,
             'nama_pasien': widget.namaPasien,
             if (widget.usiaPasien != null) 'usia_pasien': widget.usiaPasien,
             if (widget.usiaPasien != null) 'satuan_usia': widget.satuanUsia,
@@ -1380,6 +1776,8 @@ class _SheetHasilCekAiState extends State<_SheetHasilCekAi> {
         () => widget.klienApi.dio.post(
           '/resep-terverifikasi/tolak',
           data: {
+            if (widget.resepMasukId != null)
+              'resep_masuk_id': widget.resepMasukId,
             'nama_dokter': widget.namaDokter,
             'nama_pasien': widget.namaPasien,
             if (widget.usiaPasien != null) 'usia_pasien': widget.usiaPasien,

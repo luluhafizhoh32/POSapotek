@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -263,22 +264,21 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
       if (lanjut != true || !mounted) return;
     }
 
-    for (final k in ketemu) {
-      for (int i = 0; i < k.jumlah; i++) {
-        _tambahKeKeranjang(k.barang);
-      }
-    }
-
     setState(() {
       _resepTerverifikasiId = (r['id'] as num).toInt();
       _resep = {
         'nomor_resep': (r['nomor_resep'] as String?) ?? '-',
         'nama_dokter': (r['nama_dokter'] as String?) ?? '-',
         'nama_pasien': (r['nama_pasien'] as String?) ?? '-',
-        'tanggal_resep': formatIsoTanggal(DateTime.now()),
+        'tanggal_resep': (r['tanggal_resep'] as String?) ?? formatIsoTanggal(DateTime.now()),
       };
       _pesanInfo = null;
     });
+    for (final k in ketemu) {
+      for (int i = 0; i < k.jumlah; i++) {
+        _tambahKeKeranjang(k.barang, lewatiCekResep: true);
+      }
+    }
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -548,7 +548,7 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
       .toList();
 
   bool get _butuhIsiResep =>
-      _daftarNamaObatWajibResep.isNotEmpty && _resep == null;
+      _daftarNamaObatWajibResep.isNotEmpty && _resepTerverifikasiId == null;
 
   Widget _logoGolonganObat(String golongan) {
     final g = golongan.toLowerCase();
@@ -715,10 +715,11 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
     final pilihan = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Obat keras wajib dengan resep dokter'),
+        title: const Text('Obat keras wajib verifikasi Apoteker'),
         content: Text(
-          '${barang.nama} termasuk ${labelGolongan(barang.golongan)} dan hanya dapat diserahkan dengan resep dokter.\n\n'
-          'Pilih resep terverifikasi dari Apoteker atau isi data resep dokter terlebih dahulu.',
+          '${barang.nama} termasuk ${labelGolongan(barang.golongan)}.\n\n'
+          'Sesuai aturan pelayanan kefarmasian, obat keras hanya bisa dijual dari resep yang sudah dikaji dan diverifikasi oleh Apoteker.\n\n'
+          'Jika pelanggan membawa resep kertas, pilih "Terima Resep dari Pelanggan" untuk dikirim ke Apoteker. Jika sudah diverifikasi, pilih "Pilih Resep Terverifikasi".',
         ),
         actions: [
           TextButton(
@@ -726,12 +727,12 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
             child: const Text('Batal'),
           ),
           OutlinedButton(
-            onPressed: () => Navigator.pop(ctx, 'pilih_resep'),
-            child: const Text('Pilih Resep Terverifikasi'),
+            onPressed: () => Navigator.pop(ctx, 'terima_resep'),
+            child: const Text('Terima Resep dari Pelanggan'),
           ),
           ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, 'isi_resep'),
-            child: const Text('Isi Data Resep'),
+            onPressed: () => Navigator.pop(ctx, 'pilih_resep'),
+            child: const Text('Pilih Resep Terverifikasi'),
           ),
         ],
       ),
@@ -741,9 +742,8 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
       await _bukaDaftarResepSiapTebus();
       return;
     }
-    if (pilihan == 'isi_resep') {
-      _tambahKeKeranjang(barang, lewatiCekResep: true);
-      await _isiResepDialog();
+    if (pilihan == 'terima_resep') {
+      await _bukaDialogTerimaResep();
     }
   }
 
@@ -752,7 +752,9 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
     bool tampilkanSnackbar = true,
     bool lewatiCekResep = false,
   }) {
-    if (!lewatiCekResep && _apakahWajibResep(barang.golongan) && _resep == null) {
+    if (!lewatiCekResep &&
+        _apakahWajibResep(barang.golongan) &&
+        _resepTerverifikasiId == null) {
       _konfirmasiObatWajibResep(barang);
       return;
     }
@@ -1572,25 +1574,36 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
                           PesanPos(
                             jenis: JenisPesan.peringatan,
                             teks:
-                                'Keranjang berisi obat wajib resep (${_daftarNamaObatWajibResep.join(', ')}). Lengkapi data resep dokter terlebih dahulu untuk melanjutkan pembayaran.',
+                                'Obat keras (${_daftarNamaObatWajibResep.join(', ')}) hanya bisa dijual dari resep yang sudah diverifikasi Apoteker.',
                           ),
                           const SizedBox(height: 6),
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: OutlinedButton.icon(
-                              onPressed: () async {
-                                Navigator.of(ctx).pop();
-                                await _isiResepDialog();
-                              },
-                              icon: const Icon(LucideIcons.fileText, size: 15),
-                              label: const Text('Isi Data Resep Sekarang'),
-                            ),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              OutlinedButton.icon(
+                                onPressed: () async {
+                                  Navigator.of(ctx).pop();
+                                  await _bukaDaftarResepSiapTebus();
+                                },
+                                icon: const Icon(LucideIcons.fileCheck2, size: 15),
+                                label: const Text('Pilih Resep Terverifikasi'),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: () async {
+                                  Navigator.of(ctx).pop();
+                                  await _bukaDialogTerimaResep();
+                                },
+                                icon: const Icon(LucideIcons.camera, size: 15),
+                                label: const Text('Terima Resep dari Pelanggan'),
+                              ),
+                            ],
                           ),
                         ],
                         const SizedBox(height: TokenJarak.j3),
                         TombolPos(
                           label: _butuhIsiResep
-                              ? 'Lengkapi Data Resep untuk Bayar'
+                              ? 'Pilih Resep Terverifikasi untuk Bayar'
                               : !_semuaBatchTerkonfirmasi
                                   ? 'Konfirmasi Semua Batch FEFO Dulu'
                                   : 'Bayar ${formatRupiah(rincian.totalDibayar)}',
@@ -1630,92 +1643,233 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
     );
   }
 
-  Future<void> _isiResepDialog() async {
+  Future<void> _bukaDialogTerimaResep({Uint8List? fotoAwalBytes}) async {
     final formKey = GlobalKey<FormState>();
-    final noCtrl = TextEditingController(text: _resep?['nomor_resep'] ?? '');
-    final dokterCtrl =
-        TextEditingController(text: _resep?['nama_dokter'] ?? '');
-    final pasienCtrl =
-        TextEditingController(text: _resep?['nama_pasien'] ?? '');
-    DateTime tanggalResep =
-        DateTime.tryParse(_resep?['tanggal_resep'] ?? '') ?? DateTime.now();
+    final pasienCtrl = TextEditingController();
+    final hpCtrl = TextEditingController();
+    final catatanCtrl = TextEditingController();
+    Uint8List? fotoBytes = fotoAwalBytes;
+    String namaBerkas = 'resep.jpg';
+    bool mengirim = false;
+    String? galatDialog;
 
-    final ok = await tampilkanDialogPos<bool>(
+    Future<void> pilihFoto(
+      ImageSource sumber,
+      void Function(void Function()) setStateDialog,
+    ) async {
+      try {
+        final picker = ImagePicker();
+        final picked = await picker.pickImage(
+          source: sumber,
+          imageQuality: 80,
+          maxWidth: 1600,
+        );
+        if (picked == null) return;
+        final b = await picked.readAsBytes();
+        if (b.isEmpty) {
+          setStateDialog(() => galatDialog = 'Foto tidak dapat dibaca.');
+          return;
+        }
+        setStateDialog(() {
+          fotoBytes = b;
+          namaBerkas = picked.name.isNotEmpty ? picked.name : 'resep.jpg';
+          galatDialog = null;
+        });
+      } catch (e) {
+        setStateDialog(() => galatDialog = 'Gagal mengambil foto: $e');
+      }
+    }
+
+    final berhasil = await showModalBottomSheet<bool>(
       context: context,
-      judul: 'Data Resep Dokter',
-      isi: StatefulBuilder(
-        builder: (ctx, setStateDialog) => SizedBox(
-          width: 320,
-          child: SingleChildScrollView(
-            child: Form(
-              key: formKey,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IsianTeksPos(
-                    controller: noCtrl,
-                    label: 'Nomor Resep',
-                    placeholder: 'Contoh: RSP-001',
-                    maxLength: 40,
-                    textCapitalization: TextCapitalization.characters,
-                    inputFormatters: FormatIsian.nomorDokumen,
-                    validator: (v) => ValidasiIsian.nomorResep(v),
-                  ),
-                  const SizedBox(height: TokenJarak.j2),
-                  IsianNamaOrang(
-                    controller: dokterCtrl,
-                    label: 'Nama Dokter',
-                    placeholder: 'Contoh: dr. Rina Kusuma, Sp.PD',
-                  ),
-                  const SizedBox(height: TokenJarak.j2),
-                  IsianNamaOrang(
-                    controller: pasienCtrl,
-                    label: 'Nama Pasien',
-                    placeholder: 'Nama lengkap pasien',
-                  ),
-                  const SizedBox(height: TokenJarak.j2),
-                  PilihTanggal(
-                    label: 'Tanggal Resep',
-                    nilai: tanggalResep,
-                    tanggalMaks: DateTime.now(),
-                    onPilih: (dt) => setStateDialog(() => tanggalResep = dt),
-                  ),
-                ],
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setStateDialog) => SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              TokenJarak.j4,
+              TokenJarak.j4,
+              TokenJarak.j4,
+              MediaQuery.of(ctx).viewInsets.bottom + TokenJarak.j4,
+            ),
+            child: SingleChildScrollView(
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Terima Resep dari Pelanggan',
+                            style: TokenTipografi.seksi,
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: mengirim ? null : () => Navigator.pop(ctx, false),
+                          icon: const Icon(LucideIcons.x, size: 18),
+                        ),
+                      ],
+                    ),
+                    Text(
+                      'Foto resep kertas pelanggan untuk dikirim ke Apoteker. Apoteker akan mengkaji resep dan mengirimnya kembali saat siap ditebus.',
+                      style: TokenTipografi.keterangan,
+                    ),
+                    const SizedBox(height: TokenJarak.j3),
+                    if (galatDialog != null) ...[
+                      PesanPos(jenis: JenisPesan.bahaya, teks: galatDialog!),
+                      const SizedBox(height: TokenJarak.j2),
+                    ],
+                    IsianNamaOrang(
+                      controller: pasienCtrl,
+                      label: 'Nama Pasien',
+                      placeholder: 'Nama lengkap pasien',
+                    ),
+                    const SizedBox(height: TokenJarak.j2),
+                    IsianTeksPos(
+                      controller: hpCtrl,
+                      label: 'Nomor HP (Opsional)',
+                      placeholder: 'Contoh: 081234567890',
+                      keyboardType: TextInputType.phone,
+                      maxLength: 20,
+                    ),
+                    const SizedBox(height: TokenJarak.j2),
+                    Text(
+                      'Foto Resep (Wajib)',
+                      style: TokenTipografi.tabel.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 6),
+                    if (fotoBytes != null) ...[
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Image.memory(
+                          fotoBytes!,
+                          height: 150,
+                          width: double.infinity,
+                          fit: BoxFit.cover,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: mengirim
+                                ? null
+                                : () => pilihFoto(ImageSource.camera, setStateDialog),
+                            icon: const Icon(LucideIcons.camera, size: 16),
+                            label: const Text('Kamera'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: mengirim
+                                ? null
+                                : () => pilihFoto(ImageSource.gallery, setStateDialog),
+                            icon: const Icon(LucideIcons.image, size: 16),
+                            label: const Text('Galeri'),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: TokenJarak.j2),
+                    IsianCatatan(
+                      controller: catatanCtrl,
+                      label: 'Catatan Singkat (Opsional)',
+                      placeholder: 'Misal: pasien menunggu di ruang tunggu',
+                      wajibIsi: false,
+                      maksBaris: 2,
+                    ),
+                    const SizedBox(height: TokenJarak.j3),
+                    TombolPos(
+                      label: 'Kirim ke Apoteker',
+                      ikon: LucideIcons.send,
+                      memuat: mengirim,
+                      onPressed: mengirim
+                          ? null
+                          : () async {
+                              if (!(formKey.currentState?.validate() ?? false)) {
+                                setStateDialog(() => galatDialog =
+                                    'Periksa nama pasien yang bertanda merah.');
+                                return;
+                              }
+                              if (fotoBytes == null || fotoBytes!.isEmpty) {
+                                setStateDialog(() => galatDialog =
+                                    'Foto resep wajib diambil dari kamera atau galeri.');
+                                return;
+                              }
+                              setStateDialog(() {
+                                mengirim = true;
+                                galatDialog = null;
+                              });
+                              try {
+                                final k = ref.read(klienApiProvider);
+                                final form = FormData.fromMap({
+                                  'jenis': 'resep',
+                                  'berkas': MultipartFile.fromBytes(
+                                    fotoBytes!,
+                                    filename: namaBerkas,
+                                  ),
+                                });
+                                final up = await k.kirim(
+                                  () => k.dio.post('/lampiran', data: form),
+                                );
+                                final lampiranId =
+                                    (up.data['data'] as Map<String, dynamic>)['id']
+                                        .toString();
+                                await k.kirim(
+                                  () => k.dio.post(
+                                    '/resep-terverifikasi/terima',
+                                    data: {
+                                      'nama_pasien': kapitalTiapKata(pasienCtrl.text),
+                                      if (hpCtrl.text.trim().isNotEmpty)
+                                        'telepon_pasien': hpCtrl.text.trim(),
+                                      'lampiran_id': lampiranId,
+                                      if (catatanCtrl.text.trim().isNotEmpty)
+                                        'catatan_kasir': catatanCtrl.text.trim(),
+                                    },
+                                  ),
+                                );
+                                if (ctx.mounted) Navigator.pop(ctx, true);
+                              } on GalatApi catch (g) {
+                                setStateDialog(() {
+                                  mengirim = false;
+                                  galatDialog = g.pesan;
+                                });
+                              } catch (e) {
+                                setStateDialog(() {
+                                  mengirim = false;
+                                  galatDialog = 'Gagal mengirim resep: $e';
+                                });
+                              }
+                            },
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
         ),
       ),
-      tombol: [
-        TombolPos(
-          label: 'Hapus',
-          jenis: JenisTombol.sekunder,
-          penuh: false,
-          onPressed: () {
-            setState(() => _resep = null);
-            Navigator.pop(context, false);
-          },
-        ),
-        TombolPos(
-          label: 'Simpan Resep',
-          penuh: false,
-          onPressed: () {
-            if (formKey.currentState?.validate() ?? false) {
-              Navigator.pop(context, true);
-            }
-          },
-        ),
-      ],
     );
-    if (ok == true) {
-      setState(() {
-        _resep = {
-          'nomor_resep': noCtrl.text.trim().toUpperCase(),
-          'nama_dokter': kapitalTiapKata(dokterCtrl.text),
-          'nama_pasien': kapitalTiapKata(pasienCtrl.text),
-          'tanggal_resep': formatIsoTanggal(tanggalResep),
-        };
-      });
+    Future<void>.delayed(const Duration(milliseconds: 300), () {
+      pasienCtrl.dispose();
+      hpCtrl.dispose();
+      catatanCtrl.dispose();
+    });
+    if (berhasil == true && mounted) {
+      tampilkanBerhasil(
+        context,
+        'Resep dikirim ke Apoteker. Tunggu hingga resep siap ditebus.',
+      );
     }
   }
 
@@ -1734,15 +1888,15 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
             .map((k) => (barangId: k.barang.id, jumlah: k.jumlah))
             .toList(),
         sedangOffline: _sedangOfflineEstimasi,
-        resep: _resep,
+        resepTerverifikasiId: _resepTerverifikasiId,
         versiAlokasi: _versiAlokasiFefo,
         overrideBatch: Map.of(_overrideBatch),
       ),
     );
     if (!mounted || hasil == null) return;
 
-    if (hasil.mintaIsiResep) {
-      await _isiResepDialog();
+    if (hasil.mintaPilihResep) {
+      await _bukaDaftarResepSiapTebus();
       return;
     }
 
@@ -1787,20 +1941,6 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
         _overrideBatch.clear();
         _kunciIdempoten = const Uuid().v4();
       });
-      if (resepId != null) {
-        try {
-          final k = ref.read(klienApiProvider);
-          await k.kirim(
-            () => k.dio.post(
-              '/resep-terverifikasi/$resepId/tebus',
-              data: {'penjualan_id': penjualanId},
-            ),
-          );
-        } catch (e) {
-          // Penandaan resep ditebus pasca-bayar bersifat best-effort agar struk tetap tampil
-          debugPrint('Gagal menandai resep #$resepId sudah ditebus: $e');
-        }
-      }
       _muatResepSiapTebus();
     }
   }
@@ -2197,6 +2337,29 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
               ],
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              TokenJarak.j3,
+              0,
+              TokenJarak.j3,
+              TokenJarak.j2,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _bukaDialogTerimaResep,
+                    icon: const Icon(LucideIcons.camera, size: 15),
+                    label: const Text(
+                      'Terima Resep dari Pelanggan',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
           if (_resepSiapTebus.isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(
@@ -2230,7 +2393,7 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
                       const SizedBox(width: TokenJarak.j2),
                       Expanded(
                         child: Text(
-                          '${_resepSiapTebus.length} Resep Terverifikasi Apoteker Siap Ditebus',
+                          '${_resepSiapTebus.length} Resep dari Apoteker Siap Ditebus',
                           style: TokenTipografi.tabel.copyWith(
                             color: AppColors.primary,
                             fontWeight: FontWeight.w700,
@@ -2631,11 +2794,11 @@ extension _StringBufferPosExt on StringBuffer {
 class _HasilPanelBayar {
   final HasilSimpanPenjualan? penjualan;
   final bool tertunda;
-  final bool mintaIsiResep;
+  final bool mintaPilihResep;
   const _HasilPanelBayar({
     this.penjualan,
     this.tertunda = false,
-    this.mintaIsiResep = false,
+    this.mintaPilihResep = false,
   });
 }
 
@@ -2644,7 +2807,7 @@ class _PanelPembayaran extends ConsumerStatefulWidget {
   final String kunciIdempoten;
   final List<({int barangId, int jumlah})> baris;
   final bool sedangOffline;
-  final Map<String, String>? resep;
+  final int? resepTerverifikasiId;
   final String? versiAlokasi;
   final Map<int, ({int batchId, String nomorBatch, String alasan})> overrideBatch;
 
@@ -2653,7 +2816,7 @@ class _PanelPembayaran extends ConsumerStatefulWidget {
     required this.kunciIdempoten,
     required this.baris,
     required this.sedangOffline,
-    this.resep,
+    this.resepTerverifikasiId,
     this.versiAlokasi,
     this.overrideBatch = const {},
   });
@@ -2808,7 +2971,8 @@ class _PanelPembayaranState extends ConsumerState<_PanelPembayaran> {
       'uang_diterima': _uangDiterima,
       'pembayaran_nontunai_id': null,
       'waktu_perangkat': DateTime.now().toIso8601String(),
-      if (widget.resep != null) 'resep': widget.resep,
+      if (widget.resepTerverifikasiId != null)
+        'resep_terverifikasi_id': widget.resepTerverifikasiId,
       if (_versiAlokasiAktif != null && widget.overrideBatch.isEmpty)
         'versi_alokasi': _versiAlokasiAktif,
     };
@@ -2841,7 +3005,7 @@ class _PanelPembayaranState extends ConsumerState<_PanelPembayaran> {
         if (mounted) {
           setState(() {
             _pesanGalat = g.pesan;
-            _galatResepWajib = g.kode == 'RESEP_WAJIB';
+            _galatResepWajib = g.kode == 'RESEP_BELUM_DIVERIFIKASI';
           });
         }
       }
@@ -2885,7 +3049,8 @@ class _PanelPembayaranState extends ConsumerState<_PanelPembayaran> {
       if (refText.isNotEmpty) 'referensi_pembayaran': refText,
       if (_cara == 'debit' && bankEdc.isNotEmpty) 'bank_edc': bankEdc,
       'waktu_perangkat': DateTime.now().toIso8601String(),
-      if (widget.resep != null) 'resep': widget.resep,
+      if (widget.resepTerverifikasiId != null)
+        'resep_terverifikasi_id': widget.resepTerverifikasiId,
       if (_versiAlokasiAktif != null && widget.overrideBatch.isEmpty)
         'versi_alokasi': _versiAlokasiAktif,
     };
@@ -2945,9 +3110,9 @@ class _PanelPembayaranState extends ConsumerState<_PanelPembayaran> {
                 const SizedBox(height: TokenJarak.j2),
                 OutlinedButton.icon(
                   onPressed: () => Navigator.of(context)
-                      .pop(const _HasilPanelBayar(mintaIsiResep: true)),
-                  icon: const Icon(LucideIcons.fileText, size: 15),
-                  label: const Text('Isi Data Resep Dokter'),
+                      .pop(const _HasilPanelBayar(mintaPilihResep: true)),
+                  icon: const Icon(LucideIcons.fileCheck2, size: 15),
+                  label: const Text('Pilih Resep Terverifikasi'),
                 ),
               ],
               const SizedBox(height: TokenJarak.j3),

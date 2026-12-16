@@ -945,3 +945,53 @@ class LencanaStatusPos extends StatelessWidget {
     );
   }
 }
+
+/// Tampilkan pesan berhasil yang jelas & terlihat (SnackBar hijau, 3 detik, otomatis hilang).
+void tampilkanBerhasil(
+  BuildContext context,
+  String teks, {
+  Duration durasi = const Duration(seconds: 3),
+}) {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  if (messenger == null) return;
+  messenger.hideCurrentSnackBar();
+  messenger.showSnackBar(
+    SnackBar(
+      content: Row(
+        children: [
+          const Icon(LucideIcons.checkCircle2, color: Colors.white, size: 18),
+          const SizedBox(width: 8),
+          Expanded(child: Text(teks)),
+        ],
+      ),
+      backgroundColor: AppColors.success,
+      behavior: SnackBarBehavior.floating,
+      duration: durasi,
+    ),
+  );
+}
+
+/// Tampilkan pesan gagal yang jelas & terlihat (SnackBar merah, 4 detik, otomatis hilang).
+void tampilkanGagal(
+  BuildContext context,
+  String teks, {
+  Duration durasi = const Duration(seconds: 4),
+}) {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  if (messenger == null) return;
+  messenger.hideCurrentSnackBar();
+  messenger.showSnackBar(
+    SnackBar(
+      content: Row(
+        children: [
+          const Icon(LucideIcons.alertCircle, color: Colors.white, size: 18),
+          const SizedBox(width: 8),
+          Expanded(child: Text(teks)),
+        ],
+      ),
+      backgroundColor: AppColors.danger,
+      behavior: SnackBarBehavior.floating,
+      duration: durasi,
+    ),
+  );
+}
