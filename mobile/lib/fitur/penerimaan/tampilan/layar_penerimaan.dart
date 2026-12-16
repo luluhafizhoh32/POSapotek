@@ -137,7 +137,7 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
             : 10000;
         _baris.add(_BarisTerima(
           barangId: bid,
-          namaBarang: '${b['nama'] ?? (brgMatch.isNotEmpty ? brgMatch.first['nama'] : 'Barang #$bid')}',
+          barangNama: '${b['nama'] ?? (brgMatch.isNotEmpty ? brgMatch.first['nama'] : 'Barang #$bid')}',
           satuan: '${b['satuan'] ?? 'strip'}',
           nomorBatch: 'B${DateTime.now().year.toString().substring(2)}${bid.toString().padLeft(2, '0')}A',
           tanggalKedaluwarsa: edDefault,

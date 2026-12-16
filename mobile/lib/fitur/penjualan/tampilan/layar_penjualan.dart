@@ -72,7 +72,6 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
   final List<ItemKeranjang> _keranjang = [];
   List<ItemBarangPos> _hasilCari = [];
   String _filterGolongan = 'semua';
-  Map<String, String>? _resep;
   int? _resepTerverifikasiId;
   List<Map<String, dynamic>> _resepSiapTebus = [];
   String _kunciIdempoten = const Uuid().v4();
@@ -266,12 +265,6 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
 
     setState(() {
       _resepTerverifikasiId = (r['id'] as num).toInt();
-      _resep = {
-        'nomor_resep': (r['nomor_resep'] as String?) ?? '-',
-        'nama_dokter': (r['nama_dokter'] as String?) ?? '-',
-        'nama_pasien': (r['nama_pasien'] as String?) ?? '-',
-        'tanggal_resep': (r['tanggal_resep'] as String?) ?? formatIsoTanggal(DateTime.now()),
-      };
       _pesanInfo = null;
     });
     for (final k in ketemu) {
@@ -521,7 +514,6 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
     if (!mounted) return;
     setState(() {
       _keranjang.clear();
-      _resep = null;
       _resepTerverifikasiId = null;
       _kunciIdempoten = const Uuid().v4();
     });
@@ -1255,7 +1247,6 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
     final baris = (struk['baris'] as List?) ?? const [];
     final total = (struk['total'] as num?)?.toInt() ?? 0;
     final ppn = (struk['ppn_nominal'] as num?)?.toInt() ?? 0;
-    final dpp = (struk['dpp_nilai_lain'] as num?)?.toInt() ?? 0;
     final subtotal = (struk['subtotal_harga_jual'] as num?)?.toInt() ?? (total - ppn);
     final sb = StringBuffer()
       ..writeln(ap['nama'] ?? _namaApotek)
@@ -1278,10 +1269,9 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
     sb.writeln('--------------------------------');
     if (statusPkp && ppn > 0) {
       final labelPpn =
-          'PPN ${formatPersenRingkas((ap['tarif_ppn_persen'] as num?) ?? _tarifPpnPersen)}';
-      sb.writeln('Harga Jual    : ${formatRupiah(subtotal)}');
-      sb.writeln('DPP (${ap['dpp_pembilang'] ?? _dppPembilang}/${ap['dpp_penyebut'] ?? _dppPenyebut})   : ${formatRupiah(dpp)}');
-      sb.writeln('${labelPpn.padRight(14)}: ${formatRupiah(ppn)}');
+          'PPN ${formatPersenRingkas((ap['tarif_ppn_persen'] as num?) ?? _tarifPpnPersen)} (termasuk)';
+      sb.writeln('Subtotal      : ${formatRupiah(subtotal)}');
+      sb.writeln('$labelPpn : ${formatRupiah(ppn)}');
     }
     sb.writeln('TOTAL         : ${formatRupiah(total)}');
     if (struk['uang_diterima'] != null) {
@@ -1366,15 +1356,17 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
                       children: [
                         ActionChip(
                           avatar: Icon(
-                            LucideIcons.fileText,
+                            LucideIcons.fileCheck2,
                             size: 16,
-                            color: _resep != null
+                            color: _resepTerverifikasiId != null
                                 ? TokenStatus.berhasilTeks
                                 : TokenAksi.utama,
                           ),
-                          label: Text(_resep != null ? 'Resep ✓' : 'Isi Resep'),
+                          label: Text(_resepTerverifikasiId != null
+                              ? 'Resep ✓'
+                              : 'Pilih Resep'),
                           onPressed: () async {
-                            await _isiResepDialog();
+                            await _bukaDaftarResepSiapTebus();
                             if (ctx.mounted) setSheetState(() {});
                           },
                         ),
@@ -1542,15 +1534,11 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
                       children: [
                         if (_statusPkp) ...[
                           _barisStruk(
-                            'Subtotal (Harga Jual)',
+                            'Subtotal',
                             formatRupiah(rincian.subtotalHargaJual),
                           ),
                           _barisStruk(
-                            'DPP Nilai Lain (${rincian.dppPembilang}/${rincian.dppPenyebut})',
-                            formatRupiah(rincian.dppNilaiLain),
-                          ),
-                          _barisStruk(
-                            'PPN ${formatPersenRingkas(rincian.tarifPpnPersen)}',
+                            'PPN ${formatPersenRingkas(rincian.tarifPpnPersen)} (termasuk)',
                             formatRupiah(rincian.ppn),
                           ),
                           const Divider(height: 12, color: AppColors.border),
@@ -1620,7 +1608,6 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
                           onPressed: () {
                             setState(() {
                               _keranjang.clear();
-                              _resep = null;
                               _resepTerverifikasiId = null;
                             });
                             Navigator.of(ctx).pop();
@@ -1916,7 +1903,6 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
         _kunciIdempoten = const Uuid().v4();
       });
     } else if (hasil.penjualan != null) {
-      final resepId = _resepTerverifikasiId;
       final penjualanId = hasil.penjualan!.id;
       Map<String, dynamic>? strukData;
       try {
@@ -1933,7 +1919,6 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
         _strukTerakhir = strukData;
         _tertundaTerakhir = false;
         _keranjang.clear();
-        _resep = null;
         _resepTerverifikasiId = null;
         _versiAlokasiFefo = null;
         _alokasiFefoPerBarang = {};
@@ -1953,7 +1938,6 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
     final total =
         (s?['total'] as num?)?.toInt() ?? _hasilBerhasil?.total ?? 0;
     final ppn = (s?['ppn_nominal'] as num?)?.toInt() ?? 0;
-    final dpp = (s?['dpp_nilai_lain'] as num?)?.toInt() ?? 0;
     final subtotal =
         (s?['subtotal_harga_jual'] as num?)?.toInt() ?? (total - ppn);
     final baris = (s?['baris'] as List?) ?? const [];
@@ -2013,13 +1997,9 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
           ],
           const Divider(height: 14, color: AppColors.border),
           if (statusPkp && ppn > 0) ...[
-            _barisStruk('Subtotal (Harga Jual)', formatRupiah(subtotal)),
+            _barisStruk('Subtotal', formatRupiah(subtotal)),
             _barisStruk(
-              'DPP Nilai Lain (${ap['dpp_pembilang'] ?? 11}/${ap['dpp_penyebut'] ?? 12})',
-              formatRupiah(dpp),
-            ),
-            _barisStruk(
-              'PPN ${formatPersenRingkas((ap['tarif_ppn_persen'] as num?) ?? _tarifPpnPersen)}',
+              'PPN ${formatPersenRingkas((ap['tarif_ppn_persen'] as num?) ?? _tarifPpnPersen)} (termasuk)',
               formatRupiah(ppn),
             ),
             const Divider(height: 12, color: AppColors.border),

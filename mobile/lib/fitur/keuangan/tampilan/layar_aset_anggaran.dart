@@ -5,6 +5,7 @@ import '../../../app/komponen.dart';
 import '../../../app/komponen_v2.dart';
 import '../../../app/token.dart';
 import '../../../inti/format.dart';
+import '../../../inti/galat.dart';
 import '../../../inti/klien_api.dart';
 
 class LayarAsetAnggaran extends ConsumerStatefulWidget {
@@ -53,17 +54,30 @@ class _LayarAsetAnggaranState extends ConsumerState<LayarAsetAnggaran> {
     }
   }
 
+  bool _menyusutkan = false;
+
   Future<void> _susutkan() async {
-    final k = ref.read(klienApiProvider);
-    final res = await k.kirim(
-      () => k.dio.post('/aset-tetap/susutkan', data: {'periode': _periodeKini}),
-    );
-    final d = res.data['data'] as Map<String, dynamic>;
-    if (mounted) {
-      setState(() => _pesan =
-          'Penyusutan $_periodeKini selesai: ${d['jumlah_aset_disusutkan']} aset (${formatRupiah((d['total_nominal'] as num).toInt())}).');
+    setState(() => _menyusutkan = true);
+    try {
+      final k = ref.read(klienApiProvider);
+      final res = await k.kirim(
+        () => k.dio.post('/aset-tetap/susutkan', data: {'periode': _periodeKini}),
+      );
+      final d = res.data['data'] as Map<String, dynamic>;
+      final teks =
+          'Penyusutan $_periodeKini selesai: ${d['jumlah_aset_disusutkan']} aset (${formatRupiah((d['total_nominal'] as num).toInt())}).';
+      if (mounted) {
+        setState(() => _pesan = teks);
+        tampilkanBerhasil(context, teks);
+      }
+      await _muat();
+    } on GalatApi catch (g) {
+      if (mounted) tampilkanGagal(context, g.pesan);
+    } catch (e) {
+      if (mounted) tampilkanGagal(context, 'Gagal menjalankan penyusutan: $e');
+    } finally {
+      if (mounted) setState(() => _menyusutkan = false);
     }
-    await _muat();
   }
 
   @override
@@ -109,7 +123,8 @@ class _LayarAsetAnggaranState extends ConsumerState<LayarAsetAnggaran> {
                           TombolPos(
                             label: 'Jalankan Penyusutan ($_periodeKini)',
                             ikon: LucideIcons.calculator,
-                            onPressed: _susutkan,
+                            memuat: _menyusutkan,
+                            onPressed: _menyusutkan ? null : _susutkan,
                           ),
                           const SizedBox(height: TokenJarak.j4),
                           if (_aset.isEmpty)

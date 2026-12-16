@@ -25,6 +25,7 @@ class LayarPengaturan extends ConsumerStatefulWidget {
 
 class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
   final _formKey = GlobalKey<FormState>();
+  final _scrollCtrl = ScrollController();
   final _namaCtrl = TextEditingController();
   final _batasCtrl = TextEditingController();
   final _tglLapCtrl = TextEditingController();
@@ -267,6 +268,10 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
           _pesanGalat = false;
           _pesan = 'Gambar QRIS apotek berhasil diunggah dan aktif di layar pembayaran Kasir.';
         });
+        tampilkanBerhasil(
+          context,
+          'Gambar QRIS berhasil diunggah dan aktif di layar Kasir.',
+        );
       }
     } on GalatApi catch (g, st) {
       debugPrint('[Pengaturan] GalatApi unggah QRIS: ${g.kode} - ${g.pesan}\n$st');
@@ -275,6 +280,7 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
           _pesanGalat = true;
           _pesan = g.pesan;
         });
+        tampilkanGagal(context, g.pesan);
       }
     } catch (e, st) {
       debugPrint('[Pengaturan] Galat tak terduga saat unggah QRIS: $e\n$st');
@@ -349,7 +355,24 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
   }
 
   Future<void> _simpan() async {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      setState(() {
+        _pesanGalat = true;
+        _pesan = 'Ada isian yang belum benar. Periksa kolom bertanda merah.';
+      });
+      tampilkanGagal(
+        context,
+        'Ada isian yang belum benar. Periksa kolom bertanda merah.',
+      );
+      if (_scrollCtrl.hasClients) {
+        _scrollCtrl.animateTo(
+          0,
+          duration: const Duration(milliseconds: 350),
+          curve: Curves.easeOut,
+        );
+      }
+      return;
+    }
     setState(() {
       _menyimpan = true;
       _pesan = null;
@@ -384,8 +407,9 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
       if (mounted) {
         setState(() {
           _pesanGalat = false;
-          _pesan = 'Pengaturan apotek & rekening pembayaran berhasil disimpan.';
+          _pesan = 'Pengaturan berhasil disimpan.';
         });
+        tampilkanBerhasil(context, 'Pengaturan berhasil disimpan.');
       }
     } on GalatApi catch (g) {
       if (mounted) {
@@ -393,6 +417,16 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
           _pesanGalat = true;
           _pesan = g.pesan;
         });
+        tampilkanGagal(context, g.pesan);
+      }
+    } catch (e) {
+      if (mounted) {
+        final msg = 'Gagal menyimpan pengaturan: $e';
+        setState(() {
+          _pesanGalat = true;
+          _pesan = msg;
+        });
+        tampilkanGagal(context, msg);
       }
     } finally {
       if (mounted) setState(() => _menyimpan = false);
@@ -412,6 +446,7 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
               child: Form(
                 key: _formKey,
                 child: ListView(
+                  controller: _scrollCtrl,
                   children: [
                     if (_pesan != null) ...[
                       PesanPos(
@@ -817,11 +852,20 @@ class _LayarPengaturanState extends ConsumerState<LayarPengaturan> {
                             placeholder: 'Contoh: 19920512/SIPA-14.03/2024/2018',
                             maxLength: 80,
                           ),
-                          const SizedBox(height: TokenJarak.j5),
+                          const SizedBox(height: TokenJarak.j4),
+                          if (_pesan != null) ...[
+                            PesanPos(
+                              jenis: _pesanGalat
+                                  ? JenisPesan.bahaya
+                                  : JenisPesan.berhasil,
+                              teks: _pesan!,
+                            ),
+                            const SizedBox(height: TokenJarak.j3),
+                          ],
                           TombolPos(
                             label: 'Simpan Semua Pengaturan',
                             memuat: _menyimpan,
-                            onPressed: _simpan,
+                            onPressed: _menyimpan ? null : _simpan,
                           ),
                         ],
                       ),

@@ -563,13 +563,16 @@ class _SheetFormTarifPajakState extends ConsumerState<_SheetFormTarifPajak> {
       } else {
         await k.kirim(() => k.dio.post('/tarif-pajak', data: payload));
       }
-      if (mounted) Navigator.pop(context, true);
+      if (mounted) {
+        tampilkanBerhasil(context, 'Jadwal tarif pajak berhasil disimpan.');
+        Navigator.pop(context, true);
+      }
     } catch (e, st) {
       debugPrint('Gagal menyimpan tarif pajak: $e\n$st');
       if (mounted) {
-        setState(() {
-          _galat = e is GalatApi ? e.pesan : 'Gagal menyimpan tarif pajak.';
-        });
+        final msg = e is GalatApi ? e.pesan : 'Gagal menyimpan tarif pajak.';
+        setState(() => _galat = msg);
+        tampilkanGagal(context, msg);
       }
     } finally {
       if (mounted) setState(() => _menyimpan = false);
