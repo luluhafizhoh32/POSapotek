@@ -1,7 +1,13 @@
 #!/usr/bin/env node
 /**
  * Pembangun file Microsoft Word (.docx) siap cetak A4 dari docs/manual/MANUAL-BOOK-PHARMAPOS.md
- * Tanpa dependensi npm eksternal (OOXML murni + zlib Node.js).
+ * Fitur:
+ * - Sampul berlogo PharmaPOS
+ * - Gaya Heading1/Heading2/Heading3 bawaan Word + bookmark setiap bab, tugas, dan gambar
+ * - Tautan <w:hyperlink w:anchor="..."> yang bisa diklik di Daftar Isi, Daftar Gambar, dan rujukan silang
+ * - Kotak Perhatian / Tips / Info berwarna
+ * - Blok kode monospace Consolas bernomor baris untuk Lampiran F (Potongan Source Code)
+ * - Header & Footer dengan nomor halaman otomatis (PAGE / NUMPAGES)
  *
  * Jalankan: node tool/manual_book/bangun_docx.mjs
  */
@@ -16,6 +22,16 @@ const outPath = path.join(manualDir, 'MANUAL-BOOK-PHARMAPOS.docx');
 const logoPath = path.join(rootDir, 'mobile', 'assets', 'ikon', 'PharmaPOS-logo-ikon-2048.png');
 
 const mdText = fs.readFileSync(mdPath, 'utf-8');
+
+export function slugify(text) {
+  return String(text)
+    .toLowerCase()
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/[`*_~]/g, '')
+    .replace(/[^a-z0-9\s-]/g, '')
+    .trim()
+    .replace(/\s+/g, '-');
+}
 
 // ---------- Penulis ZIP minimal (DEFLATE, valid untuk MS Word OOXML) ----------
 const crcTable = new Uint32Array(256);
@@ -102,21 +118,40 @@ function pngDimensions(buf) {
   return { w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) };
 }
 
-function renderRuns(text, baseOpts = {}) {
-  const cleaned = text.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
+let nextBookmarkId = 1;
+const createdBookmarks = new Set();
+let internalLinkCount = 0;
+
+function sanitizeBookmarkName(name) {
+  // Word bookmark names: max 40 chars, alphanumeric + underscore, start with letter
+  let clean = String(name).replace(/[^a-zA-Z0-9_]/g, '_');
+  if (!/^[a-zA-Z]/.test(clean)) clean = `bm_${clean}`;
+  return clean.slice(0, 40);
+}
+
+function wrapBookmark(innerXml, rawAnchor) {
+  if (!rawAnchor) return innerXml;
+  const bmName = sanitizeBookmarkName(rawAnchor);
+  if (createdBookmarks.has(bmName)) return innerXml;
+  createdBookmarks.add(bmName);
+  const id = nextBookmarkId++;
+  return `<w:bookmarkStart w:id="${id}" w:name="${bmName}"/>${innerXml}<w:bookmarkEnd w:id="${id}"/>`;
+}
+
+function renderInlinePlain(text, baseOpts = {}) {
   const tokens = [];
   const regex = /(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/g;
   let last = 0;
   let m;
-  while ((m = regex.exec(cleaned)) !== null) {
-    if (m.index > last) tokens.push({ text: cleaned.slice(last, m.index) });
+  while ((m = regex.exec(text)) !== null) {
+    if (m.index > last) tokens.push({ text: text.slice(last, m.index) });
     const raw = m[0];
     if (raw.startsWith('**')) tokens.push({ text: raw.slice(2, -2), bold: true });
     else if (raw.startsWith('*')) tokens.push({ text: raw.slice(1, -1), italic: true });
     else if (raw.startsWith('`')) tokens.push({ text: raw.slice(1, -1), code: true });
     last = m.index + raw.length;
   }
-  if (last < cleaned.length) tokens.push({ text: cleaned.slice(last) });
+  if (last < text.length) tokens.push({ text: text.slice(last) });
 
   return tokens
     .map((t) => {
@@ -125,10 +160,11 @@ function renderRuns(text, baseOpts = {}) {
       rPr.push(`<w:rFonts w:ascii="${font}" w:hAnsi="${font}" w:cs="${font}"/>`);
       if (t.bold || baseOpts.bold) rPr.push('<w:b/>');
       if (t.italic || baseOpts.italic) rPr.push('<w:i/>');
+      if (baseOpts.underline) rPr.push('<w:u w:val="single"/>');
       if (t.code) {
         rPr.push('<w:color w:val="047857"/>');
         rPr.push('<w:shd w:val="clear" w:color="auto" w:fill="ECFDF5"/>');
-        rPr.push(`<w:sz w:val="${baseOpts.size ? baseOpts.size - 2 : 19}"/>`);
+        rPr.push(`<w:sz w:val="${baseOpts.size ? baseOpts.size - 2 : 18}"/>`);
       } else {
         if (baseOpts.color) rPr.push(`<w:color w:val="${baseOpts.color}"/>`);
         if (baseOpts.size) rPr.push(`<w:sz w:val="${baseOpts.size}"/>`);
@@ -136,6 +172,32 @@ function renderRuns(text, baseOpts = {}) {
       return `<w:r><w:rPr>${rPr.join('')}</w:rPr><w:t xml:space="preserve">${escXml(t.text)}</w:t></w:r>`;
     })
     .join('');
+}
+
+// Render inline Markdown termasuk hyperlink internal [Teks](#anchor) -> <w:hyperlink w:anchor="...">
+function renderRuns(text, baseOpts = {}) {
+  const linkRe = /\[([^\]]+)\]\(#([^)]+)\)/g;
+  let last = 0;
+  let out = '';
+  let m;
+  while ((m = linkRe.exec(text)) !== null) {
+    if (m.index > last) {
+      out += renderInlinePlain(text.slice(last, m.index), baseOpts);
+    }
+    const label = m[1];
+    const anchor = sanitizeBookmarkName(m[2]);
+    internalLinkCount++;
+    out += `<w:hyperlink w:anchor="${anchor}" w:history="1">${renderInlinePlain(label, {
+      ...baseOpts,
+      color: '047857',
+      underline: true,
+    })}</w:hyperlink>`;
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) {
+    out += renderInlinePlain(text.slice(last), baseOpts);
+  }
+  return out;
 }
 
 function paragraph(innerXml, opts = {}) {
@@ -197,15 +259,28 @@ function renderCallout(text) {
     textColor = '065F46';
   }
   const totalW = 9638;
-  return `<w:tbl><w:tblPr><w:tblW w:w="${totalW}" w:type="dxa"/><w:tblBorders><w:top w:val="single" w:sz="4" w:color="${border}"/><w:bottom w:val="single" w:sz="4" w:color="${border}"/><w:left w:val="single" w:sz="24" w:color="${border}"/><w:right w:val="single" w:sz="4" w:color="${border}"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="${totalW}"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="${totalW}" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="${fill}"/><w:tcMar><w:top w:w="120" w:type="dxa"/><w:bottom w:w="120" w:type="dxa"/><w:left w:w="180" w:type="dxa"/><w:right w:w="160" w:type="dxa"/></w:tcMar></w:tcPr>${paragraph(
+  return `<w:tbl><w:tblPr><w:tblW w:w="${totalW}" w:type="dxa"/><w:tblBorders><w:top w:val="single" w:sz="4" w:color="${border}"/><w:bottom w:val="single" w:sz="4" w:color="${border}"/><w:left w:val="single" w:sz="24" w:color="${border}"/><w:right w:val="single" w:sz="4" w:color="${border}"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="${totalW}"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="${totalW}" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="${fill}"/><w:tcMar><w:top w:w="110" w:type="dxa"/><w:bottom w:w="110" w:type="dxa"/><w:left w:w="180" w:type="dxa"/><w:right w:w="160" w:type="dxa"/></w:tcMar></w:tcPr>${paragraph(
     renderRuns(text, { color: textColor, size: 20 }),
     { before: 0, after: 0, line: 270 },
   )}</w:tc></w:tr></w:tbl>${paragraph('', { before: 0, after: 80 })}`;
 }
 
+function renderCodeBlock(codeLines) {
+  const totalW = 9638;
+  const paras = codeLines
+    .map((ln) =>
+      paragraph(
+        `<w:r><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/><w:sz w:val="17"/><w:color w:val="0F172A"/></w:rPr><w:t xml:space="preserve">${escXml(ln)}</w:t></w:r>`,
+        { before: 0, after: 0, line: 230 },
+      ),
+    )
+    .join('');
+  return `<w:tbl><w:tblPr><w:tblW w:w="${totalW}" w:type="dxa"/><w:tblBorders><w:top w:val="single" w:sz="4" w:color="CBD5E1"/><w:bottom w:val="single" w:sz="4" w:color="CBD5E1"/><w:left w:val="single" w:sz="16" w:color="047857"/><w:right w:val="single" w:sz="4" w:color="CBD5E1"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="${totalW}"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="${totalW}" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="F8FAFC"/><w:tcMar><w:top w:w="100" w:type="dxa"/><w:bottom w:w="100" w:type="dxa"/><w:left w:w="140" w:type="dxa"/><w:right w:w="120" w:type="dxa"/></w:tcMar></w:tcPr>${paras}</w:tc></w:tr></w:tbl>${paragraph('', { before: 0, after: 100 })}`;
+}
+
 function renderTable(rows) {
   const colCount = rows[0].length;
-  const totalTwips = 9638; // ~17 cm pada A4 margin 2 cm
+  const totalTwips = 9638;
   const colW = Math.floor(totalTwips / colCount);
   const grid = Array.from({ length: colCount }, () => `<w:gridCol w:w="${colW}"/>`).join('');
 
@@ -220,7 +295,7 @@ function renderTable(rows) {
             color: isHeader ? 'FFFFFF' : '1E293B',
             size: isHeader ? 20 : 19,
           });
-          return `<w:tc><w:tcPr><w:tcW w:w="${colW}" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="${fill}"/><w:tcMar><w:top w:w="80" w:type="dxa"/><w:bottom w:w="80" w:type="dxa"/><w:left w:w="120" w:type="dxa"/><w:right w:w="120" w:type="dxa"/></w:tcMar></w:tcPr>${paragraph(textRuns, { before: 0, after: 0, line: 260 })}</w:tc>`;
+          return `<w:tc><w:tcPr><w:tcW w:w="${colW}" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="${fill}"/><w:tcMar><w:top w:w="80" w:type="dxa"/><w:bottom w:w="80" w:type="dxa"/><w:left w:w="110" w:type="dxa"/><w:right w:w="110" w:type="dxa"/></w:tcMar></w:tcPr>${paragraph(textRuns, { before: 0, after: 0, line: 260 })}</w:tc>`;
         })
         .join('');
       return `<w:tr>${isHeader ? '<w:trPr><w:tblHeader/></w:trPr>' : ''}${tds}</w:tr>`;
@@ -233,35 +308,29 @@ function renderTable(rows) {
 // ---------- Bangun Isi Dokumen (Sampul + Konten Markdown) ----------
 const bodyParts = [];
 
-// Halaman Sampul Profesional
-bodyParts.push(paragraph('', { before: 400, after: 200 }));
+// Halaman Sampul
+bodyParts.push(paragraph('', { before: 320, after: 160 }));
 if (fs.existsSync(logoPath)) {
   const logoImg = addImageAbs(logoPath);
-  bodyParts.push(
-    paragraph(imageDrawingRun(logoImg, 1.35, null), {
-      align: 'center',
-      before: 120,
-      after: 220,
-    }),
-  );
+  bodyParts.push(paragraph(imageDrawingRun(logoImg, 1.35, null), { align: 'center', before: 120, after: 200 }));
 }
 bodyParts.push(
-  `<w:tbl><w:tblPr><w:tblW w:w="9638" w:type="dxa"/><w:tblBorders><w:top w:val="none"/><w:bottom w:val="none"/><w:left w:val="none"/><w:right w:val="none"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="9638"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="9638" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="047857"/><w:tcMar><w:top w:w="360" w:type="dxa"/><w:bottom w:w="360" w:type="dxa"/><w:left w:w="360" w:type="dxa"/><w:right w:w="360" w:type="dxa"/></w:tcMar></w:tcPr>${paragraph(
+  `<w:tbl><w:tblPr><w:tblW w:w="9638" w:type="dxa"/><w:tblBorders><w:top w:val="none"/><w:bottom w:val="none"/><w:left w:val="none"/><w:right w:val="none"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="9638"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="9638" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="047857"/><w:tcMar><w:top w:w="340" w:type="dxa"/><w:bottom w:w="340" w:type="dxa"/><w:left w:w="340" w:type="dxa"/><w:right w:w="340" w:type="dxa"/></w:tcMar></w:tcPr>${paragraph(
     renderRuns('BUKU PANDUAN PENGGUNA (MANUAL BOOK)', { bold: true, color: 'A7F3D0', size: 22 }),
-    { align: 'center', before: 0, after: 100 },
+    { align: 'center', before: 0, after: 90 },
   )}${paragraph(
     renderRuns('PharmaPOS', { bold: true, color: 'FFFFFF', size: 56 }),
-    { align: 'center', before: 0, after: 100 },
+    { align: 'center', before: 0, after: 90 },
   )}${paragraph(
     renderRuns('Aplikasi Kasir, Stok Obat (FEFO), dan Keuangan Apotek', { color: 'ECFDF5', size: 26 }),
     { align: 'center', before: 0, after: 0 },
   )}</w:tc></w:tr></w:tbl>`,
 );
-bodyParts.push(paragraph('', { before: 260, after: 120 }));
+bodyParts.push(paragraph('', { before: 220, after: 100 }));
 bodyParts.push(
   paragraph(
     renderRuns('Panduan Bergambar Langkah demi Langkah untuk Pengguna Awam', { bold: true, color: '0F172A', size: 26 }),
-    { align: 'center', before: 120, after: 200 },
+    { align: 'center', before: 100, after: 180 },
   ),
 );
 bodyParts.push(
@@ -270,19 +339,10 @@ bodyParts.push(
     ['Versi Aplikasi', 'PharmaPOS v1.0.0'],
     ['Tanggal Pembaruan', '16 Desember 2026'],
     ['Peran Pengguna', 'Kasir · Apoteker (APA) · Staf Gudang · Pemilik Apotek (Owner)'],
-    ['Cakupan Panduan', 'Memulai Aplikasi, Kasir & FEFO, Resep & Cek AI, Gudang, Laporan & Pajak, Kartu Stok'],
+    ['Cakupan Panduan', 'Memulai, Kasir & FEFO, Apoteker (Pengesahan & Cek AI), Gudang, Pemilik, Pengaturan & Kartu Stok, Lampiran Kode'],
   ]),
 );
-bodyParts.push(paragraph('', { before: 180, after: 0, pageBreakBefore: false }));
-bodyParts.push(
-  paragraph(renderRuns('Siap Cetak A4 · Dilengkapi 36 Tangkapan Layar Beranotasi & 4 Kartu Ringkas', { italic: true, color: '64748B', size: 19 }), {
-    align: 'center',
-    before: 240,
-    after: 0,
-  }),
-);
 
-// Parse Markdown
 const lines = mdText.split(/\r?\n/);
 let i = 0;
 let skipHeaderMeta = true;
@@ -297,7 +357,6 @@ while (i < lines.length) {
     continue;
   }
 
-  // Lewati judul H1 dan metadata awal karena sudah masuk halaman sampul
   if (skipHeaderMeta && trimmed.startsWith('# ')) {
     skipHeaderMeta = false;
     i++;
@@ -316,7 +375,22 @@ while (i < lines.length) {
     continue;
   }
 
-  // Gambar Markdown: ![caption](gambar/anotasi/XX.png)
+  // Blok kode fenced (```dart / ```sql / ```typescript)
+  if (trimmed.startsWith('```')) {
+    const codeLines = [];
+    i++;
+    while (i < lines.length && !lines[i].trim().startsWith('```')) {
+      codeLines.push(lines[i]);
+      i++;
+    }
+    i++; // tutup ```
+    if (codeLines.length > 0) {
+      bodyParts.push(renderCodeBlock(codeLines));
+    }
+    continue;
+  }
+
+  // Gambar Markdown
   const imgMatch = trimmed.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
   if (imgMatch) {
     const altText = imgMatch[1].trim();
@@ -324,24 +398,24 @@ while (i < lines.length) {
     const absSrc = path.join(manualDir, relSrc);
     if (fs.existsSync(absSrc)) {
       const img = addImageAbs(absSrc);
-      // Lebar 7.4 cm = 2.91 inci (sesuai panduan 7-8 cm agar terbaca jelas di A4)
       bodyParts.push(
-        paragraph(imageDrawingRun(img, 2.91, 'CBD5E1'), {
+        paragraph(imageDrawingRun(img, 2.85, 'CBD5E1'), {
           align: 'center',
-          before: 140,
-          after: 60,
+          before: 130,
+          after: 50,
           keepNext: true,
         }),
       );
-      // Cek apakah baris berikutnya adalah *Gambar ...*
       if (i + 1 < lines.length && lines[i + 1].trim().startsWith('*Gambar ')) {
         i++;
         const cap = lines[i].trim().replace(/^\*|\*$/g, '');
+        const gNum = cap.match(/^Gambar\s+(\d+)/i);
+        const bmAnchor = gNum ? `gambar-${gNum[1]}` : null;
         bodyParts.push(
-          paragraph(renderRuns(cap, { italic: true, color: '475569', size: 18 }), {
+          paragraph(wrapBookmark(renderRuns(cap, { italic: true, color: '475569', size: 18 }), bmAnchor), {
             align: 'center',
             before: 0,
-            after: 180,
+            after: 160,
           }),
         );
       } else if (altText) {
@@ -349,7 +423,7 @@ while (i < lines.length) {
           paragraph(renderRuns(altText, { italic: true, color: '475569', size: 18 }), {
             align: 'center',
             before: 0,
-            after: 180,
+            after: 160,
           }),
         );
       }
@@ -358,21 +432,24 @@ while (i < lines.length) {
     continue;
   }
 
-  // Heading 2
+  // Heading 2 -> Word Heading2 + bookmark
   if (trimmed.startsWith('## ')) {
     const title = trimmed.slice(3).trim();
+    const bm = slugify(title);
     const shouldBreak =
       firstH2 ||
       title.startsWith('Bab ') ||
       title === 'Daftar Gambar' ||
       title === 'Cara Membaca Panduan Ini' ||
       title === 'Mengenal PharmaPOS dalam 1 Halaman' ||
-      title === 'Lampiran A — Daftar Istilah Penting';
+      title.startsWith('Lampiran A') ||
+      title.startsWith('Lampiran F');
     firstH2 = false;
     bodyParts.push(
-      paragraph(renderRuns(title, { bold: true, color: '047857', size: 30 }), {
-        before: shouldBreak ? 80 : 280,
-        after: 120,
+      paragraph(wrapBookmark(renderRuns(title, { bold: true, color: '047857', size: 30 }), bm), {
+        style: 'Heading2',
+        before: shouldBreak ? 60 : 260,
+        after: 110,
         borderBottom: 'A7F3D0',
         keepNext: true,
         pageBreakBefore: shouldBreak,
@@ -382,13 +459,15 @@ while (i < lines.length) {
     continue;
   }
 
-  // Heading 3
+  // Heading 3 -> Word Heading3 + bookmark
   if (trimmed.startsWith('### ')) {
     const title = trimmed.slice(4).trim();
+    const bm = slugify(title);
     bodyParts.push(
-      paragraph(renderRuns(title, { bold: true, color: '0F172A', size: 24 }), {
-        before: 220,
-        after: 80,
+      paragraph(wrapBookmark(renderRuns(title, { bold: true, color: '0F172A', size: 24 }), bm), {
+        style: 'Heading3',
+        before: 200,
+        after: 70,
         keepNext: true,
       }),
     );
@@ -396,7 +475,7 @@ while (i < lines.length) {
     continue;
   }
 
-  // Callout blockquote (> **⚠ Perhatian:** ...)
+  // Callout blockquote
   if (trimmed.startsWith('> ')) {
     const quoteLines = [];
     while (i < lines.length && lines[i].trim().startsWith('> ')) {
@@ -413,41 +492,30 @@ while (i < lines.length) {
     while (i < lines.length && lines[i].trim().startsWith('|')) {
       const rowLine = lines[i].trim();
       if (!/^\|[\s\-:|]+\|$/.test(rowLine)) {
-        const cells = rowLine
-          .replace(/^\|/, '')
-          .replace(/\|$/, '')
-          .split('|');
+        const cells = rowLine.replace(/^\|/, '').replace(/\|$/, '').split('|');
         tableRows.push(cells);
       }
       i++;
     }
-    if (tableRows.length > 0) {
-      bodyParts.push(renderTable(tableRows));
-    }
+    if (tableRows.length > 0) bodyParts.push(renderTable(tableRows));
     continue;
   }
 
-  // Daftar bernomor (1. ...)
+  // Daftar bernomor
   const numMatch = trimmed.match(/^(\d+)\.\s+(.*)$/);
   if (numMatch) {
     bodyParts.push(
       paragraph(
         renderRuns(`${numMatch[1]}.  `, { bold: true, color: '047857', size: 21 }) +
           renderRuns(numMatch[2], { color: '1E293B', size: 21 }),
-        {
-          before: 60,
-          after: 50,
-          line: 276,
-          indentLeft: 360,
-          hanging: 360,
-        },
+        { before: 50, after: 45, line: 274, indentLeft: 360, hanging: 360 },
       ),
     );
     i++;
     continue;
   }
 
-  // Daftar bullet (- ... atau   - ...)
+  // Bullet list
   const bulletMatch = line.match(/^(\s*)-\s+(.*)$/);
   if (bulletMatch) {
     const isSub = bulletMatch[1].length >= 2;
@@ -456,13 +524,7 @@ while (i < lines.length) {
       paragraph(
         renderRuns(bulletChar, { bold: true, color: '059669', size: 20 }) +
           renderRuns(bulletMatch[2].trim(), { color: '1E293B', size: 20 }),
-        {
-          before: 30,
-          after: 40,
-          line: 270,
-          indentLeft: isSub ? 720 : 360,
-          hanging: 240,
-        },
+        { before: 28, after: 36, line: 268, indentLeft: isSub ? 720 : 360, hanging: 240 },
       ),
     );
     i++;
@@ -472,49 +534,34 @@ while (i < lines.length) {
   // Paragraf biasa
   bodyParts.push(
     paragraph(renderRuns(trimmed, { color: '1E293B', size: 21 }), {
-      before: 40,
-      after: 80,
-      line: 276,
+      before: 36,
+      after: 72,
+      line: 274,
     }),
   );
   i++;
 }
 
-// ---------- Header & Footer (dengan nomor halaman otomatis) ----------
+// ---------- Header & Footer ----------
 const headerXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:p>
-    <w:pPr>
-      <w:jc w:val="right"/>
-      <w:pBdr><w:bottom w:val="single" w:sz="4" w:space="4" w:color="E2E8F0"/></w:pBdr>
-    </w:pPr>
-    <w:r>
-      <w:rPr><w:rFonts w:ascii="Segoe UI" w:hAnsi="Segoe UI"/><w:color w:val="64748B"/><w:sz w:val="17"/></w:rPr>
-      <w:t>Buku Panduan Pengguna PharmaPOS · v1.0.0</w:t>
-    </w:r>
+    <w:pPr><w:jc w:val="right"/><w:pBdr><w:bottom w:val="single" w:sz="4" w:space="4" w:color="E2E8F0"/></w:pBdr></w:pPr>
+    <w:r><w:rPr><w:rFonts w:ascii="Segoe UI" w:hAnsi="Segoe UI"/><w:color w:val="64748B"/><w:sz w:val="17"/></w:rPr><w:t>Buku Panduan Pengguna PharmaPOS · v1.0.0</w:t></w:r>
   </w:p>
 </w:hdr>`;
 
 const footerXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:p>
-    <w:pPr>
-      <w:jc w:val="center"/>
-      <w:pBdr><w:top w:val="single" w:sz="4" w:space="4" w:color="E2E8F0"/></w:pBdr>
-    </w:pPr>
-    <w:r>
-      <w:rPr><w:rFonts w:ascii="Segoe UI" w:hAnsi="Segoe UI"/><w:color w:val="64748B"/><w:sz w:val="17"/></w:rPr>
-      <w:t xml:space="preserve">PharmaPOS — Panduan Pengguna Apotek   |   Halaman </w:t>
-    </w:r>
+    <w:pPr><w:jc w:val="center"/><w:pBdr><w:top w:val="single" w:sz="4" w:space="4" w:color="E2E8F0"/></w:pBdr></w:pPr>
+    <w:r><w:rPr><w:rFonts w:ascii="Segoe UI" w:hAnsi="Segoe UI"/><w:color w:val="64748B"/><w:sz w:val="17"/></w:rPr><w:t xml:space="preserve">PharmaPOS — Panduan Pengguna Apotek   |   Halaman </w:t></w:r>
     <w:r><w:fldChar w:fldCharType="begin"/></w:r>
     <w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>
     <w:r><w:fldChar w:fldCharType="separate"/></w:r>
     <w:r><w:rPr><w:rFonts w:ascii="Segoe UI" w:hAnsi="Segoe UI"/><w:color w:val="0F172A"/><w:b/><w:sz w:val="17"/></w:rPr><w:t>1</w:t></w:r>
     <w:r><w:fldChar w:fldCharType="end"/></w:r>
-    <w:r>
-      <w:rPr><w:rFonts w:ascii="Segoe UI" w:hAnsi="Segoe UI"/><w:color w:val="64748B"/><w:sz w:val="17"/></w:rPr>
-      <w:t xml:space="preserve"> dari </w:t>
-    </w:r>
+    <w:r><w:rPr><w:rFonts w:ascii="Segoe UI" w:hAnsi="Segoe UI"/><w:color w:val="64748B"/><w:sz w:val="17"/></w:rPr><w:t xml:space="preserve"> dari </w:t></w:r>
     <w:r><w:fldChar w:fldCharType="begin"/></w:r>
     <w:r><w:instrText xml:space="preserve"> NUMPAGES </w:instrText></w:r>
     <w:r><w:fldChar w:fldCharType="separate"/></w:r>
@@ -548,6 +595,25 @@ const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
       </w:rPr>
     </w:rPrDefault>
   </w:docDefaults>
+  <w:style w:type="paragraph" w:styleId="Heading1">
+    <w:name w:val="heading 1"/>
+    <w:pPr><w:outlineLvl w:val="0"/></w:pPr>
+    <w:rPr><w:b/><w:color w:val="047857"/><w:sz w:val="36"/></w:rPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="Heading2">
+    <w:name w:val="heading 2"/>
+    <w:pPr><w:outlineLvl w:val="1"/></w:pPr>
+    <w:rPr><w:b/><w:color w:val="047857"/><w:sz w:val="30"/></w:rPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="Heading3">
+    <w:name w:val="heading 3"/>
+    <w:pPr><w:outlineLvl w:val="2"/></w:pPr>
+    <w:rPr><w:b/><w:color w:val="0F172A"/><w:sz w:val="24"/></w:rPr>
+  </w:style>
+  <w:style w:type="character" w:styleId="Hyperlink">
+    <w:name w:val="Hyperlink"/>
+    <w:rPr><w:color w:val="047857"/><w:u w:val="single"/></w:rPr>
+  </w:style>
 </w:styles>`;
 
 const relsEntries = [
@@ -555,8 +621,7 @@ const relsEntries = [
   '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>',
   '<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>',
   ...mediaFiles.map(
-    (m) =>
-      `<Relationship Id="${m.rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="${m.target}"/>`,
+    (m) => `<Relationship Id="${m.rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="${m.target}"/>`,
   ),
 ];
 
@@ -596,5 +661,5 @@ const zipEntries = [
 const docxBuf = buildZip(zipEntries);
 fs.writeFileSync(outPath, docxBuf);
 console.log(
-  `BERHASIL: ${outPath} (${(docxBuf.length / (1024 * 1024)).toFixed(2)} MB, ${mediaFiles.length} gambar tertanam)`,
+  `BERHASIL DOCX: ${outPath} (${(docxBuf.length / (1024 * 1024)).toFixed(2)} MB, ${mediaFiles.length} gambar, ${createdBookmarks.size} bookmark, ${internalLinkCount} tautan internal)`,
 );

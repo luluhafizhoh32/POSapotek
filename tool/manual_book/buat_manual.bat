@@ -1,26 +1,33 @@
 @echo off
 setlocal
-echo === 1/5 Mengambil 36 screenshot aplikasi + koordinat langkah.json ===
+echo === 1/6 Mengambil 56 screenshot aplikasi + koordinat langkah.json ===
 cd /d "%~dp0..\..\mobile"
 call flutter.bat test tool/manual_book_capture_test.dart --reporter=expanded
 if errorlevel 1 exit /b 1
 
-echo === 2/5 Menganotasi gambar (kotak sorotan, nomor, panah, perbesaran) ===
+echo === 2/6 Menganotasi gambar (kotak tombol, nomor, panah, perbesaran, HASIL) ===
 call flutter.bat test tool/anotasi_manual_test.dart --reporter=expanded
 if errorlevel 1 exit /b 1
 
-echo === 3/5 Memeriksa kecocokan label tombol/menu di manual vs kode aplikasi ===
+echo === 3/6 Menyusun MANUAL-BOOK-PHARMAPOS.md & ekstrak Lampiran F otomatis ===
 cd /d "%~dp0..\.."
-node tool/manual_book/cek_teks.mjs
+node tool/manual_book/susun_manual_md.mjs
 if errorlevel 1 exit /b 1
 
-echo === 4/5 Membangun file Microsoft Word (.docx) ===
+echo === 4/6 Membangun file Microsoft Word (.docx) berhyperlink & bookmark ===
 node tool/manual_book/bangun_docx.mjs
 if errorlevel 1 exit /b 1
 
-echo === 5/5 Membangun file PDF manual lengkap & 4 Kartu Ringkas PDF ===
+echo === 5/6 Membangun file PDF 2-tahap (tautan + nomor halaman + outline) & 4 Kartu Ringkas ===
 cd /d "%~dp0..\..\mobile"
 call flutter.bat test tool/bangun_pdf_manual_test.dart --reporter=expanded
 if errorlevel 1 exit /b 1
 
-echo === SELESAI! Seluruh file manual tersedia di docs\manual\ ===
+echo === 6/6 Menjalankan seluruh pemeriksaan otomatis (cek_semua.mjs + cek_teks.mjs) ===
+cd /d "%~dp0..\.."
+node tool/manual_book/cek_semua.mjs
+if errorlevel 1 exit /b 1
+node tool/manual_book/cek_teks.mjs
+if errorlevel 1 exit /b 1
+
+echo === SELESAI! Seluruh file manual terverifikasi di docs\manual\ ===

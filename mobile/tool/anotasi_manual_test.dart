@@ -41,7 +41,11 @@ void main() {
 
       final dirMentah = Directory('$rootRepo/docs/manual/gambar/mentah');
       final dirAnotasi = Directory('$rootRepo/docs/manual/gambar/anotasi');
-      if (!dirAnotasi.existsSync()) {
+      if (dirAnotasi.existsSync()) {
+        for (final f in dirAnotasi.listSync().whereType<File>()) {
+          if (f.path.endsWith('.png')) f.deleteSync();
+        }
+      } else {
         dirAnotasi.createSync(recursive: true);
       }
 
@@ -62,6 +66,7 @@ void main() {
         final h = img.height.toDouble();
 
         final rasioPx = (item['rasio_px'] as num?)?.toDouble() ?? 2.0;
+        final adalahHasil = item['hasil'] == true;
         final daftarSorotan = ((item['sorotan'] as List<dynamic>?) ?? const [])
             .cast<Map<String, dynamic>>();
         final gelapkanLuar = item['gelapkan_luar'] == true ||
@@ -141,6 +146,11 @@ void main() {
                 'Detail Bagian Penting';
             _gambarZoomInset(canvas, img, zRect, labelZoom, w, h);
           }
+        }
+
+        // 5. Lencana "HASIL" di pojok kanan atas untuk gambar bukti hasil langkah
+        if (adalahHasil) {
+          _gambarLencanaHasil(canvas, w);
         }
 
         final picture = recorder.endRecording();
@@ -412,5 +422,46 @@ void _gambarZoomInset(
       ..color = const Color(0xFFEA580C)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 4.0,
+  );
+}
+
+void _gambarLencanaHasil(ui.Canvas canvas, double w) {
+  const pillW = 132.0;
+  const pillH = 44.0;
+  final rect = Rect.fromLTWH(w - pillW - 18, 18, pillW, pillH);
+  final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(22));
+
+  canvas.drawRRect(
+    rrect.shift(const Offset(0, 3)),
+    Paint()..color = const Color(0x44000000),
+  );
+  canvas.drawRRect(rrect, Paint()..color = const Color(0xFF059669));
+  canvas.drawRRect(
+    rrect,
+    Paint()
+      ..color = const Color(0xFFFFFFFF)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.5,
+  );
+
+  final pb = ui.ParagraphBuilder(
+    ui.ParagraphStyle(
+      textAlign: TextAlign.center,
+      fontFamily: 'AnotasiFont',
+      fontSize: 22,
+      fontWeight: FontWeight.w800,
+    ),
+  )
+    ..pushStyle(ui.TextStyle(
+      color: const Color(0xFFFFFFFF),
+      fontFamily: 'AnotasiFont',
+      fontSize: 22,
+      fontWeight: FontWeight.w800,
+    ))
+    ..addText('HASIL');
+  final para = pb.build()..layout(const ui.ParagraphConstraints(width: pillW));
+  canvas.drawParagraph(
+    para,
+    Offset(rect.left, rect.top + (pillH - para.height) / 2),
   );
 }

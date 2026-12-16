@@ -1,0 +1,105 @@
+{
+  "deskripsi": "Daftar potongan kode inti PharmaPOS untuk Lampiran F Manual Book (tanpa bagian login/autentikasi/rahasia).",
+  "potongan": [
+    {
+      "id": "f1-alokasi-stok-fefo",
+      "kode_subbab": "F.1",
+      "judul": "Alokasi Stok FEFO",
+      "bahasa": "dart",
+      "berkas": "mobile/lib/data/logika/fefo_logika.dart",
+      "baris_mulai": 59,
+      "baris_selesai": 117,
+      "penjelasan": "Fungsi ini memilih batch obat yang belum kedaluwarsa secara otomatis, mengurutkannya dari tanggal kedaluwarsa (ED) terdekat, lalu membagi jumlah pengambilan ke beberapa batch jika stok batch pertama tidak cukup. Hasilnya tampil sebagai kotak instruksi hijau 'Ambil: ...' di keranjang Kasir (lihat [Tugas 2.6](#tugas-26-membaca-instruksi-2-batch-fefo-wajib-pindai-batch-dan-riwayat-transaksi))."
+    },
+    {
+      "id": "f2-kartu-stok",
+      "kode_subbab": "F.2",
+      "judul": "Penyusunan Baris Kartu Stok",
+      "bahasa": "dart",
+      "berkas": "mobile/lib/data/logika/kartu_stok_logika.dart",
+      "baris_mulai": 277,
+      "baris_selesai": 351,
+      "penjelasan": "Fungsi ini menghitung saldo awal periode, menyusun setiap mutasi masuk dan keluar secara kronologis, menghitung sisa stok berjalan, dan menandai kepatuhan FEFO. Hasilnya tampil di layar Kartu Stok dan dokumen PDF/CSV (lihat [Tugas 6.5](#tugas-65-membuka-dan-membaca-kartu-stok-obat-serta-laporan-kepatuhan-fefo))."
+    },
+    {
+      "id": "f3-mutasi-stok-sql",
+      "kode_subbab": "F.3",
+      "judul": "Struktur Buku Besar Mutasi Stok (SQL)",
+      "bahasa": "sql",
+      "berkas": "backend/migrations/0016_mutasi_stok_kartu_stok.sql",
+      "baris_mulai": 19,
+      "baris_selesai": 55,
+      "penjelasan": "Aturan tabel penyimpanan ini membatasi jenis mutasi hanya pada 8 jenis resmi, menyimpan nomor dokumen, sisa stok setelah transaksi, serta penanda penyimpangan FEFO agar jejak stok selalu dapat diaudit (lihat [Tugas 6.5](#tugas-65-membuka-dan-membaca-kartu-stok-obat-serta-laporan-kepatuhan-fefo))."
+    },
+    {
+      "id": "f4-penjualan-resep-alokasi",
+      "kode_subbab": "F.4",
+      "judul": "Validasi Obat Keras Wajib Resep & Deteksi Stok Batch Berubah",
+      "bahasa": "typescript",
+      "berkas": "backend/src/modul/penjualan/layanan.ts",
+      "baris_mulai": 616,
+      "baris_selesai": 658,
+      "penjelasan": "Potongan ini menolak transaksi obat golongan khusus jika data resep belum lengkap, sekaligus memeriksa apakah stok batch berubah di tengah transaksi (ALOKASI_BERUBAH) agar kasir tidak mengambil batch yang salah (lihat [Tugas 2.5](#tugas-25-menjual-obat-keras-dengan-resep-dokter) dan [Bab 7](#bab-7-jika-ada-masalah-tanya-jawab-singkat))."
+    },
+    {
+      "id": "f5-perhitungan-ppn",
+      "kode_subbab": "F.5",
+      "judul": "Perhitungan PPN (12% x DPP 11/12)",
+      "bahasa": "dart",
+      "berkas": "mobile/lib/data/logika/pajak_logika.dart",
+      "baris_mulai": 73,
+      "baris_selesai": 143,
+      "penjelasan": "Fungsi ini memisahkan harga jual dasar, DPP Nilai Lain (11/12), dan nilai PPN 12% untuk apotek berstatus PKP (baik harga sudah termasuk PPN maupun belum). Hasilnya tampil di rincian keranjang Kasir, struk, dan Laporan Pajak Bulanan (lihat [Tugas 5.4](#tugas-54-laporan-pajak-bulanan-kompensasi-ppn-dan-pph-final-umkm))."
+    },
+    {
+      "id": "f6-pph-final-umkm",
+      "kode_subbab": "F.6",
+      "judul": "Perhitungan PPh Final UMKM 0,5%",
+      "bahasa": "dart",
+      "berkas": "mobile/lib/data/logika/pajak_logika.dart",
+      "baris_mulai": 188,
+      "baris_selesai": 242,
+      "penjelasan": "Fungsi ini menghitung estimasi PPh Final UMKM 0,5% bulanan, memantau batas omzet UMKM tahunan, serta memperhitungkan batas bebas pajak bagi usaha Orang Pribadi. Hasilnya tampil di Laporan Pajak Bulanan (lihat [Tugas 5.4](#tugas-54-laporan-pajak-bulanan-kompensasi-ppn-dan-pph-final-umkm))."
+    },
+    {
+      "id": "f7-cek-interaksi-obat",
+      "kode_subbab": "F.7",
+      "judul": "Pencocokan Interaksi Obat (Cek AI)",
+      "bahasa": "dart",
+      "berkas": "mobile/lib/data/logika/interaksi_logika.dart",
+      "baris_mulai": 52,
+      "baris_selesai": 87,
+      "penjelasan": "Fungsi ini mencocokkan daftar obat dalam satu resep terhadap aturan interaksi obat, lalu mengelompokkan tingkat risikonya (Tinggi, Sedang, Rendah, atau Aman). Hasilnya tampil di tab Cek AI milik Apoteker (lihat [Tugas 3.1](#tugas-31-memverifikasi-resep-aman-menolak-resep-berinteraksi-tinggi-tab-cek-ai))."
+    },
+    {
+      "id": "f8-laba-rugi-neraca",
+      "kode_subbab": "F.8",
+      "judul": "Perhitungan Laba Rugi & Neraca Saldo Kumulatif",
+      "bahasa": "dart",
+      "berkas": "mobile/lib/data/logika/akuntansi_logika.dart",
+      "baris_mulai": 139,
+      "baris_selesai": 258,
+      "penjelasan": "Kedua fungsi ini menyusun laporan Laba Rugi (Pendapatan, HPP, Laba Kotor, Beban, Laba Bersih) serta Neraca Saldo kumulatif beserta status seimbang (Debit = Kredit). Hasilnya tampil di tab Keuangan milik Pemilik (lihat [Tugas 5.3](#tugas-53-membaca-laba-rugi-neraca-saldo-utang-pbf-jurnal-manual-dan-tutup-periode))."
+    },
+    {
+      "id": "f9-parser-gs1",
+      "kode_subbab": "F.9",
+      "judul": "Parser Barcode Kemasan Obat (GS1)",
+      "bahasa": "dart",
+      "berkas": "mobile/lib/data/logika/gs1_parser.dart",
+      "baris_mulai": 39,
+      "baris_selesai": 100,
+      "penjelasan": "Fungsi ini membaca kode barcode GS1 DataMatrix atau GS1-128 pada kemasan obat untuk mengekstrak nomor batch (AI 10) dan tanggal kedaluwarsa (AI 17) secara otomatis saat kasir memindai kemasan (lihat [Tugas 2.6](#tugas-26-membaca-instruksi-2-batch-fefo-wajib-pindai-batch-dan-riwayat-transaksi))."
+    },
+    {
+      "id": "f10-pengesahan-pengajuan",
+      "kode_subbab": "F.10",
+      "judul": "Pengesahan Pengurangan Stok oleh Apoteker",
+      "bahasa": "typescript",
+      "berkas": "backend/src/modul/pengajuan/layanan.ts",
+      "baris_mulai": 615,
+      "baris_selesai": 656,
+      "penjelasan": "Potongan ini dijalankan saat Apoteker mengetuk Sahkan pada pengajuan pengurangan stok dari Gudang: mencatat jurnal kerugian/retur otomatis, memperbarui status pengajuan menjadi disahkan, dan mengirim notifikasi balik ke Staf Gudang (lihat [Tugas 3.2](#tugas-32-mengesahkan-menolak-atau-mengembalikan-pengurangan-stok-dari-gudang))."
+    }
+  ]
+}
