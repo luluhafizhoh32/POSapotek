@@ -1,69 +1,83 @@
-# PharmaPOS — Aturan Bisnis: FEFO & Simulasi QRIS
+# PharmaPOS — Aturan Bisnis: FEFO dari Rak sampai Jurnal & Pembayaran QRIS
 
-Dokumen ini mendeskripsikan implementasi teknis dari dua pilar utama logika bisnis apotek pada sistem PharmaPOS: **Prinsip FEFO (First Expired, First Out)** dan **Simulasi Pembayaran QRIS Dinamis**.
-
----
-
-## 1. Aturan FEFO (First Expired, First Out)
-
-### 1.1 Landasan Regulasi Farmasi
-Sesuai standar CDOB (Cara Distribusi Obat yang Baik) dan standar pelayanan kefarmasian di apotek (Permenkes No. 73 Tahun 2016), pengeluaran obat wajib mengutamakan **tanggal kedaluwarsa terdekat** (FEFO), bukan tanggal barang masuk (FIFO). Hal ini mutlak untuk mencegah penumpukan obat kedaluwarsa di rak apotek yang membahayakan pasien.
-
-### 1.2 Algoritma Pengurangan Stok Otomatis
-Ketika kasir menjual obat dengan kuantitas `Q` untuk suatu produk:
-1. Sistem mengambil daftar seluruh batch aktif untuk produk tersebut:
-   ```sql
-   SELECT * FROM product_batches 
-   WHERE product_id = :productId 
-     AND current_quantity > 0 
-     AND status != 'EXPIRED'
-   ORDER BY exp_date ASC, created_at ASC;
-   ```
-2. Sistem melakukan iterasi pengurangan stok batch:
-   - Jika batch teratas memiliki `current_quantity >= Q`:
-     - Kurangi `batch.current_quantity -= Q`.
-     - Catat item penjualan dengan `batch_id` tersebut.
-     - Selesai.
-   - Jika batch teratas memiliki `current_quantity < Q`:
-     - Kurangi sisa stok batch hingga 0, ubah status menjadi `DEPLETED`.
-     - Hitung sisa kebutuhan: `Q_remaining = Q - batch.current_quantity`.
-     - Lanjutkan ke batch berikutnya dalam urutan tanggal kedaluwarsa.
-3. Total stok produk di tabel `inventory` dikurangi sejumlah `Q`.
-4. Setiap pemotongan batch dicatat di tabel `inventory_movements` sebagai tipe `SALE`.
-
-### 1.3 Peringatan Status Kedaluwarsa (Batch Expiry Alert)
-* **AMAN (ACTIVE)**: Tanggal kedaluwarsa > 90 hari dari hari ini.
-* **AKAN KEDALUWARSA (NEAR_EXPIRY)**: Tanggal kedaluwarsa <= 90 hari dan > 0 hari.
-* **KEDALUWARSA (EXPIRED)**: Tanggal kedaluwarsa <= hari ini. Batch ini otomatis di-lock oleh sistem dan tidak dapat dijual di kasir.
+Dokumen ini mendeskripsikan implementasi teknis **sesuai skema basis data dan kode sumber sebenarnya** di PharmaPOS (Mode Server PostgreSQL 16 + Fastify dan Mode Lokal SQLite/Drift).
 
 ---
 
-## 2. Simulasi Pembayaran QRIS Dinamis
+## 1. Alur FEFO dari Rak sampai Jurnal
 
-### 2.1 Konsep Simulasi Akademik
-Karena aplikasi ini dikembangkan untuk proyek perkuliahan (capstone), sistem tidak menghubungkan API live payment gateway perbankan nyata (yang memerlukan badan usaha berbadan hukum PT/CV dan izin BI). Sebagai gantinya, sistem menyediakan **Simulasi QRIS Realistis** yang mereplikasi format standar QRIS Nasional (EMVCo QR Code):
-
-```text
-Payment Method: QRIS
-Merchant Name: Apotek Sehat Sentosa
-NMID: ID1020269876543
-Transaction ID: INV/20260922/0001
-Amount: Rp29.500
-Status: SIMULATED PAID
+```mermaid
+flowchart LR
+  A["Penerimaan PO (Gudang)<br/>POST /penerimaan"] --> B["Saran Penataan Rak<br/>ED lebih dekat -> DI DEPAN<br/>ED lebih jauh -> di belakang"]
+  B --> C["Keranjang Kasir<br/>POST /penjualan/pratinjau-fefo"]
+  C --> D["Instruksi Ambil Batch<br/>Batch, ED, Rak + versi_alokasi"]
+  D --> E{"Wajib Pindai Batch?<br/>GS1 DataMatrix / GS1-128"}
+  E -- "Sesuai FEFO" --> F["Simpan Penjualan<br/>POST /penjualan"]
+  E -- "Bukan FEFO" --> G["Override Terkendali<br/>Alasan Wajib + Notif APJ<br/>+ perlu_cek_opname"]
+  G --> F
+  F --> H["Pengurangan batch_barang.stok<br/>+ INSERT mutasi_stok (append-only)"]
+  H --> I["Kartu Stok (Permenkes 73/2016)<br/>GET /kartu-stok + PDF/CSV"]
+  H --> J["Jurnal Otomatis HPP per Batch<br/>5110 (D) / 1140 (K)"]
 ```
 
-### 2.2 Alur Transaksi Kasir
-1. Kasir memilih metode pembayaran **QRIS** pada layar checkout.
-2. Aplikasi menghasilkan kode QR dinamis berisi payload JSON berformat:
-   ```json
-   {
-     "type": "QRIS_DYNAMIC_SIMULATION",
-     "invoice": "INV/20260922/0001",
-     "merchant": "Apotek Sehat Sentosa",
-     "amount": 29500,
-     "timestamp": "2026-09-22T10:30:00Z",
-     "status": "PAID"
-   }
+### 1.1 Landasan Regulasi Farmasi
+Sesuai **Permenkes No. 73 Tahun 2016** tentang Standar Pelayanan Kefarmasian di Apotek dan **CDOB**:
+1. Pengeluaran obat wajib mengutamakan **tanggal kedaluwarsa terdekat** (*First Expired, First Out* / FEFO), bukan sekadar urutan masuk.
+2. Obat yang telah melewati tanggal kedaluwarsa wajib diblokir dari penjualan.
+3. Apotek wajib menyelenggarakan **Kartu Stok** (manual atau elektronik) yang memuat nama obat, tanggal, nomor dokumen, nomor batch, tanggal kedaluwarsa, jumlah masuk, jumlah keluar, sisa berjalan, dan paraf/petugas.
+
+### 1.2 Algoritma Alokasi FEFO (`alokasiStokFefo`)
+Sumber kebenaran algoritma berada di:
+- **Mode Lokal**: `mobile/lib/data/logika/fefo_logika.dart` (`alokasiStokFefo`)
+- **Mode Server**: `backend/src/modul/penjualan/layanan.ts` (`pratinjauFefoLayanan` & `simpanPenjualanLayanan` dengan `SELECT ... FOR UPDATE`)
+
+Langkah alokasi untuk permintaan kuantitas `Q` pada `barang_id`:
+1. Ambil seluruh batch aktif dari tabel **`batch_barang`**:
+   ```sql
+   SELECT id, nomor_batch, tanggal_kedaluwarsa, harga_beli, stok
+   FROM batch_barang
+   WHERE barang_id = $1 AND stok > 0 AND tanggal_kedaluwarsa >= $2::date
+   ORDER BY tanggal_kedaluwarsa ASC, id ASC
+   FOR UPDATE;
    ```
-3. Kasir menekan tombol "Konfirmasi Pembayaran Selesai" atau sistem secara otomatis menerima webhook callback simulasi dalam hitungan detik.
-4. Status pembayaran diubah menjadi `PAID` dan struk transaksi siap dicetak.
+2. Lakukan iterasi dari batch dengan `tanggal_kedaluwarsa` paling dekat (tie-breaker: `id ASC`):
+   - Ambil `ambil = min(sisa, batch.stok)`.
+   - Catat ke **`pengambilan_batch`** (`batch_id`, `jumlah`, `harga_beli_satuan`, `bukan_fefo`, `alasan_bukan_fefo`).
+   - Kurangi `batch_barang.stok` dan catat ke **`mutasi_stok`** (`jenis = 'penjualan'`, `jumlah = -ambil`, `sisa_batch_setelah`, `nomor_dokumen`, `pengguna_id`).
+   - Hitung HPP akurat berdasarkan `harga_beli` masing-masing batch yang benar-benar keluar → jurnal otomatis **`5110` HPP (Debit) / `1140` Persediaan Obat (Kredit)**.
+
+### 1.3 Pratinjau FEFO & Proteksi Perubahan Stok (`ALOKASI_BERUBAH`)
+- Sebelum pembayaran, keranjang Kasir memanggil **`POST /api/v1/penjualan/pratinjau-fefo`** (read-only) untuk menampilkan instruksi fisik di bawah setiap item:
+  > *Ambil: 10 dari Batch AMX2410A · ED 15 Mar 2027 · Rak A2 · 5 dari Batch AMX2502B · ED 20 Des 2027 · Rak A2*
+- Pratinjau menghasilkan token **`versi_alokasi`** (`fefo-<barangId>:<batchId>=<qty>+...`).
+- Saat `POST /api/v1/penjualan` dijalankan, server/adapter menghitung ulang alokasi di dalam transaksi. Jika stok berubah karena transaksi lain sehingga hasil alokasi berbeda dari `versi_alokasi`, transaksi ditolak dengan **HTTP `409 ALOKASI_BERUBAH`** beserta alokasi terbaru — **stok tidak berubah sebelum kasir mengonfirmasi instruksi terbaru**.
+
+### 1.4 Konfirmasi Fisik (Pindai GS1) & Penyimpangan FEFO Terkendali
+- Pemilik dapat mengaktifkan pengaturan **`wajib_pindai_batch`** (*"Wajib pindai batch saat penjualan"*).
+- Pemindai mendukung **GS1 DataMatrix** dan **GS1-128** (`mobile/lib/data/logika/gs1_parser.dart`), membaca AI `(01)` GTIN, `(10)` nomor batch (panjang variabel + pemisah FNC1/GS `\x1D`), dan `(17)` tanggal kedaluwarsa `YYMMDD` (termasuk hari `00` = akhir bulan).
+- Jika kasir memindai/memilih batch selain batch FEFO pertama:
+  - Batch kedaluwarsa → ditolak (`422 BATCH_KEDALUWARSA`).
+  - Batch milik obat lain → ditolak (`400 BATCH_OBAT_LAIN`).
+  - Batch valid lain dari obat yang sama → wajib memilih alasan (*"Kemasan batch FEFO rusak"*, *"Permintaan dokter/pasien"*, *"Batch FEFO tidak ditemukan di rak"*). Sistem mencatat `bukan_fefo = true` pada `pengambilan_batch` & `mutasi_stok`, menulis `jejak_audit` (`penjualan.override_fefo`), mengirim **notifikasi ke Apoteker**, dan menandai batch FEFO yang dilewati dengan **`perlu_cek_opname = true`** bila alasannya *"tidak ditemukan di rak"*.
+
+### 1.5 Buku Besar Mutasi Stok Append-Only & Integritas
+- Tabel **`mutasi_stok`** bersifat *append-only* di kedua mode:
+  - PostgreSQL: trigger `hanya_sisip` (`BEFORE UPDATE OR DELETE`).
+  - SQLite Mode Lokal: trigger `trg_mutasi_stok_hanya_sisip_update` & `trg_mutasi_stok_hanya_sisip_delete` (pengecualian hapus hanya aktif sementara lewat flag internal `_izin_hapus_mutasi` saat reset data demo / pemulihan cadangan).
+- Delapan jenis mutasi kanonik: `saldo_awal`, `penerimaan`, `penjualan`, `opname_kurang`, `opname_lebih`, `pengurangan`, `retur_pbf`, `migrasi_saldo`.
+- Endpoint **`GET /api/v1/stok/integritas`** memverifikasi dua invarian pada seluruh batch:
+  1. `SUM(mutasi_stok.jumlah) == batch_barang.stok`
+  2. `sisa_batch_setelah` mutasi terakhir == `batch_barang.stok`.
+
+### 1.6 Penataan Rak Gudang & Status Kedaluwarsa
+- Saat **`POST /api/v1/penerimaan`** disimpan, sistem mengembalikan **`saran_penataan`** per batch baru: jika ED lebih dekat daripada batch aktif yang ada, gudang diarahkan meletakkan **DI DEPAN**; jika lebih jauh, **di belakang**.
+- Penandaan warna kedaluwarsa: **Hijau** (> 90 hari), **Oranye** (≤ 90 hari), **Merah** (≤ 30 hari / kedaluwarsa).
+
+---
+
+## 2. Pembayaran QRIS Statis & Non-Tunai
+
+1. Owner mengunggah gambar **QRIS statis resmi apotek** melalui `Pengaturan → Pembayaran` (`POST /api/v1/lampiran` jenis `qris`, disimpan di `pengaturan_apotek.qris_lampiran_id`).
+2. Saat Kasir memilih **QRIS / E-Wallet**, aplikasi menampilkan gambar QRIS statis milik apotek dengan tombol muat ulang jika gagal.
+3. Untuk **Debit (EDC)** dan **Transfer Bank**, kasir mencatat bank EDC / rekening tujuan dan nomor referensi pembayaran (`penjualan.referensi_pembayaran`, `penjualan.bank_edc`).
+4. Jurnal otomatis mencatat penerimaan non-tunai ke akun **`1120` Bank / QRIS** (Debit), sementara tunai ke **`1110` Kas** (Debit).

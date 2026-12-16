@@ -200,3 +200,26 @@
    - Menambahkan logo resmi warna golongan obat (lingkaran hijau = bebas, biru = bebas terbatas, merah **"K"** = keras/psikotropika, kuning/oranye **"K"** = prekursor, palang merah **"+"** = narkotika) di daftar barang Kasir.
    - Menambahkan dialog langsung *"Obat keras wajib dengan resep dokter"* (pilihan **Pilih Resep Terverifikasi**, **Isi Data Resep**, **Batal**) saat Kasir mengetuk obat wajib resep tanpa resep, menonaktifkan tombol **Bayar** dengan keterangan bila keranjang berisi obat wajib resep tanpa data resep, dan menambahkan tombol cepat **Isi Data Resep Dokter** pada galat `RESEP_WAJIB`.
    - Diverifikasi oleh `mobile/test/golongan_dan_boolean_lokal_test.dart` dan `mobile/test/jelajah_semua_layar_test.dart`.
+
+
+---
+
+## FEFO dari Rak sampai Jurnal + Kartu Stok (Permenkes 73/2016) (2026-12-16)
+
+1. **Fase 1 — Buku Besar Mutasi Stok Append-Only & Integritas (`d71b7484`)**:
+   - Menyamakan 8 jenis mutasi kanonik (`saldo_awal`, `penerimaan`, `penjualan`, `opname_kurang`, `opname_lebih`, `pengurangan`, `retur_pbf`, `migrasi_saldo`) melalui migrasi backend `backend/migrations/0016_mutasi_stok_kartu_stok.sql` dan migrasi lokal `MesinLokalDb` versi **v5**.
+   - Memasang trigger SQLite *append-only* (`BEFORE UPDATE` & `BEFORE DELETE` dengan flag internal `_izin_hapus_mutasi` khusus untuk `bersihkanDataOperasional` & `pulihkanPaketCadangan`), memusatkan seluruh perubahan stok lokal di `MesinLokalDb.ubahStokBatch` & `buatBatchDenganMutasi` (diverifikasi tes statis 0 `UPDATE batch_barang SET stok` di luar `ubahStokBatch`), serta menambahkan backfill `migrasi_saldo` otomatis untuk database lama.
+   - Menambahkan logika integritas bersama Dart/TS (`kartu_stok_logika.dart`, `kartuStok.ts`, `shared/fixture_kartu_stok.json`), endpoint `GET /stok/integritas`, serta validasi integritas otomatis di akhir `GeneratorDemoLokal`.
+
+2. **Fase 2 — Halaman Kartu Stok & Ekspor PDF/CSV (`2e82154c`)**:
+   - Menambahkan endpoint `GET /kartu-stok` (identik backend & lokal, RBAC: Gudang, Apoteker, Owner; Kasir ditolak 403), layar `LayarKartuStok` (responsive tabel/kartu bertumpuk, filter batch FEFO/periode/jenis, tanda `FEFO ✓`/`Bukan FEFO`, detail dokumen sumber saat baris diketuk, peringatan integritas ke Opname), ekspor **PDF resmi** (kop apotek + tanda tangan petugas & APJ via `pdf`) dan **CSV** via `share_plus`, serta 4 titik masuk (Detail Barang, Tab FEFO, Near-Expired, dan Lainnya).
+
+3. **Fase 3 — Instruksi Ambil Batch di Kasir, Pindai GS1 & Kepatuhan FEFO (`8c5e7919`)**:
+   - Menambahkan `POST /penjualan/pratinjau-fefo` (read-only dengan token `versi_alokasi`), proteksi `409 ALOKASI_BERUBAH` saat stok berubah sebelum konfirmasi, parser GS1 DataMatrix/GS1-128 (`gs1_parser.dart`, mendukung FNC1/GS `\x1D` & `YYMM00`), format `dataMatrix` & `code128` pada `mobile_scanner`, pengaturan Owner `wajib_pindai_batch`, override FEFO terkendali (alasan wajib, `jejak_audit`, notifikasi Apoteker, penanda `perlu_cek_opname = true`), **Lembar Ambil Barang (FEFO)**, serta layar **Laporan Kepatuhan FEFO** (`GET /laporan/kepatuhan-fefo`).
+
+4. **Fase 4 — FEFO di Gudang & Data Demo Realistis (`a4dfed1a`)**:
+   - Menambahkan `saran_penataan` pada `POST /penerimaan` (backend & lokal, membandingkan ED batch baru terhadap batch aktif non-kedaluwarsa untuk instruksi *"Letakkan DI DEPAN"* vs *"di belakang"*) + salin **Lembar Penataan Rak** pada `RingkasanHasil`, lokasi rak & catatan urutan pada Tab FEFO, penanda `perlu_cek_opname` pada Opname, serta ±1,5% penyimpangan FEFO realistis pada `GeneratorDemoLokal` (sambil menormalisasi `pesan` pada `GET /notifikasi`).
+
+5. **Fase 5 — Dokumentasi & Manual Book Detail**:
+   - Memperbarui `docs/business_rules_fefo_qris.md`, `docs/database_dictionary.md`, `docs/academic_defense_guide.md` agar 100% sesuai skema & kode sebenarnya.
+   - Memperbarui `docs/MANUAL-BOOK-PHARMAPOS.md` dan `docs/MANUAL-BOOK-PHARMAPOS.docx` beserta 27 tangkapan layar penuh (termasuk bilah navigasi bawah) yang diambil pada hari kerja penuh ramai transaksi (`2026-12-14 21:30`).

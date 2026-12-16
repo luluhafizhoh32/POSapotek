@@ -36,9 +36,9 @@ Setiap peran memiliki menu navigasi bawah (*bottom bar*) yang berbeda sesuai hak
 | Peran | Menu Navigasi Bawah (Kiri → Kanan) | Isi Menu **Lainnya** |
 |---|---|---|
 | **Kasir** | **Penjualan** · **Riwayat** · **Ditahan** · **Akun** | *(Semua menu utama langsung di bar bawah)* |
-| **Apoteker (APA)** | **Pengesahan** · **Cek AI** · **Near-expired** · **Lainnya** | Stok & Barang, Notifikasi, Akun |
-| **Staf Gudang** | **Penerimaan** · **Opname** · **Pengajuan** · **Lainnya** | Surat Pesanan (SP), Defekta, Notifikasi, Akun |
-| **Pemilik (Owner)** | **Beranda** · **Laporan** · **Keuangan** · **AI Insight** · **Lainnya** | Pengguna, Pengaturan, Jejak Audit, Notifikasi, Akun |
+| **Apoteker (APA)** | **Pengesahan** · **Cek AI** · **Near-expired** · **Lainnya** | **Kartu Stok**, **Kepatuhan FEFO**, Stok & Barang, Notifikasi, Akun |
+| **Staf Gudang** | **Penerimaan** · **Opname** · **Pengajuan** · **Lainnya** | **Kartu Stok**, Surat Pesanan (SP), Defekta, Notifikasi, Akun |
+| **Pemilik (Owner)** | **Beranda** · **Laporan** · **Keuangan** · **AI Insight** · **Lainnya** | **Kartu Stok**, **Kepatuhan FEFO**, Pengguna, Pengaturan, Jejak Audit, Notifikasi, Akun |
 
 ---
 
@@ -48,7 +48,7 @@ Setiap peran memiliki menu navigasi bawah (*bottom bar*) yang berbeda sesuai hak
 1. Siapkan berkas `PharmaPOS-v1.0.0.apk`.
 2. **Di HP Android**: salin berkas APK ke penyimpanan HP, ketuk berkas tersebut, aktifkan *Izinkan instalasi dari sumber tidak dikenal* bila diminta, lalu ketuk **Instal**.
 3. **Di BlueStacks (PC/Laptop)**: buka BlueStacks lalu *drag-and-drop* (seret dan lepas) berkas `PharmaPOS-v1.0.0.apk` langsung ke layar BlueStacks.
-4. **Upgrade dari versi lama (Data Tetap Aman)**: Anda **tidak perlu menghapus (uninstall)** aplikasi sebelumnya. Begitu APK versi terbaru dibuka, sistem otomatis menaikkan skema database lokal (`v1 → v4`) sambil mempertahankan seluruh data transaksi, stok, resep, dan akun yang sudah ada.
+4. **Upgrade dari versi lama (Data Tetap Aman)**: Anda **tidak perlu menghapus (uninstall)** aplikasi sebelumnya. Begitu APK versi terbaru dibuka, sistem otomatis menaikkan skema database lokal (`v1 → v5`), membuat buku besar `mutasi_stok` beserta backfill `migrasi_saldo` untuk seluruh batch lama, sambil mempertahankan seluruh data transaksi, stok, resep, dan akun yang sudah ada.
 
 ### 2.2 Memilih Mode pada Layar Awal (*Pilih Mode*)
 Saat aplikasi dibuka pertama kali, tampil layar **Pilih Mode** dengan 3 pilihan utama:
@@ -106,26 +106,28 @@ Setiap baris obat menampilkan nama obat, satuan, sisa stok, harga jual, tombol *
    - **Batal**: menutup dialog tanpa memasukkan obat.
 3. Jika obat wajib resep berada di keranjang tetapi data resep dihapus atau belum dilengkapi, tombol **Bayar** di dalam keranjang akan otomatis **nonaktif** (*"Lengkapi Data Resep untuk Bayar"*) disertai peringatan nama obat dan tombol cepat **Isi Data Resep Sekarang**.
 
-### 3.3 Keranjang Bawah, Pratinjau Struk PKP & Panel Pembayaran
+### 3.3 Keranjang Bawah, Instruksi Ambil Batch FEFO, Pindai Batch & Panel Pembayaran
 1. Setelah memilih obat, bilah ringkasan muncul di bagian bawah di atas menu navigasi (**Jumlah item · Total Rp ... · Lihat Keranjang**).
-2. Ketuk **Lihat Keranjang** untuk:
-   - Menambah (`+`) atau mengurangi (`-`) jumlah item (tervalidasi terhadap sisa stok).
-   - Menekan **Tahan** untuk menyimpan keranjang sementara ke tab **Ditahan**.
-   - Menekan **Resep** untuk mengisi atau mengubah data resep dokter.
-   - Melihat **Pratinjau Struk 1:1**: jika apotek berstatus **PKP**, otomatis menampilkan *Subtotal (Harga Jual)*, *DPP Nilai Lain*, *PPN*, dan *TOTAL*.
-   - Menekan **Kosongkan Keranjang** bila ingin membatalkan seluruh item.
-3. Ketuk **Bayar Rp ...** untuk membuka **Panel Pembayaran** dengan 4 metode:
-   - **Tunai**: masukkan nominal uang diterima (atau ketuk tombol pecahan cepat), periksa kembalian, lalu ketuk **Selesaikan Pembayaran**.
-   - **QRIS / E-Wallet**: gambar QRIS statis milik apotek otomatis tampil beserta nominal tagihan yang harus dipindai pelanggan. Opsional isi *Nomor Referensi / Catatan*, lalu ketuk **Pembayaran Sudah Diterima**.
-   - **Debit**: pilih nama bank mesin EDC, isi nomor referensi/approval struk EDC, lalu ketuk **Pembayaran Sudah Diterima**.
-   - **Transfer**: tampil nama bank, nomor rekening, dan atas nama rekening apotek; isi nama pengirim/referensi, lalu konfirmasi.
-4. Setelah pembayaran berhasil, tampil **Struk Digital** dengan tombol **Cetak Struk** (printer thermal Bluetooth 58mm), **Bagikan Struk** (WhatsApp/PDF/teks), dan **Transaksi Baru**.
+2. Ketuk **Lihat Keranjang** untuk melihat:
+   - **Instruksi Ambil Batch (FEFO)**: di bawah setiap obat otomatis muncul petunjuk fisik pengambilan batch paling dekat kedaluwarsanya, contoh:
+     > **Ambil:** 10 dari **Batch AMX2410A** · ED 15 Mar 2027 · Rak A2 · 5 dari **Batch AMX2502B** · ED 20 Des 2027 · Rak A2
+     - Warna **Hijau/Teal**: ED > 90 hari.
+     - Warna **Oranye**: ED ≤ 90 hari (prioritas keluar segera).
+     - Warna **Merah**: ED ≤ 30 hari (kritis, segera keluarkan).
+   - **Konfirmasi Fisik (bila pengaturan *Wajib pindai batch saat penjualan* diaktifkan Owner)**:
+     - Setiap baris obat menampilkan tombol **Pindai Batch** (membaca barcode **GS1 DataMatrix** & **GS1-128** untuk AI `(01)` GTIN, `(10)` nomor batch, dan `(17)` tanggal kedaluwarsa `YYMMDD`), tombol **Pilih Manual** (untuk kemasan tanpa barcode batch), serta kotak centang *"Sudah diambil sesuai batch"*.
+     - Jika kasir memindai/memilih batch selain batch FEFO pertama, muncul peringatan **"Bukan batch FEFO. Ambil Batch ... lebih dulu."** dengan dua pilihan: **Ambil yang benar** atau **Gunakan batch ini** (wajib memilih alasan: *Kemasan batch FEFO rusak*, *Permintaan dokter/pasien*, atau *Batch FEFO tidak ditemukan di rak*). Batch kedaluwarsa dan batch milik obat lain otomatis ditolak.
+     - Tombol **Bayar** tetap nonaktif (*"Konfirmasi Semua Batch FEFO Dulu"*) sampai seluruh item terkonfirmasi.
+   - Menambah (`+`) atau mengurangi (`-`) jumlah item, menekan **Tahan**, mengisi **Resep**, melihat **Pratinjau Struk 1:1** (lengkap dengan *Subtotal*, *DPP Nilai Lain*, *PPN*, dan *TOTAL* jika PKP), atau **Kosongkan Keranjang**.
+3. Ketuk **Bayar Rp ...** untuk membuka **Panel Pembayaran** dengan 4 metode (**Tunai**, **QRIS / E-Wallet**, **Debit EDC**, **Transfer Bank**).
+   - **Proteksi Perubahan Stok (`Stok Batch Berubah`)**: jika saat kasir sedang memproses pembayaran ada transaksi lain yang mengurangi batch yang sama, sistem otomatis menolak penyimpanan tanpa memotong stok dan menampilkan dialog **"Stok batch berubah. Ambil sesuai instruksi terbaru"** beserta daftar batch pengganti. Kasir cukup memeriksa dan menekan **Konfirmasi & Lanjutkan**.
+4. Setelah pembayaran berhasil, tampil **Struk Digital** dengan tombol **Cetak Struk** (printer thermal Bluetooth 58mm), **Bagikan**, **Cetak Lembar Ambil Barang (FEFO)** (daftar obat, jumlah, batch, ED, dan rak untuk petugas rak belakang), serta **Transaksi Baru**.
 
 <p align="center">
-  <img src="gambar/05_kasir_keranjang_pkp.png" alt="Keranjang Kasir dan Pratinjau Struk PKP" width="310" />
+  <img src="gambar/05_kasir_keranjang_pkp.png" alt="Keranjang Kasir dengan Instruksi Ambil Batch FEFO dan Pratinjau Struk PKP" width="310" />
   <img src="gambar/06_kasir_panel_bayar_qris.png" alt="Panel Pembayaran QRIS di Kasir" width="310" />
 </p>
-<p align="center"><em>Gambar 3.2 — Keranjang Bawah dengan Pratinjau Struk PKP (kiri) dan Panel Pembayaran QRIS menampilkan QRIS apotek (kanan).</em></p>
+<p align="center"><em>Gambar 3.2 — Keranjang Bawah dengan Instruksi Ambil Batch FEFO & Pratinjau Struk PKP (kiri) dan Panel Pembayaran QRIS menampilkan QRIS apotek (kanan).</em></p>
 
 ### 3.4 Tab Riwayat, Tab Ditahan & Tab Akun Kasir
 - **Tab Riwayat**: menampilkan kartu KPI omzet & jumlah transaksi, pemilih rentang tanggal, filter metode bayar (*Semua*, *Tunai*, *QRIS*, *Debit*, *Transfer*), dan kolom cari nomor struk/nama obat. Ketuk salah satu transaksi untuk melihat detail item, nomor batch FEFO yang keluar, serta tombol **Cetak Ulang Struk** dan **Bagikan Struk**.
@@ -162,9 +164,11 @@ Menu navigasi bawah Apoteker terdiri dari 4 tab: **Pengesahan**, **Cek AI**, **N
    - Menyaring riwayat resep berdasarkan status (*Siap Ditebus*, *Sudah Ditebus*, *Ditolak*).
    - Ketuk resep untuk melihat detail lengkap obat terstruktur dan peringatan interaksi AI.
 
-### 4.3 Tab Near-expired & Menu Lainnya APA
-- **Tab Near-expired**: memantau daftar batch yang **Sudah Kedaluwarsa** (merah) dan **Mendekati Kedaluwarsa** (kuning, sesuai batas hari di Pengaturan, bawaan 90 hari) beserta nilai persediaan yang berisiko.
-- **Tab Lainnya → Stok & Barang**: melihat katalog seluruh obat beserta stok per batch (read-only/pantau), **Notifikasi**, dan **Akun**.
+### 4.3 Tab Near-expired, Kartu Stok & Kepatuhan FEFO (Menu Lainnya APA)
+- **Tab Near-expired**: memantau daftar batch yang **Sudah Kedaluwarsa** (merah) dan **Mendekati Kedaluwarsa** (kuning, sesuai batas hari di Pengaturan, bawaan 90 hari) beserta nilai persediaan berisiko dan tombol cepat **Kartu Stok** pada setiap batch.
+- **Tab Lainnya → Kartu Stok**: memeriksa riwayat keluar-masuk obat (Permenkes 73/2016) per obat atau per batch, melihat tanda **`FEFO ✓`** / **`Bukan FEFO`**, memeriksa kecocokan integritas stok, serta mengunduh **PDF resmi** (dilengkapi kolom tanda tangan Petugas Gudang & APJ) maupun **CSV**.
+- **Tab Lainnya → Kepatuhan FEFO**: memantau persentase kepatuhan kasir terhadap urutan FEFO, daftar seluruh penyimpangan beserta alasannya, serta daftar batch yang dilaporkan *"tidak ditemukan di rak"* untuk ditindaklanjuti pada opname berikutnya. Setiap penyimpangan FEFO di kasir juga otomatis mengirim pemberitahuan ke **Notifikasi** Apoteker.
+- **Tab Lainnya → Stok & Barang**, **Notifikasi**, dan **Akun**.
 
 <p align="center">
   <img src="gambar/10_apa_pengesahan.png" alt="Tab Pengesahan Apoteker" width="210" />
@@ -184,25 +188,31 @@ Di bagian atas layar Gudang terdapat 3 sub-tab utama (**Stok**, **FEFO**, **Pene
 1. **Sub-tab Stok & Tombol `+ Tambah Barang`**:
    - Menampilkan seluruh katalog obat dengan pencarian nama/kode dan dropdown **Filter Golongan**.
    - Ketuk tombol mengambang **`+ Tambah Barang`** untuk menambah obat baru: kode otomatis, tombol pindai barcode, nama, golongan, kategori, satuan, lokasi rak, harga beli referensi, harga jual (menghitung **estimasi margin %** otomatis + peringatan jika harga jual ≤ harga beli), dan opsi **Stok Awal** (langsung membuat batch + jurnal persediaan `1140`/`3110`).
-   - Ketuk kartu obat untuk melihat **Detail Barang & Daftar Batch Aktif**, mengubah data (**Ubah**), atau menonaktifkan obat (**Nonaktifkan**).
+   - Ketuk kartu obat untuk melihat **Detail Barang & Daftar Batch Aktif**, membuka **Kartu Stok** obat tersebut, mengubah data (**Ubah**), atau menonaktifkan obat (**Nonaktifkan**).
    - Mendukung **Import Barang (CSV)** secara massal dari menu Pengaturan / Master Barang dengan pratinjau validasi per baris.
-2. **Sub-tab FEFO**: menampilkan antrean seluruh batch berstok urut dari tanggal kedaluwarsa paling dekat (*First Expired, First Out*) agar staf gudang tahu batch mana yang harus dikeluarkan lebih dulu.
-3. **Sub-tab Penerimaan (Input Faktur PBF)**:
+2. **Sub-tab FEFO**: menampilkan banner panduan *"Urutan ini dipakai otomatis oleh kasir. Batch nomor 1 diletakkan paling depan di rak"*, lengkap dengan urutan keluar (`Keluar ke-1`, `ke-2`, dst.), ED, sisa hari, stok, **lokasi rak**, tombol **Kartu Stok**, dan tombol pengajuan pengurangan/retur untuk batch mendekati/lewat ED.
+3. **Sub-tab Penerimaan (Input Faktur PBF & Saran Penataan Rak FEFO)**:
    - Pilih **Pemasok (PBF)** (tersedia tombol `+ Tambah Pemasok` baru lengkap dengan status PKP pemasok).
    - Isi **Nomor Faktur** (otomatis memeriksa duplikasi nomor faktur untuk pemasok yang sama) dan **Tanggal Faktur**.
    - Tambah baris barang: pilih obat, ketik **Nomor Batch**, **Tanggal Kedaluwarsa**, **Jumlah**, dan **Harga Beli** (pilih apakah harga *sebelum PPN* atau *sudah termasuk PPN*).
    - Unggah **Foto Faktur** dari Galeri atau Kamera.
+   - Setelah disimpan, layar ringkasan hasil otomatis menampilkan **Saran Penataan Rak FEFO** per obat:
+     - Jika ED batch baru lebih jauh dari stok lama: *"Letakkan di belakang Batch X (ED ...)"*.
+     - Jika ED batch baru justru **lebih dekat** dari stok lama: *"Letakkan DI DEPAN Batch X (ED ...). Batch ini harus keluar lebih dulu."*
+     - Tersedia tombol **Salin Lembar Penataan Rak** untuk dicetak/diberikan ke petugas rak.
    - Sistem otomatis menghitung **PPN Masukan** (dikreditkan ke akun `1150` jika Apotek PKP + PBF PKP) atau **kapitalisasi PPN ke Persediaan & HPP batch** (jika Apotek Non-PKP + PBF PKP), lalu mencatat **Utang PBF (`2110`)**.
    - Ketuk **Riwayat Penerimaan** di bawah untuk meninjau faktur lama beserta foto fakturnya.
 
-### 5.2 Tab Opname (Stok Opname)
-1. Menampilkan daftar seluruh batch berstok. Masukkan **Jumlah Fisik** hasil penghitungan nyata di rak (draf tersimpan otomatis meski Anda berpindah tab).
-2. Ketuk **Tinjau Selisih** untuk melihat ringkasan batch yang lebih atau kurang beserta nilai rupiah selisihnya.
-3. Ketuk **Simpan Opname** untuk menyesuaikan stok sistem dan mencatat jurnal penyesuaian otomatis. Tab **Riwayat Opname** menyimpan seluruh berita acara opname sebelumnya.
+### 5.2 Tab Opname (Stok Opname Terurut FEFO)
+1. Menampilkan daftar seluruh batch berstok **terurut FEFO per obat** beserta lokasi rak. Batch yang pernah dilaporkan kasir *"tidak ditemukan di rak"* saat penyimpangan FEFO otomatis diberi lencana merah **"Dilaporkan tidak ditemukan di rak — wajib cek!"**.
+2. Masukkan **Jumlah Fisik** hasil penghitungan nyata di rak (atau ketuk **Sesuai**; draf tersimpan otomatis meski Anda berpindah tab).
+3. Ketuk **Tinjau Selisih** untuk melihat ringkasan batch yang lebih atau kurang beserta nilai rupiah selisihnya.
+4. Ketuk **Simpan Opname**: selisih lebih langsung dicatat ke `mutasi_stok` (`opname_lebih`), sedangkan selisih kurang otomatis membentuk **Pengajuan Pengurangan** untuk disahkan Apoteker (`opname_kurang`).
 
 ### 5.3 Tab Pengajuan & Tab Lainnya Gudang
 - **Tab Pengajuan**: ketuk **`+ Ajukan Pengurangan`** untuk melaporkan stok rusak, kedaluwarsa, atau retur ke PBF. Pilih obat, pilih batch, masukkan jumlah, pilih alasan, unggah **foto bukti**, lalu kirim untuk disahkan Apoteker.
 - **Tab Lainnya**:
+  - **Kartu Stok**: memeriksa riwayat mutasi masuk/keluar/sisa obat per obat atau per batch dan mengunduh PDF/CSV.
   - **Surat Pesanan (SP)**: membuat draf SP ke pemasok PBF, menandatangani, dan membagikan ke PBF.
   - **Defekta**: daftar obat yang stok totalnya ≤ stok minimum (termasuk stok habis `0`) agar segera dipesan ulang.
   - **Notifikasi** & **Akun**.
@@ -249,10 +259,19 @@ Terdiri dari 3 sub-tab: **Neraca Saldo**, **Laba Rugi**, dan **Lanjutan**:
 ### 6.4 Tab AI Insight & Tab Lainnya Owner
 - **Tab AI Insight**: menampilkan **Demand Forecast** (prediksi kebutuhan stok 7 hari ke depan untuk 6 obat terlaris 30 hari terakhir + saran jumlah pesan) serta ringkasan distribusi metode bayar.
 - **Tab Lainnya**:
+  - **Kartu Stok**: audit mutasi stok per obat/per batch sesuai Permenkes 73/2016, dilengkapi pemeriksaan integritas otomatis (*Σ mutasi = stok batch*), detail dokumen sumber saat baris diketuk, serta ekspor **PDF resmi** & **CSV**.
+  - **Kepatuhan FEFO**: persentase kepatuhan pengeluaran FEFO per periode, daftar penyimpangan + alasan kasir, dan daftar batch yang perlu dicek saat opname.
   - **Pengguna**: menampilkan kartu filter *Aktif* / *Nonaktif*, tambah pegawai baru, aktifkan/nonaktifkan akun, dan **Reset Kata Sandi**.
-  - **Pengaturan**: profil apotek, kepala/kaki struk, **Unggah/Ganti/Hapus QRIS**, rekening bank transfer, **Pajak & APJ**, tombol **Atur Tarif & Riwayat Pajak**, dan **Kartu Mode Lokal** (Cadangkan/Pulihkan/Demo).
-  - **Jejak Audit**: catatan seluruh aktivitas penting (transaksi, perubahan pengaturan, perubahan tarif pajak, pengesahan stok) yang tidak dapat dihapus.
+  - **Pengaturan**: profil apotek, kepala/kaki struk, **Unggah/Ganti/Hapus QRIS**, rekening bank transfer, **Pajak & APJ**, tombol **Atur Tarif & Riwayat Pajak**, sakelar **Wajib pindai batch saat penjualan**, dan **Kartu Mode Lokal** (Cadangkan/Pulihkan/Demo).
+  - **Jejak Audit**: catatan seluruh aktivitas penting (transaksi, penyimpangan FEFO, perubahan pengaturan, perubahan tarif pajak, pengesahan stok) yang tidak dapat dihapus.
   - **Notifikasi** & **Akun**.
+
+<p align="center">
+  <img src="gambar/25_kartu_stok.png" alt="Layar Kartu Stok Obat Permenkes 73/2016" width="210" />
+  <img src="gambar/26_laporan_kepatuhan_fefo.png" alt="Laporan Kepatuhan FEFO Owner dan Apoteker" width="210" />
+  <img src="gambar/27_pengaturan_wajib_pindai.png" alt="Pengaturan Wajib Pindai Batch saat Penjualan" width="210" />
+</p>
+<p align="center"><em>Gambar 6.3 — Kartu Stok Permenkes 73/2016 (kiri), Laporan Kepatuhan FEFO (tengah), dan Pengaturan Wajib Pindai Batch saat Penjualan (kanan).</em></p>
 
 <p align="center">
   <img src="gambar/17_owner_beranda.png" alt="Tab Beranda Pemilik" width="310" />
@@ -337,3 +356,15 @@ Pada Mode Lokal, buka **Lainnya → Pengaturan** lalu gulir ke **Kartu Mode Loka
 
 **5. Muncul tulisan "Data katalog dari cache (offline)" di Kasir?**
 - Pada Mode Server, artinya koneksi internet sedang terputus sehingga Kasir sementara membaca daftar obat dari penyimpanan perangkat. Begitu internet pulih, cari ulang atau tarik layar untuk kembali memuat data server terbaru.
+
+**6. Muncul dialog "Stok batch berubah. Ambil sesuai instruksi terbaru" di Kasir?**
+- Artinya antara saat obat masuk keranjang dan saat tombol bayar ditekan, ada transaksi lain (kasir lain atau pengesahan pengurangan) yang telah mengurangi batch yang sama sehingga alokasi FEFO bergeser ke batch berikutnya.
+- **Solusi**: stok belum terpotong. Baca daftar batch terbaru yang muncul pada dialog, pastikan kemasan yang diambil dari rak sesuai dengan batch terbaru tersebut, lalu ketuk **Konfirmasi & Lanjutkan**.
+
+**7. Muncul peringatan "Bukan batch FEFO. Ambil Batch ... lebih dulu." saat pindai/pilih batch?**
+- Artinya kemasan yang diambil kasir memiliki tanggal kedaluwarsa lebih jauh dibandingkan batch FEFO yang masih tersedia di rak.
+- **Solusi**: ketuk **Ambil yang benar** lalu ambil batch dengan ED terdekat sesuai arahan. Jika batch FEFO memang tidak bisa dipakai (mis. kemasan rusak, permintaan khusus dokter/pasien, atau tidak ditemukan di rak), ketuk **Gunakan batch ini** dan pilih alasan yang sesuai — kejadian ini akan otomatis tercatat di audit, Laporan Kepatuhan FEFO, dan mengirim notifikasi ke Apoteker.
+
+**8. Muncul peringatan merah "Kartu stok tidak cocok dengan stok sistem!" pada layar Kartu Stok?**
+- Artinya jumlah akumulasi buku besar `mutasi_stok` berbeda dengan sisa stok pada salah satu batch (misalnya akibat gangguan data lama sebelum aktivasi kartu stok).
+- **Solusi**: ketuk tombol **Buka Stok Opname** pada peringatan tersebut untuk menghitung fisik rak dan menyelaraskan kembali saldo sistem secara resmi melalui pengesahan Apoteker.

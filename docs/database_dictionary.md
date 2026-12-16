@@ -1,148 +1,77 @@
-# PharmaPOS — Database Data Dictionary (MySQL / MariaDB)
+# PharmaPOS — Kamus Basis Data (PostgreSQL 16 & SQLite Mode Lokal)
 
-Dokumen ini menjelaskan struktur 24 tabel relasional dalam basis data `pharmapos_db`. Seluruh tabel menggunakan mesin InnoDB dengan charset `utf8mb4_unicode_ci` untuk integritas referensial dan dukungan karakter lengkap.
+Dokumen ini merangkum tabel inti yang digunakan bersama oleh **Mode Server** (`backend/migrations/0001_skema.sql` s.d. `0016_mutasi_stok_kartu_stok.sql`) dan **Mode Lokal** (`mobile/lib/data/lokal/mesin_lokal_db.dart`, skema versi **v5**).
 
 ---
 
-## 1. Modul Pengguna & Multi-Cabang (RBAC)
+## 1. Identitas, Pengaturan & Pengguna
 
-### 1.1 `branches` (Data Cabang / Outlet Apotek)
-| Kolom | Tipe Data | Keterangan |
+### 1.1 `apotek` & `pengaturan_apotek`
+- `apotek`: `id`, `uuid`, `kode`, `nama`, `alamat`, `telepon`, `aktif`, `dibuat_pada`.
+- `pengaturan_apotek`:
+  - `apotek_id` (PK), `batas_near_expired_hari` (default 90), `laporan_bulanan_tanggal` (default 3)
+  - Struk & Pembayaran: `kepala_struk`, `kaki_struk`, `qris_lampiran_id`, `bank_nama`, `bank_nomor_rekening`, `bank_atas_nama`
+  - Pajak (PMK 131/2024 & PP 20/2026): `status_pkp`, `npwp`, `nama_pkp`, `harga_termasuk_ppn`, `tarif_ppn_persen`, `dpp_pembilang`, `dpp_penyebut`, `tanggal_berlaku_ppn`, `pph_final_aktif`, `bentuk_usaha`, `nama_apj`, `nomor_sipa`
+  - FEFO Fisik (Migrasi 0016 / v5): **`wajib_pindai_batch`** (`BOOLEAN` / `INTEGER`, default `false`/`0`) — mewajibkan kasir memindai barcode batch (GS1 DataMatrix/GS1-128) atau konfirmasi batch sebelum membayar.
+
+### 1.2 `pengguna`
+- `id`, `uuid`, `apotek_id`, `username` (UNIQUE), `nama_lengkap`, `kata_sandi_hash`, `peran` (`pemilik`, `apa`, `staf_gudang`, `kasir`), `aktif`, `wajib_ganti_sandi`, `dibuat_pada`.
+
+---
+
+## 2. Master Barang, Pemasok & Batch FEFO
+
+### 2.1 `pemasok`
+- `id`, `uuid`, `apotek_id`, `kode`, `nama`, `nama_kontak`, `telepon`, `alamat`, `status_pkp` (default `true` untuk PBF), `aktif`.
+
+### 2.2 `barang`
+- `id`, `uuid`, `apotek_id`, `kode` (UNIQUE), `barcode` (UNIQUE), `nama`, `kategori`, `golongan` (`bebas`, `bebas_terbatas`, `keras`, `prekursor`, `psikotropika`, `narkotika`), `satuan`, `harga_jual`, `stok_minimum`, `pemasok_utama_id`, `lokasi_rak`, `aktif`.
+
+### 2.3 `batch_barang`
+| Kolom | Tipe (PG / SQLite) | Keterangan |
 |---|---|---|
-| `id` | VARCHAR(36) PK | UUID cabang |
-| `code` | VARCHAR(20) UNIQUE | Kode unik cabang (misal: `CAB-01`) |
-| `name` | VARCHAR(100) | Nama cabang (default: "Apotek Sehat Sentosa") |
-| `address` | TEXT | Alamat lengkap apotek |
-| `phone` | VARCHAR(20) | Nomor telepon/WhatsApp cabang |
-| `is_active` | BOOLEAN | Status operasional (default: true) |
-| `created_at` | TIMESTAMP | Waktu pembuatan |
-| `updated_at` | TIMESTAMP | Waktu pembaruan |
+| `id` | `BIGSERIAL` / `INTEGER PK` | ID unik batch |
+| `apotek_id` | `BIGINT` / `INTEGER` | Isolasi tenant / RLS |
+| `barang_id` | `BIGINT` / `INTEGER FK` | Relasi ke `barang.id` |
+| `nomor_batch` | `TEXT` | Nomor batch pabrikan (misal `AMX2410A`) |
+| `tanggal_kedaluwarsa` | `DATE` / `TEXT (YYYY-MM-DD)` | Kunci pengurutan FEFO (`ORDER BY tanggal_kedaluwarsa ASC, id ASC`) |
+| `harga_beli` | `BIGINT` / `INTEGER` | Harga perolehan per satuan (dasar HPP per batch) |
+| `stok` | `INTEGER CHECK (stok >= 0)` | Sisa stok batch terkini; di Mode Lokal hanya boleh diubah lewat `MesinLokalDb.ubahStokBatch` |
+| `perlu_cek_opname` | `BOOLEAN` / `INTEGER` (default `false`/`0`) | Ditandai otomatis `true` bila kasir melakukan override FEFO dengan alasan *"Batch FEFO tidak ditemukan di rak"* |
 
-### 1.2 `roles` (Peran Pengguna)
-| Kolom | Tipe Data | Keterangan |
+---
+
+## 3. Buku Besar Mutasi Stok (Kartu Stok — Append-Only)
+
+### 3.1 `mutasi_stok` (Migrasi `0016` / Lokal v5)
+| Kolom | Tipe | Keterangan |
 |---|---|---|
-| `id` | VARCHAR(36) PK | UUID role |
-| `name` | VARCHAR(50) UNIQUE | `OWNER`, `MANAGER`, `ADMIN`, `KASIR`, `APOTEKER`, `GUDANG` |
-| `description` | VARCHAR(255) | Penjelasan cakupan tugas peran |
-| `is_system` | BOOLEAN | Role bawaan sistem (tidak boleh dihapus) |
+| `id` | `BIGSERIAL` / `INTEGER PK` | Urutan penyisipan kanonik |
+| `apotek_id` | `BIGINT` / `INTEGER` | ID apotek |
+| `batch_id` | `BIGINT` / `INTEGER FK` | Relasi ke `batch_barang.id` |
+| `barang_id` | `BIGINT` / `INTEGER FK` | Relasi ke `barang.id` |
+| `jenis` | `TEXT CHECK` | 8 jenis kanonik: `saldo_awal`, `penerimaan`, `penjualan`, `opname_kurang`, `opname_lebih`, `pengurangan`, `retur_pbf`, `migrasi_saldo` |
+| `jumlah` | `INTEGER CHECK (jumlah <> 0)` | Bertanda: positif (`+`) untuk masuk, negatif (`-`) untuk keluar |
+| `waktu` | `TIMESTAMPTZ` / `TEXT ISO` | Waktu kejadian mutasi |
+| `sumber_tipe` | `TEXT` | `penjualan`, `penerimaan`, `pengajuan`, `opname`, `barang`, `jurnal`, `migrasi`, `impor` |
+| `sumber_id` | `BIGINT` / `INTEGER` | ID dokumen sumber (untuk navigasi klik baris Kartu Stok) |
+| `nomor_dokumen` | `TEXT` | Nomor transaksi/faktur/pengajuan/opname |
+| `keterangan` | `TEXT` | Deskripsi mutasi (termasuk alasan jika bukan FEFO) |
+| `pengguna_id` | `BIGINT` / `INTEGER FK` | Petugas yang menjalankan aksi |
+| `sisa_batch_setelah` | `INTEGER CHECK (>= 0)` | Snapshot stok batch sesaat setelah mutasi untuk pemeriksaan integritas |
+| `bukan_fefo` | `BOOLEAN` / `INTEGER` | `true` bila pengeluaran menyimpang dari urutan FEFO |
+| `alasan_bukan_fefo` | `TEXT` | Alasan wajib penyimpangan FEFO |
 
-### 1.3 `permissions` & `role_permissions`
-Menyimpan daftar izin spesifik (misal: `sales.create`, `inventory.adjust`, `prescriptions.verify`, dll.) yang dipetakan ke setiap peran.
-
-### 1.4 `users` (Data Karyawan / Akun Pengguna)
-| Kolom | Tipe Data | Keterangan |
-|---|---|---|
-| `id` | VARCHAR(36) PK | UUID user |
-| `branch_id` | VARCHAR(36) FK | Relasi ke `branches.id` |
-| `role_id` | VARCHAR(36) FK | Relasi ke `roles.id` |
-| `name` | VARCHAR(100) | Nama lengkap petugas |
-| `email` | VARCHAR(100) UNIQUE | Email login |
-| `password_hash` | VARCHAR(255) | Bcrypt hash password |
-| `phone` | VARCHAR(20) | Nomor telepon |
-| `is_active` | BOOLEAN | Status keaktifan akun |
-| `last_login_at` | TIMESTAMP NULL | Waktu login terakhir |
-| `created_at` | TIMESTAMP | Waktu registrasi |
-| `updated_at` | TIMESTAMP | Waktu pembaruan |
+**Pengamanan Append-Only**:
+- PostgreSQL: trigger `hanya_sisip` (`BEFORE UPDATE OR DELETE ON mutasi_stok`) + `REVOKE UPDATE ON mutasi_stok FROM pos_app`.
+- SQLite Mode Lokal: trigger `trg_mutasi_stok_hanya_sisip_update` & `trg_mutasi_stok_hanya_sisip_delete` (hanya mengizinkan `DELETE` saat flag internal `_izin_hapus_mutasi.aktif = 1` pada reset data demo / pemulihan cadangan).
 
 ---
 
-## 2. Modul Master Data Produk, Kategori, & Supplier
+## 4. Transaksi Penjualan, Penerimaan, Opname, Pengajuan & Akuntansi
 
-### 2.1 `categories` (Kategori Obat)
-Menyimpan klasifikasi obat (Obat Bebas, Obat Bebas Terbatas, Obat Keras, Suplemen/Vitamin, Alat Kesehatan, Herbal).
-
-### 2.2 `suppliers` (PBF / Distributor Farmasi)
-Menyimpan data Pedagang Besar Farmasi (PBF) penyalur resmi obat.
-
-### 2.3 `products` (Katalog Obat & Barang Medis)
-| Kolom | Tipe Data | Keterangan |
-|---|---|---|
-| `id` | VARCHAR(36) PK | UUID produk |
-| `category_id` | VARCHAR(36) FK | Relasi ke `categories.id` |
-| `sku` | VARCHAR(50) UNIQUE | Kode SKU unik |
-| `barcode` | VARCHAR(50) UNIQUE | Kode barcode EAN-13 / Code-128 |
-| `name` | VARCHAR(150) | Nama dagang (contoh: "Paracetamol 500 mg") |
-| `generic_name` | VARCHAR(150) | Nama generik / zat aktif |
-| `brand` | VARCHAR(100) | Merk pabrikan (contoh: "Kimia Farma") |
-| `dosage_form` | VARCHAR(50) | Bentuk sediaan (Tablet, Sirup, Salep, Kapsul) |
-| `dosage` | VARCHAR(50) | Dosis obat (500 mg, 10 mg/5 ml, dll.) |
-| `unit` | VARCHAR(30) | Satuan jual (Strip, Botol, Tube, Box, Blister) |
-| `buy_price` | DECIMAL(12,2) | Harga beli rata-rata dari supplier |
-| `sell_price` | DECIMAL(12,2) | Harga jual eceran kasir (HJA) |
-| `min_stock` | INT | Batas stok minimum untuk peringatan reorder |
-| `max_stock` | INT | Kapasitas stok optimal apotek |
-| `is_prescription_required` | BOOLEAN | Apakah memerlukan resep dokter (Obat Keras) |
-| `is_active` | BOOLEAN | Status aktif produk |
-
-### 2.4 `product_batches` (Pencatatan Batch & Kedaluwarsa)
-| Kolom | Tipe Data | Keterangan |
-|---|---|---|
-| `id` | VARCHAR(36) PK | UUID batch |
-| `product_id` | VARCHAR(36) FK | Relasi ke `products.id` |
-| `supplier_id` | VARCHAR(36) FK NULL | Relasi ke `suppliers.id` |
-| `batch_number` | VARCHAR(50) | Nomor batch pabrikan (misal: `BCH-2026-042`) |
-| `mfg_date` | DATE | Tanggal produksi |
-| `exp_date` | DATE | Tanggal kedaluwarsa (Kunci logika FEFO) |
-| `initial_quantity`| INT | Jumlah stok awal saat barang diterima |
-| `current_quantity`| INT | Sisa stok terkini dalam batch ini |
-| `buy_price` | DECIMAL(12,2) | Harga beli spesifik batch ini |
-| `status` | VARCHAR(20) | `ACTIVE`, `NEAR_EXPIRY`, `EXPIRED`, `DEPLETED` |
-
----
-
-## 3. Modul Stok & Mutasi (FEFO Engine)
-
-### 3.1 `inventory` (Ringkasan Stok per Cabang)
-Menyimpan akumulasi `total_stock` dan `reserved_stock` per produk di cabang terkait.
-
-### 3.2 `inventory_movements` (Kartu Stok & Audit Mutasi)
-Mencatat setiap pergerakan stok secara detail tanpa menghapus rekaman riwayat:
-* Tipe: `PURCHASE_RECEIVE`, `SALE`, `STOCK_ADJUSTMENT`, `RETURN`, `EXPIRED_DISCARD`.
-* Kuantitas, stok sebelum, stok sesudah, nomor referensi faktur/PO, dan user yang mengeksekusi.
-
----
-
-## 4. Modul Penjualan & Kasir (POS)
-
-### 4.1 `sales` (Transaksi Penjualan Kasir)
-| Kolom | Tipe Data | Keterangan |
-|---|---|---|
-| `id` | VARCHAR(36) PK | UUID transaksi |
-| `invoice_number`| VARCHAR(50) UNIQUE | Nomor faktur (format: `INV/YYYYMMDD/XXXX`) |
-| `branch_id` | VARCHAR(36) FK | Relasi ke cabang |
-| `customer_id` | VARCHAR(36) FK NULL | Pelanggan terdaftar atau walk-in |
-| `cashier_id` | VARCHAR(36) FK | User kasir yang melayani |
-| `subtotal` | DECIMAL(12,2) | Nilai belanja kotor |
-| `discount_amount`| DECIMAL(12,2)| Total potongan diskon |
-| `tax_amount` | DECIMAL(12,2) | PPN (jika diterapkan) |
-| `total_amount` | DECIMAL(12,2) | Nilai akhir yang harus dibayar |
-| `payment_status`| VARCHAR(20) | `PAID`, `PENDING`, `REFUNDED` |
-| `payment_method`| VARCHAR(30) | `TUNAI`, `QRIS`, `DEBIT`, `TRANSFER`, `EWALLET` |
-
-### 4.2 `sale_items` & `payments`
-Mencatat rincian per baris obat, batch spesifik yang dipotong (sesuai urutan FEFO), harga satuan, subtotal, dan bukti transaksi pembayaran.
-
----
-
-## 5. Modul Pembelian & Pengadaan (PBF)
-* `purchases`: Purchase Order (PO) pengadaan obat dari distributor PBF.
-* `purchase_items`: Rincian obat yang dipesan, kuantitas, harga negosiasi, dan kuantitas yang berhasil diterima (receiving).
-
----
-
-## 6. Modul Resep & Apoteker (Prescription)
-* `prescriptions`: Pencatatan resep dokter (Nomor resep, data dokter & SIP, nama pasien, status validasi apoteker: `PENDING`, `VERIFIED`, `DISPENSED`, `REJECTED`).
-* `prescription_items`: Obat yang diresepkan beserta signa (aturan pakai, dosis harian).
-
----
-
-## 7. Modul Promosi & Diskon
-* `promotions` & `promotion_products`: Pengelolaan promosi berkala (potongan persen, potongan nominal, minimum pembelanjaan).
-
----
-
-## 8. Modul Audit, Notifikasi & AI Analytics
-* `audit_logs`: Audit trail komprehensif seluruh aksi kritis (perubahan harga, stok opname, penghapusan, otorisasi).
-* `notifications`: Peringatan sistem (stok menipis, peringatan obat kedaluwarsa 30 hari, PO diterima).
-* `ai_predictions`: Rekomendasi prediksi kebutuhan reorder obat dari engine AI.
-* `ai_insights`: Ringkasan analisis perilaku pelanggan (RFM) dan tren penjualan berkala.
+- **`penjualan`**, **`baris_penjualan`**, **`pengambilan_batch`**: menyimpan transaksi kasir, snapshot tarif PPN (`tarif_ppn_persen`, `dpp_pembilang`, `dpp_penyebut`, `dasar_hukum_ppn`), data resep, serta rincian batch keluar per item (`pengambilan_batch.bukan_fefo`, `pengambilan_batch.alasan_bukan_fefo`).
+- **`penerimaan_barang`** (PG) / **`penerimaan`** (SQLite) & **`baris_penerimaan`**: penerimaan PO dari PBF beserta PPN masukan dan snapshot tarif pajak.
+- **`opname`**, **`baris_opname`**, **`pengajuan_pengurangan`**, **`baris_pengajuan`**: stok opname dan persetujuan pengurangan/retur oleh Apoteker (APA).
+- **`resep_terverifikasi`**: resep terstruktur hasil pemeriksaan interaksi AI oleh Apoteker.
+- **`akun`**, **`jurnal`** (append-only), **`baris_jurnal`** (append-only + trigger `jurnal_seimbang`), **`periode_akuntansi`**, **`tarif_pajak`**, **`utang_pemasok`**, **`aset_tetap`**, **`anggaran`**, **`surat_pesanan`**, **`lampiran`**, **`notifikasi`**, **`jejak_audit`** (append-only).

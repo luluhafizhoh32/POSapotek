@@ -768,7 +768,7 @@ class _DaftarKartuStokMobile extends StatelessWidget {
                           ),
                           if (adalahPenjualan && tampilkanBadgeFefo)
                             ChipStatus(
-                              label: sesuaiFefo ? 'FEFO ✓' : 'Bukan FEFO',
+                              label: sesuaiFefo ? 'Sesuai FEFO' : 'Bukan FEFO',
                               varian: sesuaiFefo ? VarianStatus.success : VarianStatus.danger,
                               padat: true,
                             ),

@@ -20,8 +20,10 @@ import 'package:pharmapos_mobile/data/lokal/mesin_lokal_db.dart';
 import 'package:pharmapos_mobile/fitur/auth/tampilan/layar_auth.dart';
 import 'package:pharmapos_mobile/fitur/auth/tampilan/layar_mulai_mode.dart';
 import 'package:pharmapos_mobile/fitur/keuangan/tampilan/layar_laporan_pajak.dart';
+import 'package:pharmapos_mobile/fitur/laporan/tampilan/layar_kepatuhan_fefo.dart';
 import 'package:pharmapos_mobile/fitur/pengaturan/tampilan/layar_pengaturan.dart';
 import 'package:pharmapos_mobile/fitur/pengaturan/tampilan/layar_tarif_pajak.dart';
+import 'package:pharmapos_mobile/fitur/stok/tampilan/layar_kartu_stok.dart';
 import 'package:pharmapos_mobile/inti/drift_db.dart';
 import 'package:pharmapos_mobile/inti/klien_api.dart';
 import 'package:pharmapos_mobile/inti/mode_aplikasi.dart';
@@ -80,7 +82,9 @@ Future<void> _muatFontAsli() async {
 }
 
 void main() {
-  final acuan = DateTime(2026, 12, 14, 14, 0);
+  // Pakai tanggal hari ini jam 21:30 (hari operasional penuh sampai tutup) agar Riwayat Penjualan & Beranda langsung menampilkan 50+ transaksi hari ini!
+  final kiniSistem = DateTime.now();
+  final acuan = DateTime(kiniSistem.year, kiniSistem.month, kiniSistem.day, 21, 30);
   late MesinLokalDb dbLokal;
   late BasisDataLokal dbCache;
   late AdapterLokalPos adapterAsli;
@@ -337,9 +341,9 @@ void main() {
           final ant = find.textContaining('Antasida');
           if (ant.evaluate().isNotEmpty) {
             await t.tap(ant.first);
-            await pompaAman(t, kali: 3);
+            await pompaAman(t, kali: 6);
             await t.tap(find.text('Lihat Keranjang'));
-            await pompaAman(t, kali: 3);
+            await pompaAman(t, kali: 6);
             await simpanTangkapan(t, key, '05_kasir_keranjang_pkp.png');
 
             // 06. Panel Pembayaran -> QRIS
@@ -482,6 +486,31 @@ void main() {
           await t.drag(find.byType(ListView).first, const Offset(0, -320));
           await pompaAman(t, kali: 3);
           await simpanTangkapan(t, key, '24_owner_pengaturan_qris.png');
+          await t.drag(find.byType(ListView).first, const Offset(0, -550));
+          await pompaAman(t, kali: 3);
+          await simpanTangkapan(t, key, '27_pengaturan_wajib_pindai.png');
+        },
+      );
+
+      // 25. Kartu Stok Obat (Permenkes 73/2016) — barang #1 (banyak mutasi di bulan berjalan)
+      await bukaDanJalankan(
+        tester,
+        akun: owner,
+        layar: const LayarKartuStok(barangIdAwal: 1),
+        skenario: (t, key) async {
+          await pompaAman(t, kali: 5);
+          await simpanTangkapan(t, key, '25_kartu_stok.png');
+        },
+      );
+
+      // 26. Laporan Kepatuhan FEFO (Owner & Apoteker)
+      await bukaDanJalankan(
+        tester,
+        akun: owner,
+        layar: const LayarKepatuhanFefo(),
+        skenario: (t, key) async {
+          await pompaAman(t, kali: 5);
+          await simpanTangkapan(t, key, '26_laporan_kepatuhan_fefo.png');
         },
       );
     },
