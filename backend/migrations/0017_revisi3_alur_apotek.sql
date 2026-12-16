@@ -92,7 +92,7 @@ ALTER TABLE surat_pesanan
 ALTER TABLE baris_surat_pesanan
   ADD COLUMN IF NOT EXISTS jumlah_diterima integer NOT NULL DEFAULT 0 CHECK (jumlah_diterima >= 0);
 
-ALTER TABLE penerimaan
+ALTER TABLE penerimaan_barang
   ADD COLUMN IF NOT EXISTS surat_pesanan_id bigint REFERENCES surat_pesanan(id),
   ADD COLUMN IF NOT EXISTS cara_bayar text NOT NULL DEFAULT 'tempo' CHECK (cara_bayar IN ('tempo', 'tunai', 'transfer')),
   ADD COLUMN IF NOT EXISTS jatuh_tempo date,

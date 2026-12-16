@@ -10,6 +10,7 @@ import '../../../inti/galat.dart';
 import '../../../inti/klien_api.dart';
 import 'layar_aset_anggaran.dart';
 import 'layar_laporan_pajak.dart';
+import 'layar_pengeluaran_lain.dart';
 import 'layar_utang_buku_besar.dart';
 
 class LayarKeuangan extends ConsumerStatefulWidget {
@@ -738,6 +739,12 @@ class _LayarKeuanganState extends ConsumerState<LayarKeuangan> {
         'Rekap PPN Keluaran/Masukan (PMK 131/2024) & PPh Final UMKM 0,5%',
         LucideIcons.percent,
         () => const LayarLaporanPajak(),
+      ),
+      (
+        'Catat Pengeluaran / Pembelian Lain',
+        'Catat pembelian non-obat (plastik, ATK, listrik, sewa) dengan jurnal otomatis',
+        LucideIcons.wallet,
+        () => const LayarPengeluaranLain(),
       ),
       (
         'Utang Usaha (PBF)',

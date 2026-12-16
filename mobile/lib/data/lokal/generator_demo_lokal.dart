@@ -563,12 +563,12 @@ class GeneratorDemoLokal {
           }
         }
 
-        // 4b. Lunasi utang PBF yang jatuh tempo (sisakan beberapa utang terbaru aktif)
+        // 4b. Lunasi utang PBF yang jatuh tempo (sisakan 1 utang lewat jatuh tempo + beberapa utang terbaru aktif)
         for (final u in List.of(utangTertundaIds)) {
-          if (!u.jatuhTempo.isAfter(tgl) && d < totalHari - 6) {
+          if (!u.jatuhTempo.isAfter(tgl) && d < totalHari - 15) {
             waktuSimulasi = DateTime(tgl.year, tgl.month, tgl.day, 9, 10);
             await _cekOk(
-              await dioOwner.post('/utang-pemasok/${u.id}/bayar', data: {'cara_bayar': 'transfer'}),
+              await dioOwner.post('/utang-pemasok/${u.id}/bayar', data: {'akun_bayar_kode': '1120'}),
               'bayar utang ${u.id}',
             );
             utangTertundaIds.remove(u);

@@ -56,18 +56,21 @@ List<BarisJurnalMurni> buatBarisJurnalPenjualan({
 /// Jurnal otomatis Penerimaan PO:
 /// - Debit 1140 (Persediaan) = total - ppnMasukan
 /// - Debit 1150 (PPN Masukan) = ppnMasukan (jika PKP / > 0)
-/// - Kredit 2110 (Utang Usaha PBF) = total
+/// - Kredit 2110 (Utang PBF) jika tempo, 1110 (Kas) jika tunai, 1120 (Bank) jika transfer
 List<BarisJurnalMurni> buatBarisJurnalPenerimaan({
   required int total,
   int ppnMasukan = 0,
+  String caraBayar = 'tempo',
 }) {
   final persediaanNeto = total - ppnMasukan;
+  final akunKredit =
+      caraBayar == 'tunai' ? '1110' : (caraBayar == 'transfer' ? '1120' : '2110');
   return [
     if (persediaanNeto > 0)
       BarisJurnalMurni(akunKode: '1140', debit: persediaanNeto, kredit: 0),
     if (ppnMasukan > 0)
       BarisJurnalMurni(akunKode: '1150', debit: ppnMasukan, kredit: 0),
-    BarisJurnalMurni(akunKode: '2110', debit: 0, kredit: total),
+    BarisJurnalMurni(akunKode: akunKredit, debit: 0, kredit: total),
   ];
 }
 

@@ -39,8 +39,12 @@ export const skemaPeriksaBaris = z
 export const skemaSimpanPenerimaan = z
   .object({
     pemasok_id: z.number().int().positive(),
+    surat_pesanan_id: z.number().int().positive().nullable().optional(),
     nomor_faktur: teksWajib(1, 100),
     tanggal_faktur: skemaTanggal,
+    cara_bayar: z.enum(['tempo', 'tunai', 'transfer']).default('tempo'),
+    jatuh_tempo: skemaTanggal.nullable().optional(),
+    referensi_pembayaran: z.string().trim().max(120).nullable().optional(),
     lampiran_id: z.string().uuid(),
     waktu_perangkat: z.string().trim().optional().nullable(),
     baris: z
@@ -461,13 +465,17 @@ export async function simpanPenerimaanLayanan(
       // 5. Insert penerimaan_barang, baris_penerimaan, mutasi_stok, jurnal, audit
       const nomor = await buatNomorDokumen(client, pengguna.apotekId, 'PB', hariIni);
       const waktuIso = sekarang.toISO()!;
+      const caraBayar = input.cara_bayar ?? 'tempo';
+      const jatuhTempoDefault = Jam.sekarang().plus({ days: 30 }).toISODate()!;
+      const jatuhTempoFinal = caraBayar === 'tempo' ? (input.jatuh_tempo ?? jatuhTempoDefault) : null;
       const pbRes = await client.query<{ id: string }>(
         `INSERT INTO penerimaan_barang
           (apotek_id, nomor, kunci_idempoten, hash_permintaan, pemasok_id,
-           nomor_faktur, tanggal_faktur, total, ppn_masukan,
+           surat_pesanan_id, nomor_faktur, tanggal_faktur, cara_bayar, jatuh_tempo, referensi_pembayaran,
+           total, ppn_masukan,
            tarif_ppn_persen, dpp_pembilang, dpp_penyebut, dasar_hukum_ppn,
            lampiran_id, waktu, waktu_perangkat, dibuat_oleh)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
          RETURNING id`,
         [
           pengguna.apotekId,
@@ -475,8 +483,12 @@ export async function simpanPenerimaanLayanan(
           kunciIdempoten,
           hashPermintaan,
           input.pemasok_id,
+          input.surat_pesanan_id ?? null,
           nomorFaktur,
           input.tanggal_faktur,
+          caraBayar,
+          jatuhTempoFinal,
+          input.referensi_pembayaran ?? null,
           totalFaktur,
           ppnMasukan,
           tarifPpn,
@@ -543,18 +555,57 @@ export async function simpanPenerimaanLayanan(
       if (ppnMasukan > 0) {
         barisJurnalBeli.push({ akunId: petaAkun.get('1150')!.id, debit: ppnMasukan, kredit: 0 });
       }
-      barisJurnalBeli.push({ akunId: petaAkun.get('2110')!.id, debit: 0, kredit: totalFaktur });
+      const kodeAkunKredit = caraBayar === 'tunai' ? '1110' : caraBayar === 'transfer' ? '1120' : '2110';
+      barisJurnalBeli.push({ akunId: petaAkun.get(kodeAkunKredit)!.id, debit: 0, kredit: totalFaktur });
 
       await buatJurnalDiClient(client, {
         apotekId: pengguna.apotekId,
         tanggal: hariIni,
         jenis: 'penerimaan',
-        keterangan: `Penerimaan ${nomor} faktur ${nomorFaktur}`,
+        keterangan: `Penerimaan ${nomor} faktur ${nomorFaktur} (${caraBayar.toUpperCase()})`,
         sumberTipe: 'penerimaan',
         sumberId: penerimaanId,
         dibuatOleh: pengguna.id,
         baris: barisJurnalBeli,
       });
+
+      if (caraBayar === 'tempo') {
+        await client.query(
+          `INSERT INTO utang_pemasok
+             (apotek_id, pemasok_id, nomor_faktur, tanggal_faktur, jatuh_tempo, total, dibuat_oleh)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [
+            pengguna.apotekId,
+            input.pemasok_id,
+            nomorFaktur,
+            input.tanggal_faktur,
+            jatuhTempoFinal ?? jatuhTempoDefault,
+            totalFaktur,
+            pengguna.id,
+          ],
+        );
+      }
+
+      if (input.surat_pesanan_id) {
+        for (const bh of batchHasil) {
+          await client.query(
+            `UPDATE baris_surat_pesanan
+             SET jumlah_diterima = jumlah_diterima + $1
+             WHERE surat_pesanan_id = $2 AND barang_id = $3`,
+            [bh.jumlah, input.surat_pesanan_id, bh.barangId],
+          );
+        }
+        const cekSp = await client.query<{ belum: string }>(
+          `SELECT COUNT(*)::text AS belum FROM baris_surat_pesanan
+           WHERE surat_pesanan_id = $1 AND jumlah_diterima < jumlah`,
+          [input.surat_pesanan_id],
+        );
+        const statusSp = Number(cekSp.rows[0]?.belum ?? 0) === 0 ? 'selesai' : 'diterima_sebagian';
+        await client.query(
+          `UPDATE surat_pesanan SET status = $1 WHERE id = $2`,
+          [statusSp, input.surat_pesanan_id],
+        );
+      }
 
       await catatAudit(client, {
         apotekId: pengguna.apotekId,
@@ -563,7 +614,13 @@ export async function simpanPenerimaanLayanan(
         entitas: 'penerimaan_barang',
         entitasId: penerimaanId,
         hasil: 'berhasil',
-        detail: { nomor, nomor_faktur: nomorFaktur, total },
+        detail: {
+          nomor,
+          nomor_faktur: nomorFaktur,
+          total: totalFaktur,
+          cara_bayar: caraBayar,
+          surat_pesanan_id: input.surat_pesanan_id ?? null,
+        },
       });
 
       const data = await formatPenerimaanLengkap(client, penerimaanId);

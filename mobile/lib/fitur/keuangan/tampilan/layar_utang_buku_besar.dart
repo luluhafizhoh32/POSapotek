@@ -5,6 +5,7 @@ import '../../../app/komponen.dart';
 import '../../../app/komponen_v2.dart';
 import '../../../app/token.dart';
 import '../../../inti/format.dart';
+import '../../../inti/galat.dart';
 import '../../../inti/klien_api.dart';
 
 class LayarUtangPemasok extends ConsumerStatefulWidget {
@@ -44,19 +45,48 @@ class _LayarUtangPemasokState extends ConsumerState<LayarUtangPemasok> {
     }
   }
 
+  bool _membayar = false;
+
   Future<void> _bayarDialog(Map<String, dynamic> u) async {
-    final jmlCtrl = TextEditingController(text: '${u['sisa']}');
+    final sisaAwal = ((u['sisa'] ?? 0) as num).toInt();
+    final jmlCtrl = TextEditingController(text: formatRibuan(sisaAwal));
     final refCtrl = TextEditingController();
+    String akunBayar = '1120';
     final ok = await tampilkanDialogPos<bool>(
       context: context,
       judul: 'Bayar Faktur ${u['nomor_faktur']}',
-      isi: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          IsianRupiahPos(controller: jmlCtrl, label: 'Jumlah Bayar'),
-          const SizedBox(height: TokenJarak.j2),
-          IsianTeksPos(controller: refCtrl, label: 'Referensi Transfer (Opsional)'),
-        ],
+      isi: StatefulBuilder(
+        builder: (ctx, setD) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Sisa utang saat ini: ${formatRupiah(sisaAwal)}',
+              style: TokenTipografi.keterangan,
+            ),
+            const SizedBox(height: TokenJarak.j2),
+            IsianRupiahPos(controller: jmlCtrl, label: 'Jumlah Bayar'),
+            const SizedBox(height: TokenJarak.j2),
+            Wrap(
+              spacing: 8,
+              children: [
+                ChoiceChip(
+                  label: const Text('Transfer / Bank'),
+                  selected: akunBayar == '1120',
+                  onSelected: (_) => setD(() => akunBayar = '1120'),
+                ),
+                ChoiceChip(
+                  label: const Text('Kas Tunai'),
+                  selected: akunBayar == '1110',
+                  onSelected: (_) => setD(() => akunBayar = '1110'),
+                ),
+              ],
+            ),
+            const SizedBox(height: TokenJarak.j2),
+            IsianTeksPos(
+                controller: refCtrl, label: 'Referensi Transfer (Opsional)'),
+          ],
+        ),
       ),
       tombol: [
         TombolPos(
@@ -72,16 +102,49 @@ class _LayarUtangPemasokState extends ConsumerState<LayarUtangPemasok> {
         ),
       ],
     );
-    if (ok != true) return;
     final jumlah = parseRupiahInput(jmlCtrl.text);
-    if (jumlah <= 0) return;
-    final k = ref.read(klienApiProvider);
-    await k.kirim(() => k.dio.post('/utang-pemasok/${u['id']}/bayar', data: {
+    final refText = refCtrl.text.trim();
+    Future<void>.delayed(const Duration(milliseconds: 300), () {
+      jmlCtrl.dispose();
+      refCtrl.dispose();
+    });
+    if (ok != true || !mounted) return;
+    if (jumlah <= 0) {
+      tampilkanGagal(context, 'Jumlah pembayaran harus lebih dari Rp0.');
+      return;
+    }
+    if (jumlah > sisaAwal) {
+      tampilkanGagal(
+        context,
+        'Jumlah bayar tidak boleh melebihi sisa utang (${formatRupiah(sisaAwal)}).',
+      );
+      return;
+    }
+    setState(() => _membayar = true);
+    try {
+      final k = ref.read(klienApiProvider);
+      final res = await k.kirim(
+        () => k.dio.post('/utang-pemasok/${u['id']}/bayar', data: {
           'jumlah': jumlah,
-          'akun_bayar_kode': '1120',
-          if (refCtrl.text.trim().isNotEmpty) 'referensi': refCtrl.text.trim(),
-        }));
-    await _muat();
+          'akun_bayar_kode': akunBayar,
+          if (refText.isNotEmpty) 'referensi': refText,
+        }),
+      );
+      final sisaBaru = ((res.data['data']?['sisa']) as num?)?.toInt() ??
+          (sisaAwal - jumlah).clamp(0, sisaAwal);
+      if (!mounted) return;
+      tampilkanBerhasil(
+        context,
+        'Pembayaran ${formatRupiah(jumlah)} untuk faktur ${u['nomor_faktur']} berhasil dicatat. Sisa utang ${formatRupiah(sisaBaru)}.',
+      );
+      await _muat();
+    } on GalatApi catch (g) {
+      if (mounted) tampilkanGagal(context, g.pesan);
+    } catch (e) {
+      if (mounted) tampilkanGagal(context, 'Gagal mencatat pembayaran: $e');
+    } finally {
+      if (mounted) setState(() => _membayar = false);
+    }
   }
 
   @override
@@ -144,7 +207,24 @@ class _LayarUtangPemasokState extends ConsumerState<LayarUtangPemasok> {
                         final lunas = '${u['status']}' == 'lunas';
                         return _filterStatus == 'lunas' ? lunas : !lunas;
                       }).map((u) {
-                        final status = u['status'] as String;
+                        final status = '${u['status'] ?? 'belum_lunas'}';
+                        final sisa = ((u['sisa'] ?? 0) as num).toInt();
+                        final jtStr = u['jatuh_tempo']?.toString();
+                        final jtDt =
+                            jtStr != null ? DateTime.tryParse(jtStr) : null;
+                        final now = DateTime.now();
+                        final hariIni = DateTime(now.year, now.month, now.day);
+                        final selisihHari = jtDt != null
+                            ? DateTime(jtDt.year, jtDt.month, jtDt.day)
+                                .difference(hariIni)
+                                .inDays
+                            : null;
+                        final lewatJt =
+                            status != 'lunas' && selisihHari != null && selisihHari < 0;
+                        final dekatJt = status != 'lunas' &&
+                            selisihHari != null &&
+                            selisihHari >= 0 &&
+                            selisihHari <= 7;
                         return Container(
                           margin: const EdgeInsets.only(bottom: TokenJarak.j3),
                           padding: const EdgeInsets.all(TokenJarak.j4),
@@ -152,7 +232,11 @@ class _LayarUtangPemasokState extends ConsumerState<LayarUtangPemasok> {
                             color: AppColors.surface,
                             borderRadius:
                                 BorderRadius.circular(TokenRadius.besar),
-                            border: Border.all(color: AppColors.border),
+                            border: Border.all(
+                              color: lewatJt
+                                  ? AppColors.danger.withValues(alpha: 0.5)
+                                  : AppColors.border,
+                            ),
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -161,10 +245,16 @@ class _LayarUtangPemasokState extends ConsumerState<LayarUtangPemasok> {
                                 mainAxisAlignment:
                                     MainAxisAlignment.spaceBetween,
                                 children: [
-                                  Text(u['nomor_faktur'] as String,
-                                      style: TokenTipografi.subjudul),
+                                  Expanded(
+                                    child: Text('${u['nomor_faktur']}',
+                                        style: TokenTipografi.subjudul),
+                                  ),
                                   StatusBadge(
-                                    label: status,
+                                    label: status == 'lunas'
+                                        ? 'Lunas'
+                                        : status == 'sebagian'
+                                            ? 'Sebagian'
+                                            : 'Belum Lunas',
                                     varian: status == 'lunas'
                                         ? VarianStatus.success
                                         : status == 'sebagian'
@@ -175,16 +265,27 @@ class _LayarUtangPemasokState extends ConsumerState<LayarUtangPemasok> {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                '${u['pemasok_nama']} · Jatuh tempo ${u['jatuh_tempo']}',
+                                '${u['pemasok_nama'] ?? '-'} · Jatuh tempo ${jtStr != null && jtStr.isNotEmpty ? formatTanggal(jtStr) : '-'}',
                                 style: TokenTipografi.keterangan,
                               ),
+                              if (lewatJt || dekatJt) ...[
+                                const SizedBox(height: 6),
+                                StatusBadge(
+                                  label: lewatJt
+                                      ? 'Lewat jatuh tempo (${selisihHari.abs()} hari)'
+                                      : 'Jatuh tempo ≤ 7 hari ($selisihHari hari lagi)',
+                                  varian: lewatJt
+                                      ? VarianStatus.danger
+                                      : VarianStatus.warning,
+                                ),
+                              ],
                               const SizedBox(height: 8),
                               Row(
                                 mainAxisAlignment:
                                     MainAxisAlignment.spaceBetween,
                                 children: [
                                   Text(
-                                    'Sisa: ${formatRupiah((u['sisa'] as num).toInt())}',
+                                    'Sisa: ${formatRupiah(sisa)}',
                                     style: TokenTipografi.angkaTabular(
                                             TokenTipografi.subjudul)
                                         .copyWith(color: AppColors.primary),
@@ -193,7 +294,10 @@ class _LayarUtangPemasokState extends ConsumerState<LayarUtangPemasok> {
                                     TombolPos(
                                       label: 'Bayar',
                                       penuh: false,
-                                      onPressed: () => _bayarDialog(u),
+                                      memuat: _membayar,
+                                      onPressed: _membayar
+                                          ? null
+                                          : () => _bayarDialog(u),
                                     ),
                                 ],
                               ),

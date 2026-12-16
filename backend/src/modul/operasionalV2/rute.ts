@@ -14,7 +14,7 @@ const skemaIdParam = z.object({ id: z.coerce.number().int().positive() });
 const skemaBuatSp = z
   .object({
     pemasok_id: z.number().int().positive(),
-    golongan: z.enum(['umum', 'prekursor', 'psikotropika', 'narkotika']).default('umum'),
+    golongan: z.enum(['umum', 'oot', 'prekursor', 'psikotropika', 'narkotika']).default('umum'),
     catatan: z.string().trim().max(500).optional(),
     baris: z
       .array(
@@ -25,6 +25,17 @@ const skemaBuatSp = z
       )
       .min(1)
       .max(100),
+  })
+  .strict();
+
+const skemaPengeluaranLain = z
+  .object({
+    tanggal: skemaTanggal.optional(),
+    kategori_akun_kode: z.enum(['5210', '5220', '5230', '5240', '5250', '5290']),
+    jumlah: skemaUangPositif,
+    akun_bayar_kode: z.enum(['1110', '1120']).default('1110'),
+    keterangan: z.string().trim().min(3).max(300),
+    lampiran_id: z.string().uuid().nullable().optional(),
   })
   .strict();
 
@@ -67,11 +78,23 @@ export async function ruteOperasionalV2(app: FastifyInstance): Promise<void> {
     async (request, reply) => {
       const data = await withApotek(request.pengguna!.apotekId, async (client) => {
         const res = await client.query(
-          `SELECT sp.id, sp.nomor, sp.golongan, sp.status, sp.catatan,
+          `SELECT sp.id, sp.nomor, sp.pemasok_id, sp.golongan, sp.status, sp.catatan,
                   sp.ditandatangani_pada, sp.dibagikan_pada, sp.dibuat_pada,
                   p.nama AS pemasok_nama,
                   u.nama_lengkap AS pembuat_nama,
-                  (SELECT COUNT(*)::int FROM baris_surat_pesanan b WHERE b.surat_pesanan_id = sp.id) AS jumlah_item
+                  (SELECT COUNT(*)::int FROM baris_surat_pesanan b WHERE b.surat_pesanan_id = sp.id) AS jumlah_item,
+                  COALESCE((
+                    SELECT json_agg(json_build_object(
+                      'barang_id', b.barang_id,
+                      'nama', brg.nama,
+                      'satuan', b.satuan,
+                      'jumlah', b.jumlah,
+                      'jumlah_diterima', COALESCE(b.jumlah_diterima, 0)
+                    ) ORDER BY b.id ASC)
+                    FROM baris_surat_pesanan b
+                    JOIN barang brg ON brg.id = b.barang_id
+                    WHERE b.surat_pesanan_id = sp.id
+                  ), '[]'::json) AS baris
            FROM surat_pesanan sp
            JOIN pemasok p ON p.id = sp.pemasok_id
            JOIN pengguna u ON u.id = sp.dibuat_oleh
@@ -181,7 +204,7 @@ export async function ruteOperasionalV2(app: FastifyInstance): Promise<void> {
       const data = await withApotek(u.apotekId, async (client) => {
         const res = await client.query<{ nomor: string }>(
           `UPDATE surat_pesanan
-           SET status = 'dibagikan', dibagikan_pada = now()
+           SET status = 'dikirim', dibagikan_pada = now()
            WHERE id = $1
            RETURNING nomor`,
           [id],
@@ -194,9 +217,9 @@ export async function ruteOperasionalV2(app: FastifyInstance): Promise<void> {
           entitas: 'surat_pesanan',
           entitasId: id,
           hasil: 'berhasil',
-          detail: { keterangan: 'Dibagikan oleh pengguna melalui share sheet/WhatsApp' },
+          detail: { keterangan: 'Dibagikan oleh pengguna melalui PDF/WhatsApp' },
         });
-        return { id, nomor: res.rows[0]!.nomor, status: 'dibagikan' };
+        return { id, nomor: res.rows[0]!.nomor, status: 'dikirim' };
       });
       return reply.status(200).send({ data });
     },
@@ -472,6 +495,106 @@ export async function ruteOperasionalV2(app: FastifyInstance): Promise<void> {
         return { periode, status: 'terbuka' };
       });
       return reply.status(200).send({ data });
+    },
+  );
+
+  // === 5. PENGELUARAN / PEMBELIAN LAIN (NON-OBAT) ===
+  app.get(
+    '/pengeluaran-lain',
+    { preHandler: [autentikasi, izinkanPeran(['pemilik'])] },
+    async (request, reply) => {
+      const data = await withApotek(request.pengguna!.apotekId, async (client) => {
+        const res = await client.query(
+          `SELECT pl.id, pl.tanggal, pl.kategori_akun_kode, a.nama AS kategori_nama,
+                  pl.jumlah::text, pl.akun_bayar_kode, pl.keterangan, pl.lampiran_id,
+                  pl.jurnal_id, pl.dibuat_pada, u.nama_lengkap AS dibuat_oleh_nama
+           FROM pengeluaran_lain pl
+           LEFT JOIN akun a ON a.apotek_id = pl.apotek_id AND a.kode = pl.kategori_akun_kode
+           LEFT JOIN pengguna u ON u.id = pl.dibuat_oleh
+           ORDER BY pl.tanggal DESC, pl.id DESC
+           LIMIT 100`,
+        );
+        return res.rows.map((r) => ({
+          ...r,
+          id: Number(r.id),
+          jumlah: Number(r.jumlah),
+          jurnal_id: r.jurnal_id ? Number(r.jurnal_id) : null,
+          tanggal: Jam.keTanggalWib(r.tanggal),
+          dibuat_pada: Jam.keIsoWib(r.dibuat_pada),
+        }));
+      });
+      return reply.status(200).send({ data });
+    },
+  );
+
+  app.post(
+    '/pengeluaran-lain',
+    { preHandler: [autentikasi, izinkanPeran(['pemilik'])] },
+    async (request, reply) => {
+      const body = validasiZod(skemaPengeluaranLain, request.body);
+      const u = request.pengguna!;
+      const tanggal = body.tanggal ?? Jam.hariIniWib();
+      const data = await withApotek(u.apotekId, async (client) => {
+        const peta = await ambilPetaAkun(client);
+        const akunBeban = peta.get(body.kategori_akun_kode);
+        const akunBayar = peta.get(body.akun_bayar_kode);
+        if (!akunBeban || !akunBayar) {
+          throw new GalatAplikasi('AKUN_DILARANG');
+        }
+        const jurnal = await buatJurnalDiClient(client, {
+          apotekId: u.apotekId,
+          tanggal,
+          jenis: 'manual',
+          keterangan: `Pengeluaran: ${body.keterangan}`,
+          dibuatOleh: u.id,
+          baris: [
+            { akunId: akunBeban.id, debit: body.jumlah, kredit: 0 },
+            { akunId: akunBayar.id, debit: 0, kredit: body.jumlah },
+          ],
+        });
+        const ins = await client.query<{ id: string }>(
+          `INSERT INTO pengeluaran_lain
+             (apotek_id, tanggal, kategori_akun_kode, jumlah, akun_bayar_kode, keterangan, lampiran_id, jurnal_id, dibuat_oleh)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+           RETURNING id`,
+          [
+            u.apotekId,
+            tanggal,
+            body.kategori_akun_kode,
+            body.jumlah,
+            body.akun_bayar_kode,
+            body.keterangan,
+            body.lampiran_id ?? null,
+            jurnal.jurnalId,
+            u.id,
+          ],
+        );
+        const id = Number(ins.rows[0]!.id);
+        await catatAudit(client, {
+          apotekId: u.apotekId,
+          penggunaId: u.id,
+          aksi: 'pengeluaran.catat',
+          entitas: 'pengeluaran_lain',
+          entitasId: id,
+          hasil: 'berhasil',
+          detail: {
+            kategori_akun_kode: body.kategori_akun_kode,
+            jumlah: body.jumlah,
+            akun_bayar_kode: body.akun_bayar_kode,
+            keterangan: body.keterangan,
+          },
+        });
+        return {
+          id,
+          tanggal,
+          kategori_akun_kode: body.kategori_akun_kode,
+          jumlah: body.jumlah,
+          akun_bayar_kode: body.akun_bayar_kode,
+          keterangan: body.keterangan,
+          jurnal_id: jurnal.jurnalId,
+        };
+      });
+      return reply.status(201).send({ data });
     },
   );
 }

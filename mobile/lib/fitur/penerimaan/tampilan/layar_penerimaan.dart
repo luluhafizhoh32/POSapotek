@@ -61,6 +61,7 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
   List<Map<String, dynamic>> _barang = [];
   List<Map<String, dynamic>> _fefoList = [];
   List<Map<String, dynamic>> _riwayatPenerimaan = [];
+  List<Map<String, dynamic>> _daftarSpAktif = [];
   int _jumlahPengajuanMenunggu = 0;
   bool _memuatAwal = true;
 
@@ -71,10 +72,15 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
   bool _hanyaMendekatiEd = false;
 
   // Form Penerimaan PO
+  bool _dariSuratPesanan = false;
+  Map<String, dynamic>? _spTerpilih;
   bool _kondisiSesuai = true;
   Map<String, dynamic>? _pemasokTerpilih;
   final _fakturCtrl = TextEditingController();
   DateTime _tanggalFaktur = DateTime.now();
+  String _caraBayarFaktur = 'tempo'; // tempo | tunai | transfer
+  DateTime _jatuhTempo = DateTime.now().add(const Duration(days: 30));
+  final _refTransferCtrl = TextEditingController();
   final List<_BarisTerima> _baris = [];
   String? _fotoPath;
   Uint8List? _fotoBytes;
@@ -103,7 +109,43 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
   @override
   void dispose() {
     _fakturCtrl.dispose();
+    _refTransferCtrl.dispose();
     super.dispose();
+  }
+
+  void _terapkanSuratPesanan(Map<String, dynamic>? sp) {
+    setState(() {
+      _spTerpilih = sp;
+      if (sp == null) return;
+      final pid = (sp['pemasok_id'] as num?)?.toInt();
+      if (pid != null) {
+        final matchP = _pemasok.where((p) => (p['id'] as num?)?.toInt() == pid);
+        if (matchP.isNotEmpty) _pemasokTerpilih = matchP.first;
+      }
+      final spBaris = ((sp['baris'] as List?) ?? const []).whereType<Map>().toList();
+      _baris.clear();
+      final edDefault = formatIsoTanggal(DateTime.now().add(const Duration(days: 365)));
+      for (final b in spBaris) {
+        final bid = (b['barang_id'] as num?)?.toInt();
+        if (bid == null) continue;
+        final jmlPesan = (b['jumlah'] as num?)?.toInt() ?? 1;
+        final jmlSudah = (b['jumlah_diterima'] as num?)?.toInt() ?? 0;
+        final sisa = (jmlPesan - jmlSudah).clamp(1, jmlPesan);
+        final brgMatch = _barang.where((x) => (x['id'] as num?)?.toInt() == bid);
+        final hargaJual = brgMatch.isNotEmpty
+            ? ((brgMatch.first['harga_jual'] as num?)?.toInt() ?? 10000)
+            : 10000;
+        _baris.add(_BarisTerima(
+          barangId: bid,
+          namaBarang: '${b['nama'] ?? (brgMatch.isNotEmpty ? brgMatch.first['nama'] : 'Barang #$bid')}',
+          satuan: '${b['satuan'] ?? 'strip'}',
+          nomorBatch: 'B${DateTime.now().year.toString().substring(2)}${bid.toString().padLeft(2, '0')}A',
+          tanggalKedaluwarsa: edDefault,
+          jumlah: sisa,
+          hargaBeli: (hargaJual * 0.7).round().clamp(500, hargaJual),
+        ));
+      }
+    });
   }
 
   Future<void> _muatSemua() async {
@@ -156,12 +198,27 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
         debugPrint('Gagal memuat status PKP di penerimaan: $e');
       }
 
+      List<Map<String, dynamic>> spAktif = [];
+      try {
+        final resSp = await k.kirim(() => k.dio.get('/surat-pesanan'));
+        final semuaSp = (resSp.data['data'] as List).cast<Map<String, dynamic>>();
+        spAktif = semuaSp.where((s) {
+          final st = '${s['status']}';
+          return st == 'ditandatangani' ||
+              st == 'disetujui' ||
+              st == 'dikirim' ||
+              st == 'dibagikan' ||
+              st == 'diterima_sebagian';
+        }).toList();
+      } catch (_) {}
+
       if (mounted) {
         setState(() {
           _pemasok = (resP.data['data'] as List).cast<Map<String, dynamic>>();
           _barang = (resB.data['data'] as List).cast<Map<String, dynamic>>();
           _fefoList = fefo;
           _riwayatPenerimaan = riwayat;
+          _daftarSpAktif = spAktif;
           _jumlahPengajuanMenunggu = menunggu;
           _apotekPkp = apotekPkp;
         });
@@ -654,8 +711,16 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
 
     final payload = {
       'pemasok_id': pid,
+      if (_dariSuratPesanan && _spTerpilih != null)
+        'surat_pesanan_id': (_spTerpilih!['id'] as num).toInt(),
       'nomor_faktur': _fakturCtrl.text.trim(),
       'tanggal_faktur': formatIsoTanggal(_tanggalFaktur),
+      'cara_bayar': _caraBayarFaktur,
+      if (_caraBayarFaktur == 'tempo')
+        'jatuh_tempo': formatIsoTanggal(_jatuhTempo),
+      if (_caraBayarFaktur == 'transfer' &&
+          _refTransferCtrl.text.trim().isNotEmpty)
+        'referensi_pembayaran': _refTransferCtrl.text.trim(),
       'waktu_perangkat': DateTime.now().toIso8601String(),
       'baris': _baris
           .map((b) => {
@@ -718,6 +783,8 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
           _hasilSaranPenataan = ((saved['saran_penataan'] as List?) ?? const [])
               .cast<Map<String, dynamic>>();
           _fakturCtrl.clear();
+          _refTransferCtrl.clear();
+          _spTerpilih = null;
           _baris.clear();
           _fotoPath = null;
           _fotoBytes = null;
@@ -725,6 +792,15 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
           _peringatanFaktur = null;
           _kunciIdempoten = const Uuid().v4();
         });
+        final labelBayar = switch (_caraBayarFaktur) {
+          'tunai' => 'Tunai (lunas dari Kas)',
+          'transfer' => 'Transfer (lunas dari Bank)',
+          _ => 'Tempo (dicatat ke Utang Usaha PBF)',
+        };
+        tampilkanBerhasil(
+          context,
+          'Penerimaan ${_hasilSimpanNomor ?? ''} tersimpan · Cara bayar: $labelBayar.',
+        );
         _muatSemua();
       }
     } on GalatApi catch (g) {
@@ -1828,6 +1904,61 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
                 children: [
                   Text('1. Info Faktur Pemasok',
                       style: TokenTipografi.subjudul),
+                  const SizedBox(height: TokenJarak.j2),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      ChoiceChip(
+                        label: const Text('Tanpa Surat Pesanan'),
+                        selected: !_dariSuratPesanan,
+                        selectedColor: AppColors.primaryTint,
+                        onSelected: (_) => setState(() {
+                          _dariSuratPesanan = false;
+                          _spTerpilih = null;
+                        }),
+                      ),
+                      ChoiceChip(
+                        label: Text(
+                            'Dari Surat Pesanan (${_daftarSpAktif.length})'),
+                        selected: _dariSuratPesanan,
+                        selectedColor: AppColors.primaryTint,
+                        onSelected: (_) =>
+                            setState(() => _dariSuratPesanan = true),
+                      ),
+                    ],
+                  ),
+                  if (_dariSuratPesanan) ...[
+                    const SizedBox(height: TokenJarak.j2),
+                    if (_daftarSpAktif.isEmpty)
+                      const PesanPos(
+                        jenis: JenisPesan.informasi,
+                        teks:
+                            'Belum ada Surat Pesanan yang sudah ditandatangani Apoteker. Buat SP dari menu Defekta lalu minta tanda tangan Apoteker.',
+                      )
+                    else
+                      DropdownButtonFormField<int>(
+                        initialValue: (_spTerpilih?['id'] as num?)?.toInt(),
+                        decoration: const InputDecoration(
+                          labelText: 'Pilih Surat Pesanan (SP)',
+                        ),
+                        items: _daftarSpAktif
+                            .map((s) => DropdownMenuItem<int>(
+                                  value: (s['id'] as num).toInt(),
+                                  child: Text(
+                                    '${s['nomor']} · ${s['pemasok_nama']}',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ))
+                            .toList(),
+                        onChanged: (id) {
+                          final cocok = _daftarSpAktif.where(
+                              (s) => (s['id'] as num).toInt() == id);
+                          _terapkanSuratPesanan(
+                              cocok.isNotEmpty ? cocok.first : null);
+                        },
+                      ),
+                  ],
                   const SizedBox(height: TokenJarak.j3),
                   PilihDariDaftar<Map<String, dynamic>>(
                     label: 'Pemasok (PBF)',
@@ -1874,8 +2005,62 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
                     label: 'Tanggal Faktur',
                     nilai: _tanggalFaktur,
                     tanggalMaks: DateTime.now(),
-                    onPilih: (dt) => setState(() => _tanggalFaktur = dt),
+                    onPilih: (dt) => setState(() {
+                      _tanggalFaktur = dt;
+                      _jatuhTempo = dt.add(const Duration(days: 30));
+                    }),
                   ),
+                  const SizedBox(height: TokenJarak.j3),
+                  Text(
+                    'Cara Pembayaran Faktur',
+                    style: TokenTipografi.tabel
+                        .copyWith(fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      ChoiceChip(
+                        label: const Text('Tempo (dibayar nanti)'),
+                        selected: _caraBayarFaktur == 'tempo',
+                        selectedColor: AppColors.primaryTint,
+                        onSelected: (_) =>
+                            setState(() => _caraBayarFaktur = 'tempo'),
+                      ),
+                      ChoiceChip(
+                        label: const Text('Tunai'),
+                        selected: _caraBayarFaktur == 'tunai',
+                        selectedColor: AppColors.primaryTint,
+                        onSelected: (_) =>
+                            setState(() => _caraBayarFaktur = 'tunai'),
+                      ),
+                      ChoiceChip(
+                        label: const Text('Transfer'),
+                        selected: _caraBayarFaktur == 'transfer',
+                        selectedColor: AppColors.primaryTint,
+                        onSelected: (_) =>
+                            setState(() => _caraBayarFaktur = 'transfer'),
+                      ),
+                    ],
+                  ),
+                  if (_caraBayarFaktur == 'tempo') ...[
+                    const SizedBox(height: TokenJarak.j2),
+                    PilihTanggal(
+                      label: 'Tanggal Jatuh Tempo (default +30 hari)',
+                      nilai: _jatuhTempo,
+                      tanggalMin: _tanggalFaktur,
+                      onPilih: (dt) => setState(() => _jatuhTempo = dt),
+                    ),
+                  ] else if (_caraBayarFaktur == 'transfer') ...[
+                    const SizedBox(height: TokenJarak.j2),
+                    IsianTeksPos(
+                      controller: _refTransferCtrl,
+                      label: 'Referensi / No. Bukti Transfer (Opsional)',
+                      placeholder: 'Contoh: TRF-BRI-20261216',
+                      maxLength: 80,
+                    ),
+                  ],
                 ],
               ),
             ),
