@@ -60,12 +60,11 @@ class _LayarFormBarangState extends ConsumerState<LayarFormBarang> {
   void initState() {
     super.initState();
     final b = widget.barangEdit;
-    final urutan = widget.daftarBarangAda.length + 1;
-    final kodeOtomatis = 'BRG-${urutan.toString().padLeft(4, '0')}';
 
     _namaCtrl = TextEditingController(text: b?['nama']?.toString() ?? '');
-    _kodeCtrl =
-        TextEditingController(text: b?['kode']?.toString() ?? kodeOtomatis);
+    _kodeCtrl = TextEditingController(
+      text: b?['kode']?.toString() ?? 'Dibuat otomatis saat disimpan',
+    );
     _barcodeCtrl = TextEditingController(text: b?['barcode']?.toString() ?? '');
     _hargaJualCtrl = TextEditingController(
       text: b?['harga_jual'] != null
@@ -172,7 +171,6 @@ class _LayarFormBarangState extends ConsumerState<LayarFormBarang> {
     try {
       final k = ref.read(klienApiProvider);
       final payload = <String, dynamic>{
-        if (!_adalahEdit) 'kode': _kodeCtrl.text.trim().toUpperCase(),
         'nama': rapikanTeks(_namaCtrl.text),
         if (_barcodeCtrl.text.trim().isNotEmpty)
           'barcode': _barcodeCtrl.text.trim(),
@@ -223,11 +221,10 @@ class _LayarFormBarangState extends ConsumerState<LayarFormBarang> {
   }
 
   void _resetBaru() {
-    final urutan = widget.daftarBarangAda.length + 2;
     setState(() {
       _hasilTersimpan = null;
       _namaCtrl.clear();
-      _kodeCtrl.text = 'BRG-${urutan.toString().padLeft(4, '0')}';
+      _kodeCtrl.text = 'Dibuat otomatis saat disimpan';
       _barcodeCtrl.clear();
       _hargaJualCtrl.clear();
       _hargaBeliRefCtrl.clear();
@@ -325,18 +322,11 @@ class _LayarFormBarangState extends ConsumerState<LayarFormBarang> {
                       ),
                     ],
                     const SizedBox(height: TokenJarak.j3),
-                    if (_adalahEdit)
-                      IsianTeksPos(
-                        controller: _kodeCtrl,
-                        label: 'Kode Barang',
-                        readOnly: true,
-                      )
-                    else
-                      IsianKode(
-                        controller: _kodeCtrl,
-                        label: 'Kode Barang *',
-                        placeholder: 'BRG-0001',
-                      ),
+                    IsianTeksPos(
+                      controller: _kodeCtrl,
+                      label: 'Kode Barang',
+                      readOnly: true,
+                    ),
                     const SizedBox(height: TokenJarak.j3),
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.end,

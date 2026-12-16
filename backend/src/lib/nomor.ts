@@ -29,3 +29,32 @@ export async function buatNomorDokumen(
   const urutan = res.rows[0]?.terakhir ?? 1;
   return `${kode}-${yyyymm}-${String(urutan).padStart(5, '0')}`;
 }
+
+/**
+ * Membangkitkan kode barang otomatis (BRG-0001, BRG-0002, ...) per apotek secara aman dari bentrok
+ * di dalam transaksi yang sama (menghindari duplikat walau barang dihapus/dinonaktifkan).
+ */
+export async function buatKodeBarangOtomatis(
+  client: pg.PoolClient,
+  apotekId: number | string,
+): Promise<string> {
+  const maxRes = await client.query<{ maks: string | null }>(
+    `SELECT MAX(SUBSTRING(kode FROM '^BRG-([0-9]+)$')::int)::text AS maks
+     FROM barang
+     WHERE apotek_id = $1 AND kode ~ '^BRG-[0-9]+$'`,
+    [apotekId],
+  );
+  const maksAda = Number(maxRes.rows[0]?.maks ?? 0);
+
+  const res = await client.query<{ terakhir: number }>(
+    `INSERT INTO urutan_nomor (apotek_id, jenis, periode, terakhir)
+     VALUES ($1, 'BRG', 'ALL', $2)
+     ON CONFLICT (apotek_id, jenis, periode)
+     DO UPDATE SET terakhir = GREATEST(urutan_nomor.terakhir, $3) + 1
+     RETURNING terakhir`,
+    [apotekId, maksAda + 1, maksAda],
+  );
+
+  const urutan = res.rows[0]?.terakhir ?? maksAda + 1;
+  return `BRG-${String(urutan).padStart(4, '0')}`;
+}

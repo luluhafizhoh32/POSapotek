@@ -4,6 +4,7 @@ import { catatAudit } from '../../lib/audit.js';
 import type { KonteksPengguna } from '../../lib/authMiddleware.js';
 import { GalatAplikasi } from '../../lib/galat.js';
 import { Jam } from '../../lib/jam.js';
+import { buatKodeBarangOtomatis } from '../../lib/nomor.js';
 import { keUangBulat } from '../../lib/uang.js';
 import { buatJurnalDiClient } from '../akuntansi/layanan.js';
 import {
@@ -33,7 +34,7 @@ export const skemaDaftarBarang = skemaPaginasi.extend({
 
 export const skemaBuatBarang = z
   .object({
-    kode: skemaKode,
+    kode: skemaKode.optional(),
     barcode: teksOpsional(100).optional(),
     nama: teksWajib(1, 150),
     kategori: z.enum(['generik', 'paten']),
@@ -237,6 +238,11 @@ export async function buatBarangLayanan(
       }
     }
 
+    const kodeFinal =
+      input.kode && input.kode.trim().length > 0
+        ? input.kode.trim().toUpperCase()
+        : await buatKodeBarangOtomatis(client, pengguna.apotekId);
+
     const res = await client.query<{ id: string }>(
       `INSERT INTO barang
         (apotek_id, kode, barcode, nama, kategori, golongan, satuan,
@@ -245,7 +251,7 @@ export async function buatBarangLayanan(
        RETURNING id`,
       [
         pengguna.apotekId,
-        input.kode,
+        kodeFinal,
         input.barcode ?? null,
         input.nama,
         input.kategori,

@@ -157,7 +157,9 @@ Map<String, dynamic> validasiPayloadPenjualan(Map<String, dynamic> body) {
 Map<String, dynamic> validasiPayloadBarang(Map<String, dynamic> body) {
   final kode = (body['kode']?.toString() ?? '').trim().toUpperCase();
   final nama = (body['nama']?.toString() ?? '').trim();
-  if (kode.length < 2) throw const GalatValidasiLokal('Kode barang minimal 2 karakter.');
+  if (kode.isNotEmpty && kode.length < 2) {
+    throw const GalatValidasiLokal('Kode barang minimal 2 karakter (atau kosongkan agar dibuat otomatis).');
+  }
   if (nama.length < 2) throw const GalatValidasiLokal('Nama barang minimal 2 karakter.');
   final kategori = (body['kategori']?.toString() ?? 'generik').toLowerCase();
   if (!_kategoriValid.contains(kategori)) {

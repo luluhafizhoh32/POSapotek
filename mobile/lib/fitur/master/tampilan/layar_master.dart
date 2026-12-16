@@ -49,7 +49,7 @@ class _LayarMasterBarangState extends ConsumerState<LayarMasterBarang> {
 
   Future<void> _tambahBarang() async {
     final formKey = GlobalKey<FormState>();
-    final kodeCtrl = TextEditingController();
+    final kodeCtrl = TextEditingController(text: 'Dibuat otomatis saat disimpan');
     final namaCtrl = TextEditingController();
     final barcodeCtrl = TextEditingController();
     final hargaCtrl = TextEditingController();
@@ -73,10 +73,10 @@ class _LayarMasterBarangState extends ConsumerState<LayarMasterBarang> {
                 children: [
                   if (errMsg != null)
                     PesanPos(jenis: JenisPesan.bahaya, teks: errMsg!),
-                  IsianKode(
+                  IsianTeksPos(
                     controller: kodeCtrl,
                     label: 'Kode Barang',
-                    placeholder: 'Contoh: PCT500',
+                    readOnly: true,
                   ),
                   const SizedBox(height: TokenJarak.j2),
                   IsianTeksPos(
@@ -177,9 +177,8 @@ class _LayarMasterBarangState extends ConsumerState<LayarMasterBarang> {
             }
             try {
               final k = ref.read(klienApiProvider);
-              await k.kirim(
+              final res = await k.kirim(
                 () => k.dio.post('/barang', data: {
-                  'kode': kodeCtrl.text.trim().toUpperCase(),
                   'nama': rapikanTeks(namaCtrl.text),
                   if (barcodeCtrl.text.trim().isNotEmpty)
                     'barcode': barcodeCtrl.text.trim(),
@@ -190,7 +189,16 @@ class _LayarMasterBarangState extends ConsumerState<LayarMasterBarang> {
                   'stok_minimum': int.tryParse(minCtrl.text.trim()) ?? 10,
                 }),
               );
-              if (mounted) Navigator.pop(context);
+              final kodeBaru = (res.data['data'] as Map?)?['kode']?.toString() ?? '';
+              if (mounted) {
+                Navigator.pop(context);
+                tampilkanBerhasil(
+                  context,
+                  kodeBaru.isNotEmpty
+                      ? 'Barang berhasil disimpan (Kode: $kodeBaru).'
+                      : 'Barang berhasil disimpan.',
+                );
+              }
               await _muat();
             } on GalatApi catch (g) {
               errMsg = g.pesan;
@@ -384,7 +392,7 @@ class _LayarMasterPemasokState extends ConsumerState<LayarMasterPemasok> {
 
   Future<void> _tambahPemasok() async {
     final formKey = GlobalKey<FormState>();
-    final kodeCtrl = TextEditingController();
+    final kodeCtrl = TextEditingController(text: 'Dibuat otomatis saat disimpan');
     final namaCtrl = TextEditingController();
     final telpCtrl = TextEditingController();
     final alamatCtrl = TextEditingController();

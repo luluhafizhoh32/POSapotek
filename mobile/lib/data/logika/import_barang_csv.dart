@@ -35,7 +35,7 @@ class BarisImportBarangCsv {
   bool get valid => galat.isEmpty;
 
   Map<String, dynamic> kePayloadBarang() => {
-        'kode': kode,
+        if (kode.isNotEmpty) 'kode': kode,
         'nama': nama,
         if (barcode != null && barcode!.isNotEmpty) 'barcode': barcode,
         'kategori': kategori,
@@ -132,10 +132,12 @@ List<BarisImportBarangCsv> parseDanValidasiCsvBarang(String csvMentah) {
 
     final galat = <String>[];
     if (nama.length < 2) galat.add('Nama minimal 2 karakter');
-    if (kode.length < 2) {
-      galat.add('Kode barang wajib diisi');
-    } else if (!kodeTerpakai.add(kode)) {
-      galat.add('Kode duplikat di dalam CSV');
+    if (kode.isNotEmpty) {
+      if (kode.length < 2) {
+        galat.add('Kode barang minimal 2 karakter (atau kosongkan agar dibuat otomatis)');
+      } else if (!kodeTerpakai.add(kode)) {
+        galat.add('Kode duplikat di dalam CSV');
+      }
     }
     if (!_kategoriValid.contains(kategori)) {
       galat.add('Kategori harus generik atau paten');

@@ -865,14 +865,16 @@ class AdapterLokalPos implements HttpClientAdapter {
   }
 
   Future<ResponseBody> _handleBuatBarang(int apotekId, int userId, Map<String, dynamic> body) async {
-    final kode = '${body['kode']}'.trim().toUpperCase();
+    final kodeInput = (body['kode']?.toString() ?? '').trim().toUpperCase();
     final barcode = body['barcode']?.toString().trim();
-    final cekKode = await db.customSelect(
-      'SELECT id FROM barang WHERE apotek_id = ? AND UPPER(kode) = ?',
-      variables: [Variable.withInt(apotekId), Variable.withString(kode)],
-    ).get();
-    if (cekKode.isNotEmpty) {
-      return _galat(409, 'DUPLIKAT', 'Kode barang $kode sudah terdaftar.');
+    if (kodeInput.isNotEmpty) {
+      final cekKode = await db.customSelect(
+        'SELECT id FROM barang WHERE apotek_id = ? AND UPPER(kode) = ?',
+        variables: [Variable.withInt(apotekId), Variable.withString(kodeInput)],
+      ).get();
+      if (cekKode.isNotEmpty) {
+        return _galat(409, 'DUPLIKAT', 'Kode barang $kodeInput sudah terdaftar.');
+      }
     }
     if (barcode != null && barcode.isNotEmpty) {
       final cekBc = await db.customSelect(
@@ -888,8 +890,12 @@ class AdapterLokalPos implements HttpClientAdapter {
         ? Map<String, dynamic>.from(body['stok_awal'] as Map)
         : null;
     int stokTotal = 0;
+    late String kode;
 
     final id = await db.transaction(() async {
+      kode = kodeInput.isNotEmpty
+          ? kodeInput
+          : await db.buatKodeBarangOtomatis(apotekId);
       final brgId = await db.customInsert(
         '''INSERT INTO barang (uuid, apotek_id, kode, barcode, nama, kategori, golongan, satuan, harga_jual, stok_minimum)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
