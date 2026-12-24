@@ -100,7 +100,7 @@ describe('Modul AI PharmaPOS (Cek Interaksi & AI Insight)', () => {
     expect(data.analisis_abc).toBeUndefined();
   });
 
-  it('POST/GET/tebus /api/v1/resep-terverifikasi menyimpan resep dari APA ke antrean Kasir POS lalu menandai ditebus', async () => {
+  it('POST/GET /api/v1/resep-terverifikasi menyimpan resep dari APA ke antrean Kasir POS, dan resep tidak dapat ditandai ditebus tanpa penjualan', async () => {
     const buat = await app.inject({
       method: 'POST',
       url: '/api/v1/resep-terverifikasi',
@@ -133,15 +133,14 @@ describe('Modul AI PharmaPOS (Cek Interaksi & AI Insight)', () => {
       headers: { authorization: `Bearer ${tokenPemilik}` },
       payload: {},
     });
-    expect(tebus.statusCode).toBe(200);
-    expect(tebus.json().data.status).toBe('ditebus');
+    expect(tebus.statusCode).toBe(404);
 
     const antreanSetelah = await app.inject({
       method: 'GET',
       url: '/api/v1/resep-terverifikasi?status=siap_ditebus',
       headers: { authorization: `Bearer ${tokenPemilik}` },
     });
-    expect(antreanSetelah.json().data.some((r: { id: number }) => r.id === created.id)).toBe(false);
+    expect(antreanSetelah.json().data.some((r: { id: number }) => r.id === created.id)).toBe(true);
   });
 
   it('POST /api/v1/resep-terverifikasi/tolak hanya untuk peran apa, wajib alasan >= 10 karakter, tidak muncul di antrean kasir', async () => {

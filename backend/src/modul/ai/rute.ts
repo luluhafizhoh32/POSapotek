@@ -498,14 +498,6 @@ PERTANYAAN (${u.peran}): ${pertanyaan}`;
     },
   );
 
-  const skemaIdResepParam = z.object({ id: z.coerce.number().int().positive() });
-
-  const skemaTebusResep = z
-    .object({
-      penjualan_id: z.number().int().positive().optional().nullable(),
-    })
-    .optional();
-
   app.post(
     '/resep-terverifikasi',
     { preHandler: [autentikasi, izinkanPeran(['apa'])] },
@@ -835,59 +827,6 @@ PERTANYAAN (${u.peran}): ${pertanyaan}`;
           ditebus_pada: r.ditebus_pada ? Jam.keIsoWib(r.ditebus_pada) : null,
           ditolak_pada: r.ditolak_pada ? Jam.keIsoWib(r.ditolak_pada) : null,
         }));
-      });
-
-      return reply.status(200).send({ data });
-    },
-  );
-
-  app.post(
-    '/resep-terverifikasi/:id/tebus',
-    { preHandler: [autentikasi, izinkanPeran(['kasir', 'apa', 'pemilik'])] },
-    async (request, reply) => {
-      const { id } = validasiZod(skemaIdResepParam, request.params);
-      const body = validasiZod(skemaTebusResep, request.body ?? {});
-      const u = request.pengguna!;
-      const waktuIso = Jam.sekarang().toISO()!;
-
-      const data = await withApotek(u.apotekId, async (client) => {
-        const cur = await client.query<{ id: string; nomor_resep: string; status: string }>(
-          `SELECT id, nomor_resep, status FROM resep_terverifikasi WHERE id = $1 FOR UPDATE`,
-          [id],
-        );
-        const row = cur.rows[0];
-        if (!row) throw new GalatAplikasi('TIDAK_DITEMUKAN');
-        if (row.status !== 'siap_ditebus') {
-          throw new GalatAplikasi('STATUS_TIDAK_VALID');
-        }
-
-        await client.query(
-          `UPDATE resep_terverifikasi
-           SET status = 'ditebus', penjualan_id = $1, ditebus_pada = $2
-           WHERE id = $3`,
-          [body?.penjualan_id ?? null, waktuIso, id],
-        );
-
-        await catatAudit(client, {
-          apotekId: u.apotekId,
-          penggunaId: u.id,
-          aksi: 'resep.tebus',
-          entitas: 'resep_terverifikasi',
-          entitasId: id,
-          hasil: 'berhasil',
-          detail: {
-            nomor_resep: row.nomor_resep,
-            penjualan_id: body?.penjualan_id ?? null,
-          },
-        });
-
-        return {
-          id,
-          nomor_resep: row.nomor_resep,
-          status: 'ditebus',
-          penjualan_id: body?.penjualan_id ?? null,
-          ditebus_pada: Jam.keIsoWib(Jam.sekarang()),
-        };
       });
 
       return reply.status(200).send({ data });
