@@ -33,6 +33,7 @@ export const skemaPeriksaBaris = z
     nomor_batch: teksWajib(1, 60),
     tanggal_kedaluwarsa: skemaTanggal,
     harga_beli: skemaUang,
+    pemasok_id: z.number().int().positive().optional(),
   })
   .strict();
 
@@ -105,6 +106,33 @@ export async function cekFakturLayanan(
   });
 }
 
+// Apotek non-PKP yang membeli dari pemasok PKP: PPN menjadi bagian harga perolehan batch.
+async function ambilAturanPpnBeli(
+  client: import('pg').PoolClient,
+  apotekId: number,
+  pemasokId: number,
+  tanggal: string,
+) {
+  const apotekRes = await client.query<{ status_pkp: boolean }>(
+    `SELECT status_pkp FROM pengaturan_apotek WHERE apotek_id = $1`,
+    [apotekId],
+  );
+  const pemasokRes = await client.query<{ status_pkp: boolean }>(
+    `SELECT COALESCE(status_pkp, TRUE) AS status_pkp FROM pemasok WHERE id = $1`,
+    [pemasokId],
+  );
+  const apotekPkp = Boolean(apotekRes.rows[0]?.status_pkp);
+  const pemasokPkp = pemasokRes.rows[0]?.status_pkp !== false;
+  const tarifPpnAktif = await ambilTarifAktifDiClient(client, 'ppn', tanggal);
+  const tarifPpn = tarifPpnAktif.tarif_persen;
+  const dppPembilang = tarifPpnAktif.dpp_pembilang ?? 1;
+  const dppPenyebut = tarifPpnAktif.dpp_penyebut ?? 1;
+  const tarifEfektif = (tarifPpn / 100) * (dppPembilang / dppPenyebut);
+  const hargaPerolehan = (hargaBeli: number): number =>
+    !apotekPkp && pemasokPkp ? Math.round(hargaBeli * (1 + tarifEfektif)) : hargaBeli;
+  return { apotekPkp, pemasokPkp, tarifPpnAktif, tarifPpn, dppPembilang, dppPenyebut, hargaPerolehan };
+}
+
 export async function periksaBarisPenerimaanLayanan(
   apotekId: number,
   input: z.infer<typeof skemaPeriksaBaris>,
@@ -131,8 +159,12 @@ export async function periksaBarisPenerimaanLayanan(
 
     const tglExp = Jam.keTanggalWib(b.tanggal_kedaluwarsa);
     const hargaBeli = keUangBulat(b.harga_beli);
-    const dapatDigabung =
-      tglExp === input.tanggal_kedaluwarsa && hargaBeli === input.harga_beli;
+    const hargaMasuk = input.pemasok_id
+      ? (await ambilAturanPpnBeli(client, apotekId, input.pemasok_id, hariIni)).hargaPerolehan(
+          input.harga_beli,
+        )
+      : input.harga_beli;
+    const dapatDigabung = tglExp === input.tanggal_kedaluwarsa && hargaBeli === hargaMasuk;
 
     return {
       tanggal_lewat: tanggalLewat,
@@ -322,6 +354,9 @@ export async function simpanPenerimaanLayanan(
 
       // 3-4. Cek barang aktif dan batch
       let total = 0;
+      const { apotekPkp, pemasokPkp, tarifPpnAktif, tarifPpn, dppPembilang, dppPenyebut, hargaPerolehan } =
+        await ambilAturanPpnBeli(client, pengguna.apotekId, input.pemasok_id, hariIni);
+
       const batchHasil: Array<{
         barangId: number;
         batchId: number;
@@ -374,7 +409,7 @@ export async function simpanPenerimaanLayanan(
               },
             });
           }
-          if (exExp !== b.tanggal_kedaluwarsa || exHarga !== b.harga_beli) {
+          if (exExp !== b.tanggal_kedaluwarsa || exHarga !== hargaPerolehan(b.harga_beli)) {
             throw new GalatAplikasi('BATCH_BEDA_DATA', { indeks: i });
           }
           batchId = Number(ex.id);
@@ -393,7 +428,7 @@ export async function simpanPenerimaanLayanan(
               b.barang_id,
               b.nomor_batch,
               b.tanggal_kedaluwarsa,
-              b.harga_beli,
+              hargaPerolehan(b.harga_beli),
               b.jumlah,
               sekarang.toISO(),
             ],
@@ -420,24 +455,6 @@ export async function simpanPenerimaanLayanan(
         });
       }
 
-      const pajakRes = await client.query<{
-        status_pkp: boolean;
-      }>(
-        `SELECT status_pkp FROM pengaturan_apotek WHERE apotek_id = $1`,
-        [pengguna.apotekId],
-      );
-      const pajakCfg = pajakRes.rows[0];
-      const pmkPkpRes = await client.query<{ status_pkp: boolean }>(
-        `SELECT COALESCE(status_pkp, TRUE) AS status_pkp FROM pemasok WHERE id = $1`,
-        [input.pemasok_id],
-      );
-      const pemasokPkp = pmkPkpRes.rows[0]?.status_pkp !== false;
-      const apotekPkp = Boolean(pajakCfg?.status_pkp);
-      const tarifPpnAktif = await ambilTarifAktifDiClient(client, 'ppn', hariIni);
-      const tarifPpn = tarifPpnAktif.tarif_persen;
-      const dppPembilang = tarifPpnAktif.dpp_pembilang ?? 1;
-      const dppPenyebut = tarifPpnAktif.dpp_penyebut ?? 1;
-      const tarifEfektif = (tarifPpn / 100) * (dppPembilang / dppPenyebut);
 
       const rincianBeli = hitungPpnPembelian({
         subtotalSebelumPpn: total,
@@ -450,17 +467,6 @@ export async function simpanPenerimaanLayanan(
       const nilaiPersediaan = rincianBeli.nilai_persediaan;
       const ppnMasukan = rincianBeli.ppn_masukan_dikreditkan;
       const totalFaktur = rincianBeli.total_faktur;
-
-      // Jika apotek Non-PKP membeli dari pemasok PKP, kapitalisasi PPN ke harga_beli batch (dasar HPP FEFO)
-      if (rincianBeli.dikapitalisasi_ke_persediaan) {
-        for (const bh of batchHasil) {
-          const hargaKapitalisasi = Math.round(bh.hargaBeli * (1 + tarifEfektif));
-          await client.query(`UPDATE batch_barang SET harga_beli = $1 WHERE id = $2`, [
-            hargaKapitalisasi,
-            bh.batchId,
-          ]);
-        }
-      }
 
       // 5. Insert penerimaan_barang, baris_penerimaan, mutasi_stok, jurnal, audit
       const nomor = await buatNomorDokumen(client, pengguna.apotekId, 'PB', hariIni);
@@ -549,14 +555,23 @@ export async function simpanPenerimaanLayanan(
       }
 
       const petaAkun = await ambilPetaAkun(client);
+      const nilaiBatch = batchHasil.reduce((n, b) => n + b.jumlah * hargaPerolehan(b.hargaBeli), 0);
+      const selisih = nilaiBatch - nilaiPersediaan;
       const barisJurnalBeli = [
-        { akunId: petaAkun.get('1140')!.id, debit: nilaiPersediaan, kredit: 0 },
+        { akunId: petaAkun.get('1140')!.id, debit: nilaiBatch, kredit: 0 },
       ];
       if (ppnMasukan > 0) {
         barisJurnalBeli.push({ akunId: petaAkun.get('1150')!.id, debit: ppnMasukan, kredit: 0 });
       }
       const kodeAkunKredit = caraBayar === 'tunai' ? '1110' : caraBayar === 'transfer' ? '1120' : '2110';
       barisJurnalBeli.push({ akunId: petaAkun.get(kodeAkunKredit)!.id, debit: 0, kredit: totalFaktur });
+      if (selisih !== 0) {
+        barisJurnalBeli.push({
+          akunId: petaAkun.get('5120')!.id,
+          debit: Math.max(0, -selisih),
+          kredit: Math.max(0, selisih),
+        });
+      }
 
       await buatJurnalDiClient(client, {
         apotekId: pengguna.apotekId,
