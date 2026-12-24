@@ -295,5 +295,134 @@ void main() {
       final batchADiOp = opList.firstWhere((x) => x['nomor_batch'] == 'AMX-A');
       expect(batchADiOp['perlu_cek_opname'], isTrue);
     });
+
+    test('KF-104: batch kedaluwarsa hari ini ditolak (termasuk batch_dipilih_id), masuk sudah_kedaluwarsa, sedangkan ED besok masih dijual', () async {
+      final db = MesinLokalDb.memori();
+      addTearDown(db.close);
+
+      final apotekId = await db.setupApotekLokal(
+        namaApotek: 'Apotek Uji Batas ED',
+        ownerUsername: 'pemilik1',
+        ownerNama: 'Pemilik',
+        ownerSandi: 'Demo12345',
+      );
+      await db.pastikanAkunDemoTersedia(apotekId);
+
+      final waktu = DateTime(2026, 10, 10, 9, 0);
+      final adapter = AdapterLokalPos(db, jam: () => waktu);
+
+      Future<Dio> login(String u) async {
+        final d = Dio(BaseOptions(
+          baseUrl: 'http://lokal/api/v1',
+          validateStatus: (_) => true,
+        ))..httpClientAdapter = adapter;
+        final res = await d.post('/auth/masuk', data: {'username': u, 'kata_sandi': 'Demo12345'});
+        expect(res.statusCode, 200);
+        d.options.headers['Authorization'] = 'Bearer ${res.data['data']['token_akses']}';
+        return d;
+      }
+
+      final dioGudang = await login('gudang1');
+      final dioKasir = await login('kasir1');
+
+      final brgRes = await dioGudang.post('/barang', data: {
+        'nama': 'Paracetamol Batas ED',
+        'kategori': 'generik',
+        'golongan': 'bebas',
+        'satuan': 'strip',
+        'harga_jual': 6000,
+        'stok_minimum': 2,
+      });
+      expect(brgRes.statusCode, 201);
+      final brgId = (brgRes.data['data']['id'] as num).toInt();
+
+      // Batch ED hari ini (2026-10-10) dan batch ED besok (2026-10-11)
+      await db.buatBatchDenganMutasi(
+        apotekId: apotekId,
+        barangId: brgId,
+        nomorBatch: 'ED-HARI-INI',
+        tanggalKedaluwarsa: '2026-10-10',
+        hargaBeli: 4000,
+        stokAwal: 10,
+        jenis: 'saldo_awal',
+        waktuIso: waktu.toIso8601String(),
+      );
+      await db.buatBatchDenganMutasi(
+        apotekId: apotekId,
+        barangId: brgId,
+        nomorBatch: 'ED-BESOK',
+        tanggalKedaluwarsa: '2026-10-11',
+        hargaBeli: 4000,
+        stokAwal: 10,
+        jenis: 'saldo_awal',
+        waktuIso: waktu.toIso8601String(),
+      );
+
+      final idHariIni = (await db.customSelect(
+        "SELECT id FROM batch_barang WHERE nomor_batch = 'ED-HARI-INI'",
+      ).get())
+          .first
+          .read<int>('id');
+
+      // 1a. Penjualan 15 strip gagal (hanya 10 dari ED-BESOK yang layak jual; ED-HARI-INI tidak dihitung)
+      final resLebih = await dioKasir.post('/penjualan', data: {
+        'cara_bayar': 'tunai',
+        'uang_diterima': 100000,
+        'baris': [
+          {'barang_id': brgId, 'jumlah': 15},
+        ],
+      });
+      expect(resLebih.statusCode, 400);
+      expect(resLebih.data['galat']['kode'], 'VALIDASI_GAGAL');
+
+      // 1b. Penjualan langsung memilih batch ED hari ini lewat batch_dipilih_id -> ditolak BATCH_KEDALUWARSA
+      final resPilihEdHariIni = await dioKasir.post('/penjualan', data: {
+        'cara_bayar': 'tunai',
+        'uang_diterima': 20000,
+        'baris': [
+          {
+            'barang_id': brgId,
+            'jumlah': 2,
+            'batch_dipilih_id': idHariIni,
+            'alasan_bukan_fefo': 'Coba jual batch ED hari ini',
+          },
+        ],
+      });
+      expect(resPilihEdHariIni.statusCode, 422);
+      expect(resPilihEdHariIni.data['galat']['kode'], 'BATCH_KEDALUWARSA');
+
+      // 2. GET /near-expired: ED-HARI-INI masuk sudah_kedaluwarsa, BUKAN mendekati
+      final resNear = await dioGudang.get('/near-expired');
+      expect(resNear.statusCode, 200);
+      final nearData = resNear.data['data'] as Map<String, dynamic>;
+      final sudahEd = (nearData['sudah_kedaluwarsa'] as List).cast<Map<String, dynamic>>();
+      final mendekati = (nearData['mendekati'] as List).cast<Map<String, dynamic>>();
+      expect(sudahEd.any((b) => b['nomor_batch'] == 'ED-HARI-INI'), isTrue);
+      expect(mendekati.any((b) => b['nomor_batch'] == 'ED-HARI-INI'), isFalse);
+      expect(mendekati.any((b) => b['nomor_batch'] == 'ED-BESOK'), isTrue);
+
+      // 3. Batch ED besok (2026-10-11) masih dapat dijual
+      final resJualBesok = await dioKasir.post('/penjualan', data: {
+        'cara_bayar': 'tunai',
+        'uang_diterima': 50000,
+        'baris': [
+          {'barang_id': brgId, 'jumlah': 5},
+        ],
+      });
+      expect(resJualBesok.statusCode, 201);
+
+      final stokHariIni = (await db.customSelect(
+        "SELECT stok FROM batch_barang WHERE nomor_batch = 'ED-HARI-INI'",
+      ).get())
+          .first
+          .read<int>('stok');
+      final stokBesok = (await db.customSelect(
+        "SELECT stok FROM batch_barang WHERE nomor_batch = 'ED-BESOK'",
+      ).get())
+          .first
+          .read<int>('stok');
+      expect(stokHariIni, 10);
+      expect(stokBesok, 5);
+    });
   });
 }

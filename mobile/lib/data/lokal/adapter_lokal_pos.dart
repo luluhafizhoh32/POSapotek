@@ -1118,7 +1118,8 @@ class AdapterLokalPos implements HttpClientAdapter {
   }
 
   Future<ResponseBody> _handleBatchFefo(int apotekId) async {
-    final hariIni = _sekarang();
+    final skrg = _sekarang();
+    final hariIni = DateTime(skrg.year, skrg.month, skrg.day);
     final rows = await db.customSelect(
       '''SELECT bb.id AS batch_id, bb.barang_id, b.kode, b.nama, b.satuan, b.golongan, b.lokasi_rak,
                 bb.nomor_batch, bb.tanggal_kedaluwarsa, bb.stok, bb.harga_beli, bb.perlu_cek_opname
