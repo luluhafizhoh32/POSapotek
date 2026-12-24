@@ -7,7 +7,7 @@ import { autentikasi, izinkanPeran } from '../../lib/authMiddleware.js';
 import { GalatAplikasi } from '../../lib/galat.js';
 import { validasiZod } from '../../lib/validasi.js';
 
-const skemaBarisTabel = z.array(z.record(z.unknown())).default([]);
+const skemaBarisTabel = z.array(z.record(z.string(), z.unknown())).default([]);
 
 const skemaTabelImpor = z.object({
   apotek: skemaBarisTabel,

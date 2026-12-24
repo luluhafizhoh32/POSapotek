@@ -389,7 +389,7 @@ PERTANYAAN (${u.peran}): ${pertanyaan}`;
       )
       .min(1)
       .max(30),
-    peringatan_ai: z.array(z.record(z.unknown())).optional().default([]),
+    peringatan_ai: z.array(z.record(z.string(), z.unknown())).optional().default([]),
     catatan_klinis: z.string().trim().max(1000).optional().nullable(),
   });
 
@@ -415,7 +415,7 @@ PERTANYAAN (${u.peran}): ${pertanyaan}`;
       )
       .optional()
       .default([]),
-    peringatan_ai: z.array(z.record(z.unknown())).optional().default([]),
+    peringatan_ai: z.array(z.record(z.string(), z.unknown())).optional().default([]),
     catatan_klinis: z.string().trim().max(1000).optional().nullable(),
     alasan_penolakan: zAlasan,
   });

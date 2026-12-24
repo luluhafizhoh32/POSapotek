@@ -18,13 +18,13 @@ export const zNama = z
   });
 
 export const zUsia = z
-  .number({ invalid_type_error: 'Usia harus berupa angka.' })
+  .number({ error: 'Usia harus berupa angka.' })
   .int('Usia harus bilangan bulat.')
   .min(0, 'Usia minimal 0.')
   .max(120, 'Usia maksimal 120 tahun.');
 
 export const zSatuanUsia = z.enum(['tahun', 'bulan'], {
-  errorMap: () => ({ message: "Satuan usia harus 'tahun' atau 'bulan'." }),
+  error: "Satuan usia harus 'tahun' atau 'bulan'.",
 });
 
 export const zTelepon = z
@@ -87,25 +87,25 @@ export const zNamaBarang = z
   });
 
 export const zJumlah = z
-  .number({ invalid_type_error: 'Jumlah harus berupa angka.' })
+  .number({ error: 'Jumlah harus berupa angka.' })
   .int('Jumlah harus bilangan bulat.')
   .min(1, 'Jumlah minimal 1.')
   .max(99_999, 'Jumlah maksimal 99.999.');
 
 export const zJumlahOpname = z
-  .number({ invalid_type_error: 'Jumlah fisik harus berupa angka.' })
+  .number({ error: 'Jumlah fisik harus berupa angka.' })
   .int('Jumlah fisik harus bilangan bulat.')
   .min(0, 'Jumlah fisik minimal 0.')
   .max(99_999, 'Jumlah fisik maksimal 99.999.');
 
 export const zRupiah = z
-  .number({ invalid_type_error: 'Nominal harus berupa angka.' })
+  .number({ error: 'Nominal harus berupa angka.' })
   .int('Nominal harus bilangan bulat tanpa desimal.')
   .min(1, 'Nominal minimal Rp1.')
   .max(999_999_999, 'Nominal maksimal Rp999.999.999.');
 
 export const zRupiahBolehNol = z
-  .number({ invalid_type_error: 'Nominal harus berupa angka.' })
+  .number({ error: 'Nominal harus berupa angka.' })
   .int('Nominal harus bilangan bulat tanpa desimal.')
   .min(0, 'Nominal tidak boleh negatif.')
   .max(999_999_999, 'Nominal maksimal Rp999.999.999.');
