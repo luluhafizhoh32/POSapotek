@@ -78,7 +78,7 @@ describe('Skenario Akuntansi Menyeluruh (Bagian 12.2)', () => {
         method: 'POST',
         url: '/api/v1/pemasok',
         headers: { authorization: `Bearer ${tokenP}` },
-        payload: { kode: 'PBF1', nama: 'PBF Satu' },
+        payload: { kode: 'PBF1', nama: 'PBF Satu', status_pkp: false },
       })
     ).json().data.id as number;
 

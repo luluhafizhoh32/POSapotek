@@ -108,9 +108,9 @@ export async function buatPemasokLayanan(
 ) {
   const row = await withApotek(pengguna.apotekId, async (client) => {
     const res = await client.query<BarisPemasok>(
-      `INSERT INTO pemasok (apotek_id, kode, nama, nama_kontak, telepon, alamat, dibuat_pada)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
-       RETURNING id, kode, nama, nama_kontak, telepon, alamat, aktif, dibuat_pada`,
+      `INSERT INTO pemasok (apotek_id, kode, nama, nama_kontak, telepon, alamat, dibuat_pada, status_pkp)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       RETURNING id, kode, nama, nama_kontak, telepon, alamat, status_pkp, aktif, dibuat_pada`,
       [
         pengguna.apotekId,
         input.kode,
@@ -119,6 +119,7 @@ export async function buatPemasokLayanan(
         input.telepon ?? null,
         input.alamat ?? null,
         Jam.sekarang().toISO(),
+        input.status_pkp ?? true,
       ],
     );
     const inserted = res.rows[0]!;
@@ -140,7 +141,7 @@ export async function buatPemasokLayanan(
 export async function ambilPemasokLayanan(apotekId: number, id: number) {
   return withApotek(apotekId, async (client) => {
     const res = await client.query<BarisPemasok>(
-      `SELECT id, kode, nama, nama_kontak, telepon, alamat, aktif, dibuat_pada
+      `SELECT id, kode, nama, nama_kontak, telepon, alamat, status_pkp, aktif, dibuat_pada
        FROM pemasok WHERE id = $1`,
       [id],
     );
@@ -158,15 +159,17 @@ export async function ubahPemasokLayanan(
   const row = await withApotek(pengguna.apotekId, async (client) => {
     const res = await client.query<BarisPemasok>(
       `UPDATE pemasok
-       SET nama = $1, nama_kontak = $2, telepon = $3, alamat = $4
+       SET nama = $1, nama_kontak = $2, telepon = $3, alamat = $4,
+           status_pkp = COALESCE($6, status_pkp)
        WHERE id = $5
-       RETURNING id, kode, nama, nama_kontak, telepon, alamat, aktif, dibuat_pada`,
+       RETURNING id, kode, nama, nama_kontak, telepon, alamat, status_pkp, aktif, dibuat_pada`,
       [
         input.nama,
         input.nama_kontak ?? null,
         input.telepon ?? null,
         input.alamat ?? null,
         id,
+        input.status_pkp ?? null,
       ],
     );
     const updated = res.rows[0];
@@ -193,7 +196,7 @@ export async function setAktifPemasokLayanan(
   const row = await withApotek(pengguna.apotekId, async (client) => {
     const res = await client.query<BarisPemasok>(
       `UPDATE pemasok SET aktif = $1 WHERE id = $2
-       RETURNING id, kode, nama, nama_kontak, telepon, alamat, aktif, dibuat_pada`,
+       RETURNING id, kode, nama, nama_kontak, telepon, alamat, status_pkp, aktif, dibuat_pada`,
       [aktif, id],
     );
     const updated = res.rows[0];

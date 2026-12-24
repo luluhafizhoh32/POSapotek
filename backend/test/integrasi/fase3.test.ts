@@ -110,7 +110,7 @@ describe('Fase 3: Pembayaran Nontunai, Penjualan (FEFO), dan Penerimaan Barang',
       method: 'POST',
       url: '/api/v1/pemasok',
       headers: { authorization: `Bearer ${tokenGudang}` },
-      payload: { kode: 'PBF1', nama: 'PT PBF Satu' },
+      payload: { kode: 'PBF1', nama: 'PT PBF Satu', status_pkp: false },
     });
     const pbfId = pbfRes.json().data.id as number;
 

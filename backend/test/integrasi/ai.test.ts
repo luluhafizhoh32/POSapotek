@@ -7,6 +7,7 @@ import { buatApotekDenganPemilik } from '../../src/cli/apotekBuat.js';
 describe('Modul AI PharmaPOS (Cek Interaksi & AI Insight)', () => {
   let app: FastifyInstance;
   let tokenPemilik = '';
+  let tokenApa = '';
 
   beforeAll(async () => {
     app = await bangunServer();
@@ -30,6 +31,34 @@ describe('Modul AI PharmaPOS (Cek Interaksi & AI Insight)', () => {
     });
     expect(resMasuk.statusCode).toBe(200);
     tokenPemilik = resMasuk.json().data.token_akses as string;
+
+    const apaUsername = `apa_${Date.now().toString().slice(-6)}`;
+    // Buat akun APA
+    const buatApa = await app.inject({
+      method: 'POST',
+      url: '/api/v1/pengguna',
+      headers: { authorization: `Bearer ${tokenPemilik}` },
+      payload: { username: apaUsername, nama_lengkap: 'APA AI', peran: 'apa', kata_sandi_awal: 'Rahasia123' },
+    });
+    expect(buatApa.statusCode).toBe(201);
+    const m1 = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/masuk',
+      payload: { username: apaUsername, kata_sandi: 'Rahasia123' },
+    });
+    const t1 = m1.json().data.token_akses as string;
+    await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/ganti-sandi',
+      headers: { authorization: `Bearer ${t1}` },
+      payload: { kata_sandi_lama: 'Rahasia123', kata_sandi_baru: 'SandiBaru1' },
+    });
+    const m2 = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/masuk',
+      payload: { username: apaUsername, kata_sandi: 'SandiBaru1' },
+    });
+    tokenApa = m2.json().data.token_akses as string;
   });
 
   afterAll(async () => {
@@ -75,7 +104,7 @@ describe('Modul AI PharmaPOS (Cek Interaksi & AI Insight)', () => {
     const buat = await app.inject({
       method: 'POST',
       url: '/api/v1/resep-terverifikasi',
-      headers: { authorization: `Bearer ${tokenPemilik}` },
+      headers: { authorization: `Bearer ${tokenApa}` },
       payload: {
         nama_dokter: 'dr. Rina Kusuma, Sp.PD',
         nama_pasien: 'Budi Santoso, 52 th',
@@ -116,34 +145,6 @@ describe('Modul AI PharmaPOS (Cek Interaksi & AI Insight)', () => {
   });
 
   it('POST /api/v1/resep-terverifikasi/tolak hanya untuk peran apa, wajib alasan >= 10 karakter, tidak muncul di antrean kasir', async () => {
-    const apaUsername = `apa_${Date.now().toString().slice(-6)}`;
-    // Buat akun APA
-    const buatApa = await app.inject({
-      method: 'POST',
-      url: '/api/v1/pengguna',
-      headers: { authorization: `Bearer ${tokenPemilik}` },
-      payload: { username: apaUsername, nama_lengkap: 'APA AI', peran: 'apa', kata_sandi_awal: 'Rahasia123' },
-    });
-    expect(buatApa.statusCode).toBe(201);
-    const m1 = await app.inject({
-      method: 'POST',
-      url: '/api/v1/auth/masuk',
-      payload: { username: apaUsername, kata_sandi: 'Rahasia123' },
-    });
-    const t1 = m1.json().data.token_akses as string;
-    await app.inject({
-      method: 'POST',
-      url: '/api/v1/auth/ganti-sandi',
-      headers: { authorization: `Bearer ${t1}` },
-      payload: { kata_sandi_lama: 'Rahasia123', kata_sandi_baru: 'SandiBaru1' },
-    });
-    const m2 = await app.inject({
-      method: 'POST',
-      url: '/api/v1/auth/masuk',
-      payload: { username: apaUsername, kata_sandi: 'SandiBaru1' },
-    });
-    const tokenApa = m2.json().data.token_akses as string;
-
     const payloadDasar = {
       nama_dokter: 'dr. Rina Kusuma, Sp.PD',
       nama_pasien: 'Siti Aminah, 40 th',

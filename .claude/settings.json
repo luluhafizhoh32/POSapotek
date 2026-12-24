@@ -1,0 +1,28 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(.env)",
+      "Read(.env.local)",
+      "Edit(.env)",
+      "Edit(/backend/migrations/0001_skema.sql)",
+      "Bash(rm *)",
+      "Bash(git push --force *)",
+      "Bash(git reset --hard *)"
+    ],
+    "ask": [
+      "Bash(git push *)",
+      "Bash(psql *)",
+      "Bash(npm run migrate *)",
+      "Bash(npm install *)"
+    ],
+    "allow": [
+      "Bash(npm test *)",
+      "Bash(npx vitest run *)",
+      "Bash(npm run lint *)",
+      "Bash(flutter test *)",
+      "Bash(flutter analyze *)",
+      "Bash(git add *)",
+      "Bash(git commit *)"
+    ]
+  }
+}
