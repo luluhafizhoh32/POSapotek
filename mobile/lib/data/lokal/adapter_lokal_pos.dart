@@ -1165,8 +1165,8 @@ class AdapterLokalPos implements HttpClientAdapter {
     final res = await _handleBatchFefo(apotekId);
     final decoded = jsonDecode(await utf8.decoder.bind(res.stream).join()) as Map<String, dynamic>;
     final items = ((decoded['data'] as Map)['items'] as List).cast<Map<String, dynamic>>();
-    final lewat = items.where((e) => (e['sisa_hari'] as int) < 0).toList();
-    final dekat = items.where((e) => (e['sisa_hari'] as int) >= 0 && (e['sisa_hari'] as int) <= 90).toList();
+    final lewat = items.where((e) => (e['sisa_hari'] as int) <= 0).toList();
+    final dekat = items.where((e) => (e['sisa_hari'] as int) > 0 && (e['sisa_hari'] as int) <= 90).toList();
     return _json({
       'data': {
         'batas_hari': 90,
@@ -1214,7 +1214,7 @@ class AdapterLokalPos implements HttpClientAdapter {
       '''SELECT b.id AS barang_id, b.kode, b.nama, b.satuan, b.stok_minimum,
                 b.pemasok_utama_id, pm.nama AS pemasok_nama,
                 COALESCE((SELECT SUM(bb.stok) FROM batch_barang bb
-                          WHERE bb.barang_id = b.id AND bb.tanggal_kedaluwarsa >= ?), 0) AS stok_total
+                          WHERE bb.barang_id = b.id AND bb.tanggal_kedaluwarsa > ?), 0) AS stok_total
          FROM barang b
          LEFT JOIN pemasok pm ON pm.id = b.pemasok_utama_id
          WHERE b.apotek_id = ? AND b.aktif = 1''',
@@ -1633,7 +1633,7 @@ class AdapterLokalPos implements HttpClientAdapter {
             );
           }
           final btPilih = cocok.first;
-          if (btPilih.tanggalKedaluwarsa.compareTo(hariIni) < 0) {
+          if (btPilih.tanggalKedaluwarsa.compareTo(hariIni) <= 0) {
             throw const GalatValidasiLokal(
               'Batch yang dipilih sudah kedaluwarsa dan tidak dapat dijual.',
               kode: 'BATCH_KEDALUWARSA',
@@ -2094,7 +2094,7 @@ class AdapterLokalPos implements HttpClientAdapter {
         final rak = brgInfo?.readNullable<String>('lokasi_rak');
         final existingRows = await db.customSelect(
           '''SELECT nomor_batch, tanggal_kedaluwarsa FROM batch_barang
-             WHERE barang_id = ? AND apotek_id = ? AND stok > 0 AND tanggal_kedaluwarsa >= ?
+             WHERE barang_id = ? AND apotek_id = ? AND stok > 0 AND tanggal_kedaluwarsa > ?
              ORDER BY tanggal_kedaluwarsa ASC, id ASC LIMIT 1''',
           variables: [
             Variable.withInt(brgId),
@@ -3550,7 +3550,7 @@ class AdapterLokalPos implements HttpClientAdapter {
          LEFT JOIN (
            SELECT barang_id, SUM(stok) AS stok_total
            FROM batch_barang
-           WHERE tanggal_kedaluwarsa >= ?
+           WHERE tanggal_kedaluwarsa > ?
            GROUP BY barang_id
          ) s ON s.barang_id = b.id
          WHERE b.apotek_id = ? AND b.aktif = 1
@@ -5268,10 +5268,10 @@ class AdapterLokalPos implements HttpClientAdapter {
       if (!alokasi.ok) {
         semuaCukup = false;
         final adaAktif = semuaBatch.any(
-          (b) => b.stok > 0 && b.tanggalKedaluwarsa.compareTo(hariIni) >= 0,
+          (b) => b.stok > 0 && b.tanggalKedaluwarsa.compareTo(hariIni) > 0,
         );
         final adaKedaluwarsa = semuaBatch.any(
-          (b) => b.stok > 0 && b.tanggalKedaluwarsa.compareTo(hariIni) < 0,
+          (b) => b.stok > 0 && b.tanggalKedaluwarsa.compareTo(hariIni) <= 0,
         );
         statusItem = (!adaAktif && adaKedaluwarsa)
             ? 'semua_batch_kedaluwarsa'
@@ -5310,7 +5310,7 @@ class AdapterLokalPos implements HttpClientAdapter {
                   'nomor_batch': b.nomorBatch,
                   'tanggal_kedaluwarsa': b.tanggalKedaluwarsa,
                   'stok': b.stok,
-                  'kedaluwarsa': b.tanggalKedaluwarsa.compareTo(hariIni) < 0,
+                  'kedaluwarsa': b.tanggalKedaluwarsa.compareTo(hariIni) <= 0,
                 })
             .toList(),
       });

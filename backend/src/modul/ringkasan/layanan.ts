@@ -40,11 +40,11 @@ export async function ambilRingkasanLayanan(pengguna: KonteksPengguna) {
     const batchRes = await client.query<{ near_exp: string; exp: string }>(
       `SELECT
          count(*) FILTER (
-           WHERE tanggal_kedaluwarsa >= $1::date
+           WHERE tanggal_kedaluwarsa > $1::date
              AND (tanggal_kedaluwarsa - $1::date) <= $2
          ) AS near_exp,
          count(*) FILTER (
-           WHERE tanggal_kedaluwarsa < $1::date
+           WHERE tanggal_kedaluwarsa <= $1::date
          ) AS exp
        FROM batch_barang
        WHERE stok > 0`,
@@ -60,7 +60,7 @@ export async function ambilRingkasanLayanan(pengguna: KonteksPengguna) {
          LEFT JOIN (
            SELECT barang_id, COALESCE(SUM(stok), 0) AS stok_total
            FROM batch_barang
-           WHERE tanggal_kedaluwarsa >= $1::date
+           WHERE tanggal_kedaluwarsa > $1::date
            GROUP BY barang_id
          ) s ON s.barang_id = b.id
          WHERE b.aktif = true

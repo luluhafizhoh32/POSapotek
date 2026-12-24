@@ -138,7 +138,7 @@ export async function periksaBarisPenerimaanLayanan(
   input: z.infer<typeof skemaPeriksaBaris>,
 ) {
   const hariIni = Jam.hariIniWib();
-  const tanggalLewat = input.tanggal_kedaluwarsa < hariIni;
+  const tanggalLewat = input.tanggal_kedaluwarsa <= hariIni;
 
   return withApotek(apotekId, async (client) => {
     const res = await client.query<{
@@ -288,7 +288,7 @@ export async function simpanPenerimaanLayanan(
   const batchTerlihat = new Set<string>();
   for (let i = 0; i < input.baris.length; i++) {
     const b = input.baris[i]!;
-    if (b.tanggal_kedaluwarsa < hariIni) {
+    if (b.tanggal_kedaluwarsa <= hariIni) {
       throw new GalatAplikasi('TANGGAL_KEDALUWARSA_LEWAT', { indeks: i });
     }
     const k = `${b.barang_id}::${b.nomor_batch}`;
@@ -650,7 +650,7 @@ export async function simpanPenerimaanLayanan(
         const teksRak = rak ? ` di Rak ${rak}` : '';
         const lamaRes = await client.query<{ nomor_batch: string; tanggal_kedaluwarsa: Date | string }>(
           `SELECT nomor_batch, tanggal_kedaluwarsa FROM batch_barang
-           WHERE barang_id = $1 AND stok > 0 AND id <> $2 AND tanggal_kedaluwarsa >= $3::date
+           WHERE barang_id = $1 AND stok > 0 AND id <> $2 AND tanggal_kedaluwarsa > $3::date
            ORDER BY tanggal_kedaluwarsa ASC, id ASC LIMIT 1`,
           [bh.barangId, bh.batchId, hariIni],
         );

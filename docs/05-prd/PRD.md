@@ -403,7 +403,7 @@ Angka pada bab ini adalah target pengujian, bukan hasil pengukuran.
 
 AB-01 sampai AB-07 mengikuti MP6. Aturan baru dimulai dari AB-13 karena AB-08 sampai AB-12 sudah disebut pada analisis MP6 tetapi belum didefinisikan (lihat IT-05).
 
-- **AB-01** Obat dikeluarkan dengan prinsip FEFO.
+- **AB-01** Obat dikeluarkan dengan prinsip FEFO. Batch tidak boleh dijual sejak tanggal kedaluwarsanya.
 - **AB-02** Obat resep wajib diverifikasi apoteker sebelum diserahkan.
 - **AB-03** Keputusan klinis dan otorisasi adalah wewenang apoteker. AI hanya memberi peringatan.
 - **AB-04** Batas konfirmasi QRIS adalah 15 menit. Aturan ini berlaku saat KF-149 dikerjakan.

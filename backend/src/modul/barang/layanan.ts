@@ -152,8 +152,8 @@ export async function daftarBarangLayanan(
       FROM barang b
       LEFT JOIN (
         SELECT barang_id,
-               COALESCE(SUM(stok) FILTER (WHERE tanggal_kedaluwarsa >= $1::date), 0) AS stok_total,
-               COALESCE(SUM(stok) FILTER (WHERE tanggal_kedaluwarsa < $1::date), 0) AS stok_kedaluwarsa
+               COALESCE(SUM(stok) FILTER (WHERE tanggal_kedaluwarsa > $1::date), 0) AS stok_total,
+               COALESCE(SUM(stok) FILTER (WHERE tanggal_kedaluwarsa <= $1::date), 0) AS stok_kedaluwarsa
         FROM batch_barang
         GROUP BY barang_id
       ) s ON s.barang_id = b.id
@@ -202,8 +202,8 @@ async function ambilSatuBarangDiClient(
      FROM barang b
      LEFT JOIN (
        SELECT barang_id,
-              COALESCE(SUM(stok) FILTER (WHERE tanggal_kedaluwarsa >= $1::date), 0) AS stok_total,
-              COALESCE(SUM(stok) FILTER (WHERE tanggal_kedaluwarsa < $1::date), 0) AS stok_kedaluwarsa
+              COALESCE(SUM(stok) FILTER (WHERE tanggal_kedaluwarsa > $1::date), 0) AS stok_total,
+              COALESCE(SUM(stok) FILTER (WHERE tanggal_kedaluwarsa <= $1::date), 0) AS stok_kedaluwarsa
        FROM batch_barang
        WHERE barang_id = $2
        GROUP BY barang_id
@@ -458,7 +458,7 @@ export async function daftarBatchBarangLayanan(
         tanggal_kedaluwarsa: tglExp,
         harga_beli: keUangBulat(r.harga_beli),
         stok: r.stok,
-        sudah_kedaluwarsa: tglExp < hariIni,
+        sudah_kedaluwarsa: tglExp <= hariIni,
       };
     });
   });

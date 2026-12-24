@@ -126,7 +126,7 @@ export async function pratinjauFefoLayanan(
 
       for (const b of btRes.rows) {
         const edIso = Jam.keTanggalWib(b.tanggal_kedaluwarsa);
-        if (edIso < hariIni) {
+        if (edIso <= hariIni) {
           adaKedaluwarsa = true;
           continue;
         }
@@ -172,7 +172,7 @@ export async function pratinjauFefoLayanan(
             nomor_batch: b.nomor_batch,
             tanggal_kedaluwarsa: edIso,
             stok: b.stok,
-            kedaluwarsa: edIso < hariIni,
+            kedaluwarsa: edIso <= hariIni,
           };
         }),
       });
@@ -227,8 +227,8 @@ export async function pratinjauPenjualanLayanan(
 
       const stokRes = await client.query<{ tersedia: string; kedaluwarsa: string }>(
         `SELECT
-           COALESCE(SUM(stok) FILTER (WHERE tanggal_kedaluwarsa >= $2::date), 0) AS tersedia,
-           COALESCE(SUM(stok) FILTER (WHERE tanggal_kedaluwarsa < $2::date), 0) AS kedaluwarsa
+           COALESCE(SUM(stok) FILTER (WHERE tanggal_kedaluwarsa > $2::date), 0) AS tersedia,
+           COALESCE(SUM(stok) FILTER (WHERE tanggal_kedaluwarsa <= $2::date), 0) AS kedaluwarsa
          FROM batch_barang
          WHERE barang_id = $1`,
         [item.barang_id, hariIni],
@@ -512,7 +512,7 @@ export async function simpanPenjualanLayanan(
         }>(
           `SELECT id, nomor_batch, tanggal_kedaluwarsa, stok, harga_beli
            FROM batch_barang
-           WHERE barang_id = $1 AND stok > 0 AND tanggal_kedaluwarsa >= $2::date
+           WHERE barang_id = $1 AND stok > 0 AND tanggal_kedaluwarsa > $2::date
            ORDER BY tanggal_kedaluwarsa ASC, id ASC
            FOR UPDATE`,
           [item.barang_id, hariIni],
@@ -541,7 +541,7 @@ export async function simpanPenjualanLayanan(
             throw new GalatAplikasi('BATCH_OBAT_LAIN');
           }
           const edPilih = Jam.keTanggalWib(btPilih.tanggal_kedaluwarsa);
-          if (edPilih < hariIni) {
+          if (edPilih <= hariIni) {
             throw new GalatAplikasi('BATCH_KEDALUWARSA');
           }
           if (!item.alasan_bukan_fefo || item.alasan_bukan_fefo.trim().length === 0) {
@@ -590,7 +590,7 @@ export async function simpanPenjualanLayanan(
           if (stokTersedia === 0) {
             const expRes = await client.query<{ cnt: string }>(
               `SELECT count(*) AS cnt FROM batch_barang
-               WHERE barang_id = $1 AND stok > 0 AND tanggal_kedaluwarsa < $2::date`,
+               WHERE barang_id = $1 AND stok > 0 AND tanggal_kedaluwarsa <= $2::date`,
               [item.barang_id, hariIni],
             );
             if (Number(expRes.rows[0]?.cnt ?? 0) > 0) {

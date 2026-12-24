@@ -77,6 +77,29 @@ void main() {
       );
       expect(hasil.status, 'semua_batch_kedaluwarsa');
     });
+
+    test('AB-01: batch yang kedaluwarsa hari ini tidak dijual, yang kedaluwarsa besok dijual', () {
+      BatchStokFefo batch(int id, String ed) => BatchStokFefo(
+            id: id,
+            barangId: 10,
+            nomorBatch: 'B-$id',
+            tanggalKedaluwarsa: ed,
+            hargaBeli: 5000,
+            stok: 5,
+          );
+      final hariIni = alokasiStokFefo(
+        semuaBatchBarang: [batch(1, '2026-12-10')],
+        jumlahDiminta: 1,
+        hariIniIso: '2026-12-10',
+      );
+      expect(hariIni.status, 'semua_batch_kedaluwarsa');
+      final besok = alokasiStokFefo(
+        semuaBatchBarang: [batch(1, '2026-12-10'), batch(2, '2026-12-11')],
+        jumlahDiminta: 5,
+        hariIniIso: '2026-12-10',
+      );
+      expect(besok.pengambilan.map((p) => p.batchId).toList(), [2]);
+    });
   });
 
   group('Akuntansi Logika Murni', () {
