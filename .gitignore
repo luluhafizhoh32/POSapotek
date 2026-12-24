@@ -13,3 +13,7 @@ mobile/.flutter-plugins-dependencies
 
 # APK distribusi rilis lokal
 mobile/dist/
+
+# Pengaturan pribadi Claude Code
+.claude/settings.local.json
+CLAUDE.local.md
