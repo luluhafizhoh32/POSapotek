@@ -422,7 +422,7 @@ PERTANYAAN (${u.peran}): ${pertanyaan}`;
 
   app.post(
     '/resep-terverifikasi/terima',
-    { preHandler: [autentikasi, izinkanPeran(['kasir', 'apa', 'pemilik'])] },
+    { preHandler: [autentikasi, izinkanPeran(['kasir'])] },
     async (request, reply) => {
       const body = validasiZod(skemaTerimaResep, request.body);
       const u = request.pengguna!;
@@ -508,7 +508,7 @@ PERTANYAAN (${u.peran}): ${pertanyaan}`;
 
   app.post(
     '/resep-terverifikasi',
-    { preHandler: [autentikasi, izinkanPeran(['apa', 'pemilik'])] },
+    { preHandler: [autentikasi, izinkanPeran(['apa'])] },
     async (request, reply) => {
       const body = validasiZod(skemaVerifikasiResep, request.body);
       if (
