@@ -3053,7 +3053,7 @@ class _PanelPembayaranState extends ConsumerState<_PanelPembayaran> {
       } else if (mounted) {
         setState(() {
           _pesanGalat = g.pesan;
-          _galatResepWajib = g.kode == 'RESEP_WAJIB';
+          _galatResepWajib = g.kode == 'RESEP_BELUM_DIVERIFIKASI';
         });
       }
     } finally {

@@ -149,18 +149,34 @@ void main() {
         .first
         .read<int>('id');
 
-    // Resep + tebus + pengajuan + putuskan + tutup periode
+    final tokenKasir = ((await dio.post('/auth/masuk', data: {
+      'username': 'kasir1',
+      'kata_sandi': 'Demo12345',
+    })).data['data'] as Map)['token_akses'] as String;
+
+    // Resep + tebus lewat penjualan sah kasir1 + pengajuan + putuskan + tutup periode
     dio.options.headers['Authorization'] = 'Bearer $tokenApa';
     final rsp = await dio.post('/resep-terverifikasi', data: {
       'nama_dokter': 'dr. Uji',
       'nama_pasien': 'Tn. Uji',
       'daftar_obat': [
-        {'nama': 'Obat Uji Jam', 'dosis': '3x1', 'jumlah': '1'},
+        {'barang_id': brgId, 'nama': 'Obat Uji Jam', 'dosis': '3x1', 'jumlah': '1'},
       ],
     });
     final rspId = (rsp.data['data'] as Map)['id'] as int;
-    await dio.post('/resep-terverifikasi/$rspId/tebus', data: {'penjualan_id': 1});
 
+    dio.options.headers['Authorization'] = 'Bearer $tokenKasir';
+    final pjResep = await dio.post('/penjualan', data: {
+      'cara_bayar': 'tunai',
+      'uang_diterima': 10000,
+      'baris': [
+        {'barang_id': brgId, 'jumlah': 1},
+      ],
+      'resep_terverifikasi_id': rspId,
+    });
+    expect(pjResep.statusCode, 201);
+
+    dio.options.headers['Authorization'] = 'Bearer $tokenApa';
     final pgj = await dio.post('/pengajuan-pengurangan', data: {
       'alasan': 'rusak',
       'baris': [{'batch_id': batchId, 'jumlah': 1, 'keterangan': 'Rusak'}],
@@ -172,7 +188,7 @@ void main() {
     });
 
     dio.options.headers['Authorization'] = 'Bearer $tokenOwner';
-    await dio.post('/periode/2025-03/tutup');
+    await dio.post('/periode/2025-02/tutup');
 
     final rRow = (await db.customSelect('SELECT diverifikasi_pada, ditebus_pada FROM resep_terverifikasi WHERE id = ?',
             variables: [Variable.withInt(rspId)]).get())
@@ -186,7 +202,7 @@ void main() {
     expect(pRow.read<String>('dibuat_pada').startsWith('2025-03-15'), isTrue);
     expect(pRow.read<String>('diputuskan_pada').startsWith('2025-03-15'), isTrue);
 
-    final perRow = (await db.customSelect("SELECT ditutup_pada FROM periode_akuntansi WHERE periode = '2025-03'").get()).first;
+    final perRow = (await db.customSelect("SELECT ditutup_pada FROM periode_akuntansi WHERE periode = '2025-02'").get()).first;
     expect(perRow.read<String>('ditutup_pada').startsWith('2025-03-15'), isTrue);
   });
 
@@ -327,30 +343,30 @@ void main() {
       expect((insight['ringkasan'] as Map)['laba_bulan_ini'], equals(lr['laba_bersih']));
     });
 
-    test('Validasi lokal: resep string ditolak 400, obat keras tanpa resep ditolak RESEP_WAJIB', () async {
-      // 1. daftar_obat berupa string biasa harus ditolak 400 VALIDASI_GAGAL
-      final badResep = await dio.post('/resep-terverifikasi', data: {
-        'nama_dokter': 'dr. Uji',
-        'nama_pasien': 'Tn. Uji',
-        'daftar_obat': ['Parasetamol 500mg'],
-      });
+    test('Validasi lokal: resep string ditolak 400, obat keras tanpa resep ditolak RESEP_BELUM_DIVERIFIKASI', () async {
+      final tokApa = ((await dio.post('/auth/masuk', data: {
+        'username': 'apoteker1',
+        'kata_sandi': 'Demo12345',
+      })).data['data'] as Map)['token_akses'] as String;
+      final tokKasir = ((await dio.post('/auth/masuk', data: {
+        'username': 'kasir1',
+        'kata_sandi': 'Demo12345',
+      })).data['data'] as Map)['token_akses'] as String;
+
+      // 1. daftar_obat berupa string biasa harus ditolak 400 VALIDASI_GAGAL (dikirim oleh Apoteker)
+      final badResep = await dio.post(
+        '/resep-terverifikasi',
+        data: {
+          'nama_dokter': 'dr. Uji',
+          'nama_pasien': 'Tn. Uji',
+          'daftar_obat': ['Parasetamol 500mg'],
+        },
+        options: Options(headers: {'Authorization': 'Bearer $tokApa'}),
+      );
       expect(badResep.statusCode, equals(400));
       expect(((badResep.data as Map)['galat'] as Map)['kode'], equals('VALIDASI_GAGAL'));
 
-      // 2. daftar_obat objek valid diterima 201
-      final okResep = await dio.post('/resep-terverifikasi', data: {
-        'nama_dokter': 'dr. Uji',
-        'nama_pasien': 'Tn. Uji',
-        'daftar_obat': [
-          {'nama': 'Parasetamol 500mg', 'dosis': '3x1', 'jumlah': '1 strip'},
-        ],
-        'peringatan_ai': [
-          {'judul': 'Aman', 'tingkat': 'rendah', 'mekanisme': '-', 'saran': 'Minum sesudah makan'},
-        ],
-      });
-      expect(okResep.statusCode, equals(201));
-
-      // 3. Buat obat golongan keras + stok
+      // 2. Buat obat golongan keras + stok
       final brgKeras = await dio.post('/barang', data: {
         'kode': 'KRS-VAL-01',
         'nama': 'Amoksisilin Uji Validasi',
@@ -370,37 +386,60 @@ void main() {
       expect(brgKeras.statusCode, equals(201));
       final brgKerasId = (brgKeras.data['data'] as Map)['id'] as int;
 
-      // 4. Penjualan obat keras tanpa resep ditolak 400 RESEP_WAJIB
-      final noResep = await dio.post('/penjualan', data: {
-        'metode_pembayaran': 'tunai',
-        'jumlah_bayar': 10000,
-        'baris': [
-          {'barang_id': brgKerasId, 'jumlah': 1, 'harga_satuan': 9000},
-        ],
-      });
-      expect(noResep.statusCode, equals(400));
-      expect(((noResep.data as Map)['galat'] as Map)['kode'], equals('RESEP_WAJIB'));
-
-      // 5. Penjualan obat keras DENGAN objek resep berhasil 201 & detail memuat resep
-      final withResep = await dio.post('/penjualan', data: {
-        'metode_pembayaran': 'tunai',
-        'jumlah_bayar': 10000,
-        'baris': [
-          {'barang_id': brgKerasId, 'jumlah': 1, 'harga_satuan': 9000},
-        ],
-        'resep': {
-          'nomor_resep': 'RSP-VAL-001',
+      // 3. daftar_obat objek valid diterima 201 (diverifikasi Apoteker)
+      final okResep = await dio.post(
+        '/resep-terverifikasi',
+        data: {
           'nama_dokter': 'dr. Dewi',
           'nama_pasien': 'Ibu Ani',
-          'tanggal_resep': '2026-12-13',
+          'daftar_obat': [
+            {'barang_id': brgKerasId, 'nama': 'Amoksisilin Uji Validasi', 'dosis': '3x1', 'jumlah': '1 strip'},
+          ],
+          'peringatan_ai': [
+            {'judul': 'Aman', 'tingkat': 'rendah', 'mekanisme': '-', 'saran': 'Minum sesudah makan'},
+          ],
         },
-      });
+        options: Options(headers: {'Authorization': 'Bearer $tokApa'}),
+      );
+      expect(okResep.statusCode, equals(201));
+      final okResepData = okResep.data['data'] as Map<String, dynamic>;
+      final okResepId = (okResepData['id'] as num).toInt();
+      final okNomorResep = okResepData['nomor_resep'] as String;
+
+      // 4. Penjualan obat keras tanpa resep ditolak 422 RESEP_BELUM_DIVERIFIKASI (KF-125)
+      final noResep = await dio.post(
+        '/penjualan',
+        data: {
+          'cara_bayar': 'tunai',
+          'uang_diterima': 10000,
+          'baris': [
+            {'barang_id': brgKerasId, 'jumlah': 1},
+          ],
+        },
+        options: Options(headers: {'Authorization': 'Bearer $tokKasir'}),
+      );
+      expect(noResep.statusCode, equals(422));
+      expect(((noResep.data as Map)['galat'] as Map)['kode'], equals('RESEP_BELUM_DIVERIFIKASI'));
+
+      // 5. Penjualan obat keras DENGAN resep_terverifikasi_id berhasil 201 & detail memuat resep
+      final withResep = await dio.post(
+        '/penjualan',
+        data: {
+          'cara_bayar': 'tunai',
+          'uang_diterima': 10000,
+          'baris': [
+            {'barang_id': brgKerasId, 'jumlah': 1},
+          ],
+          'resep_terverifikasi_id': okResepId,
+        },
+        options: Options(headers: {'Authorization': 'Bearer $tokKasir'}),
+      );
       expect(withResep.statusCode, equals(201));
       final pId = (withResep.data['data'] as Map)['id'] as int;
       final det = await dio.get('/penjualan/$pId');
       expect(det.statusCode, equals(200));
       final detData = det.data['data'] as Map<String, dynamic>;
-      expect((detData['resep'] as Map)['nomor_resep'], equals('RSP-VAL-001'));
+      expect((detData['resep'] as Map)['nomor_resep'], equals(okNomorResep));
       expect((detData['resep'] as Map)['nama_dokter'], equals('dr. Dewi'));
     });
     test('Validator kontrak menolak angka 1 untuk field boolean & tidak ada cast "as bool" keras di layar fitur', () {

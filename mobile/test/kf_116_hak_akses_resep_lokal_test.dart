@@ -84,6 +84,46 @@ void main() {
       );
       expect(resApa.statusCode, anyOf(200, 201),
           reason: 'Apoteker (apa) harus diizinkan menyetujui resep');
+      final resepId = (resApa.data['data']['id'] as num).toInt();
+
+      // 4e-1: Apoteker dan Pemilik mengirim ke /resep-terverifikasi/terima -> 403
+      final payloadTerima = {
+        'nama_pasien': 'Pasien Uji',
+        'lampiran_id': '00000000-0000-0000-0000-000000000001',
+      };
+      final resTerimaApa = await dio.post(
+        '/resep-terverifikasi/terima',
+        data: payloadTerima,
+        options: Options(headers: {'Authorization': 'Bearer $tokApa'}),
+      );
+      expect(resTerimaApa.statusCode, 403,
+          reason: 'Apoteker tidak boleh mengirim resep masuk (hanya Kasir)');
+
+      final resTerimaPemilik = await dio.post(
+        '/resep-terverifikasi/terima',
+        data: payloadTerima,
+        options: Options(headers: {'Authorization': 'Bearer $tokPemilik'}),
+      );
+      expect(resTerimaPemilik.statusCode, 403,
+          reason: 'Pemilik tidak boleh mengirim resep masuk (hanya Kasir)');
+
+      // 4e-2: POST /resep-terverifikasi/{id}/tebus menjawab 404 dan status resep tetap siap_ditebus
+      final resTebus = await dio.post(
+        '/resep-terverifikasi/$resepId/tebus',
+        data: {'penjualan_id': 1},
+        options: Options(headers: {'Authorization': 'Bearer $tokApa'}),
+      );
+      expect(resTebus.statusCode, 404,
+          reason: 'Rute /tebus tidak boleh ada; penebusan hanya lewat penjualan sah');
+
+      final daftarResep = await dio.get(
+        '/resep-terverifikasi',
+        options: Options(headers: {'Authorization': 'Bearer $tokApa'}),
+      );
+      final resepTersimpan = (daftarResep.data['data'] as List)
+          .cast<Map<String, dynamic>>()
+          .firstWhere((r) => (r['id'] as num).toInt() == resepId);
+      expect(resepTersimpan['status'], 'siap_ditebus');
     },
   );
 }

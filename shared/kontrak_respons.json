@@ -429,13 +429,20 @@
       }
     },
     "GET /utang-pemasok": {
-      "tipe": "array",
-      "elemen": {
-        "id": "number",
-        "nomor_faktur": "string",
-        "total": "number",
-        "terbayar": "number",
-        "status": "string"
+      "tipe": "object",
+      "field": {
+        "total_sisa_utang": "number",
+        "daftar": {
+          "tipe": "array",
+          "elemen": {
+            "id": "number",
+            "nomor_faktur": "string",
+            "total": "number",
+            "terbayar": "number",
+            "sisa": "number",
+            "status": "string"
+          }
+        }
       }
     },
     "GET /batch/fefo": {

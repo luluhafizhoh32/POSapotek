@@ -394,8 +394,8 @@ class AdapterLokalPos implements HttpClientAdapter {
         return await _handleDaftarResep(apotekId, query['status']?.toString());
       }
       if (method == 'POST' && path == '/resep-terverifikasi/terima') {
-        if (peran != 'kasir' && peran != 'apa' && peran != 'pemilik') {
-          return _galat(403, 'TIDAK_DIIZINKAN', 'Tidak memiliki izin menerima resep.');
+        if (peran != 'kasir') {
+          return _galat(403, 'TIDAK_DIIZINKAN', 'Hanya Kasir yang dapat mengirim resep masuk.');
         }
         return await _handleTerimaResep(apotekId, userId, _bodyMap(options.data));
       }
@@ -410,16 +410,6 @@ class AdapterLokalPos implements HttpClientAdapter {
           return _galat(403, 'TIDAK_DIIZINKAN', 'Hanya Apoteker yang dapat menolak resep.');
         }
         return await _handleSimpanResep(apotekId, userId, _bodyMap(options.data), ditolak: true);
-      }
-      final mTebus = RegExp(r'^/resep-terverifikasi/(\d+)/tebus$').firstMatch(path);
-      if (method == 'POST' && mTebus != null) {
-        final id = int.parse(mTebus.group(1)!);
-        final body = _bodyMap(options.data);
-        await db.customStatement(
-          "UPDATE resep_terverifikasi SET status = 'ditebus', ditebus_pada = ?, penjualan_id = ? WHERE id = ? AND apotek_id = ?",
-          [_sekarang().toIso8601String(), body['penjualan_id'], id, apotekId],
-        );
-        return _json({'data': {'id': id, 'status': 'ditebus'}});
       }
 
       // 7. OWNER: RINGKASAN, KEUANGAN, PENGATURAN, PENGGUNA, AUDIT, LAMPIRAN

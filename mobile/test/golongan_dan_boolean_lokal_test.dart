@@ -218,24 +218,16 @@ void main() {
       await tester.tap(find.text('Amoxicillin 500mg'));
       await tester.pump(const Duration(milliseconds: 200));
 
-      expect(find.text('Obat keras wajib dengan resep dokter'), findsOneWidget);
+      expect(find.text('Obat keras wajib verifikasi Apoteker'), findsOneWidget);
+      expect(find.text('Terima Resep dari Pelanggan'), findsWidgets);
       expect(find.text('Pilih Resep Terverifikasi'), findsOneWidget);
-      expect(find.text('Isi Data Resep'), findsOneWidget);
+      expect(find.text('Isi Data Resep'), findsNothing);
       expect(find.text('Batal'), findsOneWidget);
 
-      // Pilih "Isi Data Resep" -> obat masuk keranjang & form resep terbuka
-      await tester.tap(find.text('Isi Data Resep'));
+      // Pilih "Terima Resep dari Pelanggan" -> formulir terima resep kertas (kirim ke Apoteker) terbuka
+      await tester.tap(find.text('Terima Resep dari Pelanggan').last);
       await tester.pump(const Duration(milliseconds: 200));
-      expect(find.text('Data Resep Dokter'), findsOneWidget);
-
-      // Tutup/hapus form resep dulu -> cek tombol Bayar di keranjang nonaktif
-      await tester.tap(find.text('Hapus'));
-      await tester.pump(const Duration(milliseconds: 200));
-      await tester.tap(find.text('Lihat Keranjang'));
-      await tester.pump(const Duration(milliseconds: 200));
-
-      expect(find.text('Lengkapi Data Resep untuk Bayar'), findsOneWidget);
-      expect(find.textContaining('Keranjang berisi obat wajib resep'), findsOneWidget);
+      expect(find.text('Kirim ke Apoteker'), findsOneWidget);
 
       // Unmount bersih
       await tester.pumpWidget(const SizedBox.shrink());

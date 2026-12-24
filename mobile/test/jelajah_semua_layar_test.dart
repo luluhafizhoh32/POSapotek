@@ -303,22 +303,32 @@ void main() {
         layar: const LayarDitahan(),
       );
 
-      // Verifikasi alur API penjualan obat prekursor DENGAN resep + struk PKP
-      final (pseId, pjPseId) = (await tester.runAsync(() async {
+      // Verifikasi alur API penjualan obat prekursor DENGAN resep terverifikasi Apoteker + struk PKP
+      final (pseId, _) = (await tester.runAsync(() async {
+        final apaAwal = await masukSebagai('apoteker1');
+        final dioApaAwal = buatDioAuth(apaAwal.tokenAkses, apaAwal.audit);
         final dioKasir = buatDioAuth(kasir.tokenAkses, kasir.audit);
         final brgPse = (await dioKasir.get('/barang', queryParameters: {'q': 'Demacolin'}))
             .data['data'] as List;
         expect(brgPse.isNotEmpty, isTrue);
         final idBrg = (brgPse.first['id'] as num).toInt();
+        final rspPse = await dioApaAwal.post('/resep-terverifikasi', data: {
+          'nama_dokter': 'dr. Hendra Wijaya',
+          'nama_pasien': 'Tn. Budi Jelajah',
+          'daftar_obat': [
+            {'barang_id': idBrg, 'nama': 'Demacolin', 'dosis': '3x1', 'jumlah': '1 strip'},
+          ],
+          'peringatan_ai': const [],
+        });
+        expect(rspPse.statusCode, 201);
+        final rspPseData = rspPse.data['data'] as Map<String, dynamic>;
+        final rspPseId = (rspPseData['id'] as num).toInt();
+        final nomorResepPse = rspPseData['nomor_resep'] as String;
+
         final resPse = await dioKasir.post('/penjualan', data: {
           'cara_bayar': 'tunai',
           'uang_diterima': 50000,
-          'resep': {
-            'nomor_resep': 'RSP-JELAJAH-01',
-            'nama_dokter': 'dr. Hendra Wijaya',
-            'nama_pasien': 'Tn. Budi Jelajah',
-            'tanggal_resep': '2026-12-13',
-          },
+          'resep_terverifikasi_id': rspPseId,
           'baris': [
             {'barang_id': idBrg, 'jumlah': 1},
           ],
@@ -329,7 +339,7 @@ void main() {
             as Map<String, dynamic>;
         expect((strukPse['ppn_nominal'] as num).toInt(), greaterThan(0));
         expect((strukPse['apotek'] as Map)['status_pkp'], isTrue);
-        expect((strukPse['resep'] as Map)['nomor_resep'], 'RSP-JELAJAH-01');
+        expect((strukPse['resep'] as Map)['nomor_resep'], nomorResepPse);
         return (idBrg, idPj);
       }))!;
       logKunjungan.add((
@@ -403,9 +413,10 @@ void main() {
         layar: const LayarDaftarPengajuan(),
       );
 
-      // Verifikasi alur resep baru -> tebus -> baca detail
+      // Verifikasi alur resep baru -> ditebus lewat penjualan Kasir -> status ditebus
       await tester.runAsync(() async {
         final dioApa = buatDioAuth(apa.tokenAkses, apa.audit);
+        final dioKasir = buatDioAuth(kasir.tokenAkses, kasir.audit);
         final newRsp = await dioApa.post('/resep-terverifikasi', data: {
           'nama_dokter': 'dr. Rina Kusuma',
           'nama_pasien': 'Ny. Sari Jelajah',
@@ -419,9 +430,20 @@ void main() {
         });
         expect(newRsp.statusCode, 201);
         final rspId = (newRsp.data['data']['id'] as num).toInt();
-        final tebusRes = await dioApa
-            .post('/resep-terverifikasi/$rspId/tebus', data: {'penjualan_id': pjPseId});
-        expect(tebusRes.statusCode, 200);
+        final jualResep = await dioKasir.post('/penjualan', data: {
+          'cara_bayar': 'tunai',
+          'uang_diterima': 50000,
+          'resep_terverifikasi_id': rspId,
+          'baris': [
+            {'barang_id': pseId, 'jumlah': 1},
+          ],
+        });
+        expect(jualResep.statusCode, 201);
+        final cekDaftar = (await dioApa.get('/resep-terverifikasi')).data['data'] as List;
+        final row = cekDaftar
+            .cast<Map<String, dynamic>>()
+            .firstWhere((r) => (r['id'] as num).toInt() == rspId);
+        expect(row['status'], 'ditebus');
       });
       logKunjungan.add((
         peran: 'Apoteker',

@@ -276,12 +276,16 @@ void main() {
     expect(resResep.statusCode, 201);
     final resepId = resResep.data['data']['id'] as int;
 
-    // Tebus resep
+    // Rute /tebus tidak tersedia (404); penebusan hanya lewat penjualan sah
     final resTebus = await dioApa.post('/resep-terverifikasi/$resepId/tebus', data: {
       'penjualan_id': 1,
     });
-    expect(resTebus.statusCode, 200);
-    expect(resTebus.data['data']['status'], 'ditebus');
+    expect(resTebus.statusCode, 404);
+    final resDaftarResep = await dioApa.get('/resep-terverifikasi');
+    final resepRow = (resDaftarResep.data['data'] as List)
+        .cast<Map<String, dynamic>>()
+        .firstWhere((r) => (r['id'] as num).toInt() == resepId);
+    expect(resepRow['status'], 'siap_ditebus');
 
     // Asisten AI Lokal (tanpa Gemini API key)
     final resTanya = await dioOwner.post('/ai/tanya', data: {
@@ -409,7 +413,8 @@ void main() {
     // Cek harga_beli batch terkapitalisasi = 11.100 & Utang PBF == 111.000
     final batches = (await dioGudang.get('/barang/$brgId/batch')).data['data'] as List;
     expect((batches.first as Map)['harga_beli'], 11100);
-    final utangList = (await dioOwner.get('/utang-pemasok')).data['data'] as List;
+    final utangData = (await dioOwner.get('/utang-pemasok')).data['data'] as Map<String, dynamic>;
+    final utangList = utangData['daftar'] as List;
     expect((utangList.first as Map)['total'], 111000);
 
     // 2) Ubah apotek jadi PKP -> beli lagi 10 strip @ 10.000 -> PPN Masukan 11.000, batch harga_beli 10.000, Utang PBF 111.000

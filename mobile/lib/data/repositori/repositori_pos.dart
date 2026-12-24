@@ -25,7 +25,6 @@ abstract interface class RepositoriResep {
   Future<List<Map<String, dynamic>>> daftar({String? status});
   Future<Map<String, dynamic>> verifikasi(Map<String, dynamic> payload);
   Future<Map<String, dynamic>> tolak(Map<String, dynamic> payload);
-  Future<Map<String, dynamic>> tebus(int resepId, {int? penjualanId});
 }
 
 abstract interface class RepositoriOpname {
@@ -106,15 +105,6 @@ class RepositoriResepApi implements RepositoriResep {
   Future<Map<String, dynamic>> tolak(Map<String, dynamic> payload) async {
     final res = await _k
         .kirim(() => _k.dio.post('/resep-terverifikasi/tolak', data: payload));
-    return res.data['data'] as Map<String, dynamic>;
-  }
-
-  @override
-  Future<Map<String, dynamic>> tebus(int resepId, {int? penjualanId}) async {
-    final res = await _k.kirim(() => _k.dio.post(
-          '/resep-terverifikasi/$resepId/tebus',
-          data: {if (penjualanId != null) 'penjualan_id': penjualanId},
-        ));
     return res.data['data'] as Map<String, dynamic>;
   }
 }

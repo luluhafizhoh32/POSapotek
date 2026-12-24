@@ -61,11 +61,14 @@ class StatusBadge extends StatelessWidget {
         children: [
           Icon(ikon ?? defaultIcon, size: 13, color: fg),
           const SizedBox(width: 5),
-          Text(
-            label,
-            style: TokenTipografi.keterangan.copyWith(
-              color: fg,
-              fontWeight: FontWeight.w600,
+          Flexible(
+            child: Text(
+              label,
+              overflow: TextOverflow.ellipsis,
+              style: TokenTipografi.keterangan.copyWith(
+                color: fg,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ],
