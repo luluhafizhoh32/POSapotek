@@ -1,0 +1,90 @@
+/* PharmaPOS: token desain MP9. Nama menyatakan peran, bukan rupa. */
+:root {
+  /* Warna utama (hue 175°, monokromatik) */
+  --warna-utama-50: #F0FDFA;
+  --warna-utama-100: #CCFBF1;
+  --warna-utama-200: #99F6E4;
+  --warna-utama-300: #5EEAD4;
+  --warna-utama-400: #2DD4BF;
+  --warna-utama-500: #14B8A6;
+  --warna-utama-600: #0F766E;
+  --warna-utama-700: #115E59;
+  --warna-utama-800: #134E4A;
+  --warna-utama-900: #042F2E;
+
+  /* Netral */
+  --warna-netral-0: #FFFFFF;
+  --warna-netral-50: #F8FAFB;
+  --warna-netral-100: #F1F5F9;
+  --warna-netral-200: #E5E9EC;
+  --warna-netral-300: #CBD5E1;
+  --warna-netral-400: #94A3B8;
+  --warna-netral-500: #64748B;
+  --warna-netral-600: #475569;
+  --warna-netral-700: #334155;
+  --warna-netral-800: #1E293B;
+  --warna-netral-900: #0F172A;
+
+  /* Semantik: teks/ikon dan latarnya */
+  --warna-berhasil-teks: #166534;
+  --warna-berhasil-latar: #DCFCE7;
+  --warna-peringatan-teks: #92400E;
+  --warna-peringatan-latar: #FEF3C7;
+  --warna-bahaya-teks: #B91C1C;
+  --warna-bahaya-disorot: #A51B1B;
+  --warna-bahaya-ditekan: #991B1B;
+  --warna-bahaya-latar: #FEE2E2;
+  --warna-informasi-teks: #075985;
+  --warna-informasi-latar: #E0F2FE;
+
+  /* Peran pada antarmuka */
+  --latar-halaman: var(--warna-netral-50);
+  --latar-kartu: var(--warna-netral-0);
+  --latar-kepala-tabel: var(--warna-netral-100);
+  --latar-baris-selang: var(--warna-netral-50);
+  --latar-terpilih: var(--warna-utama-50);
+  --teks-utama: var(--warna-netral-900);
+  --teks-sekunder: var(--warna-netral-600);
+  --teks-petunjuk: var(--warna-netral-500);
+  --teks-di-warna-utama: var(--warna-netral-0);
+  --garis-isian: var(--warna-netral-500);
+  --garis-pemisah: var(--warna-netral-200);
+
+  /* Tipografi */
+  --huruf-antarmuka: "IBM Plex Sans", "Roboto", sans-serif;
+  --angka-tabel: tabular-nums;
+  --ukuran-angka-ringkasan: 28px;
+  --ukuran-judul-halaman: 20px;
+  --ukuran-subjudul: 16px;
+  --ukuran-teks-dasar: 15px;
+  --ukuran-teks-tabel: 14px;
+  --ukuran-keterangan: 12px;
+  --tebal-biasa: 400;
+  --tebal-sedang: 600;
+  --tebal-kuat: 700;
+
+  /* Jarak: kelipatan 4 px */
+  --jarak-1: 4px;
+  --jarak-2: 8px;
+  --jarak-3: 12px;
+  --jarak-4: 16px;
+  --jarak-6: 24px;
+  --jarak-8: 32px;
+
+  /* Ukuran */
+  --tinggi-sentuh: 48px;
+  --tinggi-baris-daftar: 56px;
+  --tinggi-baris-laporan: 36px;
+  --tinggi-bilah-atas: 56px;
+  --tinggi-bilah-bawah: 64px;
+  --ukuran-ikon: 24px;
+
+  /* Sudut, garis, bayangan */
+  --radius-kecil: 8px;
+  --radius-sedang: 12px;
+  --radius-penanda: 999px;
+  --tebal-garis-1: 1px;
+  --tebal-garis-fokus: 2px;
+  --garis-jumlah: 3px double var(--warna-netral-900);
+  --bayangan-menu: 0 4px 16px rgba(15, 23, 42, .12);
+}
