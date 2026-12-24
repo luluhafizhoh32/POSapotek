@@ -1,67 +1,62 @@
-# PharmaPOS — System Architecture & Design Specification
+# Arsitektur PharmaPOS
 
-## 1. Ringkasan Arsitektur
-PharmaPOS dirancang menggunakan arsitektur **Clean Architecture & Multi-Tier Modular Monolith** yang memisahkan tanggung jawab antara:
-1. **Frontend Presentation Tier (Mobile)**: Dibangun menggunakan Flutter untuk kemudahan pengoperasian kasir di berbagai tablet atau smartphone Android/iOS, mendukung responsivitas dan pemindaian barcode kamera cepat.
-2. **Application Service Tier (Backend)**: Dibangun menggunakan NestJS (Node.js + TypeScript) dengan pola modular (Modules, Services, Controllers, DTOs, Guards, Interceptors) dan validasi otomatis.
-3. **Data Persistence Tier (Database)**: Menggunakan MySQL (MariaDB) yang di-host secara lokal via XAMPP, dengan akses ORM menggunakan Prisma untuk memastikan type-safety mutlak dan kemudahan visualisasi data menggunakan phpMyAdmin.
-4. **AI Analytics Tier**: Menyediakan modul kalkulasi prediktif (Forecasting stok FEFO, deteksi interaksi obat, dan analisis ABC produk).
+Dokumen ini menggambarkan kode yang ada sekarang. Kebutuhan dan aturan bisnis ada di `docs/05-prd/PRD.md`.
+`database/schema.sql` adalah rancangan awal untuk MySQL dan tidak dipakai. Skema yang berlaku ada di `backend/migrations/`.
 
----
+## 1. Susunan sistem
 
-## 2. Diagram Alur Transaksi (End-to-End Data Flow)
+| Bagian | Teknologi | Letak |
+| --- | --- | --- |
+| Aplikasi | Flutter, Riverpod, Dio, Drift/SQLite | `mobile/` |
+| API | Fastify 5, TypeScript, Zod | `backend/src/modul/` |
+| Tugas terjadwal | node-cron | `backend/src/worker.ts` |
+| Basis data | PostgreSQL 16 dengan row-level security | `backend/migrations/` |
 
-### 2.1 Alur Penjualan Kasir (POS Sale Flow)
+Aplikasi punya dua mode:
+
+- **Mode server**: permintaan dikirim ke API di bawah `/api/v1`.
+- **Mode lokal**: permintaan yang sama ditangani `mobile/lib/data/lokal/adapter_lokal_pos.dart` memakai SQLite di perangkat.
+
+Bentuk respons kedua mode dijaga sama lewat `shared/kontrak_respons.json`.
+
+## 2. Lapisan backend
+
+| Lapisan | Letak | Tugas |
+| --- | --- | --- |
+| Rute | `modul/*/rute.ts` | cek peran, validasi Zod, bentuk respons |
+| Layanan | `modul/*/layanan.ts` | aturan bisnis dan SQL lewat `withApotek` |
+| Domain murni | `lib/` | uang, pajak, kartu stok, waktu |
+
+`withApotek` membuka satu transaksi dan membatasi data ke apotek pengguna.
+Modul `ai`, `operasionalV2`, dan `keuanganLanjutan` masih memuat SQL di berkas rute. Itu utang teknis.
+
+## 3. Alur penjualan
+
 ```mermaid
 sequenceDiagram
-    autonumber
-    actor Kasir as Petugas Kasir (Mobile)
-    participant POS as Flutter App (POS Screen)
-    participant API as NestJS /api/v1/sales
-    participant FEFO as FEFO Stock Engine
-    participant DB as MySQL Database
-    participant Log as Audit Log Engine
-
-    Kasir->>POS: Scan barcode / Tambah obat ke cart
-    Kasir->>POS: Pilih pelanggan & metode pembayaran (QRIS)
-    POS->>API: POST /api/v1/sales (Items, PaymentMethod, CustomerId)
-    API->>DB: Validasi status aktif obat & cek total stok
-    API->>FEFO: Evaluasi batch dengan expiry terdekat (ORDER BY exp_date ASC)
-    FEFO-->>API: Alokasikan kuantitas ke Batch ID tertentu
-    API->>DB: BEGIN TRANSACTION
-    API->>DB: INSERT into `sales` & `sale_items`
-    API->>DB: INSERT into `payments` (Status: PAID)
-    API->>DB: UPDATE `product_batches` (Kurangi current_quantity)
-    API->>DB: UPDATE `inventory` (Kurangi total_stock)
-    API->>DB: INSERT into `inventory_movements` (Audit Mutasi Keluar)
-    API->>Log: Catat aksi transaksi ke `audit_logs`
-    API->>DB: COMMIT TRANSACTION
-    API-->>POS: 201 Created (Invoice Detail, Receipt, Status: Success)
-    POS-->>Kasir: Tampilkan Struk Penjualan & Notifikasi Berhasil
+    actor Kasir
+    participant App as Aplikasi Flutter
+    participant API as POST /api/v1/penjualan
+    participant DB as PostgreSQL
+    Kasir->>App: pilih obat dan cara bayar
+    App->>API: baris, cara bayar, resep bila ada
+    API->>DB: mulai transaksi
+    API->>DB: cek resep siap ditebus dan pilih batch FEFO
+    API->>DB: simpan penjualan, kurangi stok, catat mutasi
+    API->>DB: simpan jurnal, tandai resep ditebus, catat audit
+    API->>DB: selesai transaksi
+    API-->>App: struk
 ```
 
----
+Bila satu langkah gagal, seluruh transaksi dibatalkan. Resep hanya berubah menjadi `ditebus` lewat penjualan.
 
-## 3. Struktur Modul Backend (NestJS)
+## 4. Penerimaan barang dan PPN
 
-Setiap fitur dalam sistem diisolasi ke dalam modul mandiri dengan kontrak interface yang jelas:
-* `AuthModule`: Registrasi, Login, Session token JWT, Refresh token, Hashing bcrypt.
-* `UsersModule` & `RolesModule`: Manajemen akun kasir, apoteker, gudang, dan hak akses (Guards).
-* `BranchesModule`: Pengaturan multi-cabang (default: Apotek Sehat Sentosa).
-* `CategoriesModule`, `SuppliersModule`, `ProductsModule`: Katalog master obat dan distributor farmasi.
-* `InventoryModule`: Monitoring stok, pelacakan batch kedaluwarsa, stock opname, mutasi stok.
-* `SalesModule` & `PaymentsModule`: Pemrosesan keranjang belanja, invoice, dan simulasi QRIS.
-* `PurchasesModule`: Pengadaan barang (Purchase Order ke PBF) dan penerimaan barang (Receiving).
-* `PrescriptionsModule`: Manajemen resep obat dokter dengan verifikasi klinis apoteker.
-* `PromotionsModule`: Aturan diskon persentase, nominal, dan bundle produk.
-* `ReportsModule`: Agregasi data penjualan harian/bulanan, omzet, margin, dan ekspor.
-* `NotificationsModule`: Peringatan otomatis stok minimum dan obat mendekati kedaluwarsa 30 hari.
-* `AiModule`: Engine prediksi kebutuhan stok, skrining interaksi obat, dan analisis ABC produk.
-* `AuditModule`: Pencatatan log seluruh aktivitas kritikal sistem.
+Bila apotek bukan PKP dan pemasoknya PKP, PPN masuk ke harga perolehan batch. Harga per satuan dibulatkan ke rupiah, sehingga nilai batch bisa berbeda sedikit dari total faktur. Akun 1140 dicatat sebesar nilai batch, utang atau kas sebesar total faktur, dan selisihnya masuk ke akun 5120.
 
----
+## 5. Keamanan
 
-## 4. Keamanan & Best Practices
-* **Parameterized Queries**: Seluruh interaksi database melalui Prisma ORM secara otomatis menggunakan parameter binding, mencegah kerentanan SQL Injection.
-* **Role Guards**: Setiap controller backend dilindungi oleh `JwtAuthGuard` dan `RolesGuard` yang memeriksa payload JWT secara stateless.
-* **Sanitasi Input**: Menggunakan `class-validator` dan `class-transformer` untuk memastikan data yang masuk ke controller sesuai dengan tipe data yang ditentukan.
+- Kata sandi disimpan sebagai hash argon2. Sesi memakai JWT.
+- Setiap rute memeriksa peran lewat `izinkanPeran`.
+- Query memakai parameter dan data antar apotek dipisahkan oleh row-level security.
+- Rahasia disimpan di `.env` yang tidak dilacak Git. Contohnya ada di `.env.example`.

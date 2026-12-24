@@ -7,8 +7,9 @@ Aplikasi kasir dan akuntansi apotek. Backend: Fastify, TypeScript, PostgreSQL 16
 1. Kebutuhan (KF-), aturan bisnis (AB-), dan hak akses bab 4: `docs/05-prd/PRD.md`
 2. Aturan FEFO dan QRIS: `docs/business_rules_fefo_qris.md`
 3. Token desain: `docs/10-ui/tokens.css`
+4. Susunan sistem: `docs/architecture.md`
 
-`docs/architecture.md` sudah usang karena masih menyebut NestJS, Prisma, dan MySQL. Jangan dijadikan acuan.
+`database/schema.sql` adalah rancangan awal untuk MySQL dan tidak dipakai. Skema yang berlaku ada di `backend/migrations/`.
 Baca bagian PRD yang disebut pada perintah, tidak perlu seluruh berkas.
 
 ## Lapisan
