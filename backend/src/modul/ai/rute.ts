@@ -10,6 +10,7 @@ import { GalatAplikasi } from '../../lib/galat.js';
 import { Jam } from '../../lib/jam.js';
 import { buatNomorDokumen } from '../../lib/nomor.js';
 import { validasiZod } from '../../lib/validasi.js';
+import { kirimNotifikasiKePeran } from '../notifikasi/layanan.js';
 import { zAlasan, zSatuanUsia, zUsia } from '../../lib/aturanValidasi.js';
 
 interface AturanInteraksi {
@@ -458,16 +459,15 @@ PERTANYAAN (${u.peran}): ${pertanyaan}`;
         );
 
         const row = ins.rows[0]!;
-        await client.query(
-          `INSERT INTO notifikasi (apotek_id, jenis, judul, isi, peran_tujuan, dibuat_pada)
-           VALUES ($1, 'resep_masuk', $2, $3, 'apa', $4)`,
-          [
-            u.apotekId,
-            `Resep masuk baru (${row.nomor_resep})`,
-            `Pasien ${row.nama_pasien} menunggu pengkajian dan verifikasi Apoteker.`,
-            waktuIso,
-          ],
-        ).catch(() => {});
+        await kirimNotifikasiKePeran(client, {
+          apotekId: u.apotekId,
+          peran: 'apa',
+          jenis: 'resep_masuk',
+          judul: `Resep masuk baru (${row.nomor_resep})`,
+          isi: `Pasien ${row.nama_pasien} menunggu pengkajian dan verifikasi Apoteker.`,
+          tautanTipe: 'resep_terverifikasi',
+          tautanId: Number(row.id),
+        });
 
         await catatAudit(client, {
           apotekId: u.apotekId,
@@ -602,16 +602,15 @@ PERTANYAAN (${u.peran}): ${pertanyaan}`;
           row = ins.rows[0]!;
         }
 
-        await client.query(
-          `INSERT INTO notifikasi (apotek_id, jenis, judul, isi, peran_tujuan, dibuat_pada)
-           VALUES ($1, 'resep_siap', $2, $3, 'kasir', $4)`,
-          [
-            u.apotekId,
-            `Resep siap ditebus (${row.nomor_resep})`,
-            `Resep atas nama ${row.nama_pasien} sudah diverifikasi Apoteker dan siap ditebus di Kasir.`,
-            waktuIso,
-          ],
-        ).catch(() => {});
+        await kirimNotifikasiKePeran(client, {
+          apotekId: u.apotekId,
+          peran: 'kasir',
+          jenis: 'resep_siap',
+          judul: `Resep siap ditebus (${row.nomor_resep})`,
+          isi: `Resep atas nama ${row.nama_pasien} sudah diverifikasi Apoteker dan siap ditebus di Kasir.`,
+          tautanTipe: 'resep_terverifikasi',
+          tautanId: Number(row.id),
+        });
 
         await catatAudit(client, {
           apotekId: u.apotekId,
@@ -724,16 +723,15 @@ PERTANYAAN (${u.peran}): ${pertanyaan}`;
           row = ins.rows[0]!;
         }
 
-        await client.query(
-          `INSERT INTO notifikasi (apotek_id, jenis, judul, isi, peran_tujuan, dibuat_pada)
-           VALUES ($1, 'resep_ditolak', $2, $3, 'kasir', $4)`,
-          [
-            u.apotekId,
-            `Resep ditolak Apoteker (${row.nomor_resep})`,
-            `Resep pasien ${row.nama_pasien} ditolak: ${row.alasan_penolakan}`,
-            waktuIso,
-          ],
-        ).catch(() => {});
+        await kirimNotifikasiKePeran(client, {
+          apotekId: u.apotekId,
+          peran: 'kasir',
+          jenis: 'resep_ditolak',
+          judul: `Resep ditolak Apoteker (${row.nomor_resep})`,
+          isi: `Resep pasien ${row.nama_pasien} ditolak: ${row.alasan_penolakan}`,
+          tautanTipe: 'resep_terverifikasi',
+          tautanId: Number(row.id),
+        });
 
         await catatAudit(client, {
           apotekId: u.apotekId,
