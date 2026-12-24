@@ -58,4 +58,22 @@ describe('KF-116: penolakan fungsi di luar hak peran', () => {
     expect(r.statusCode).toBe(403);
     expect(r.json().galat.kode).toBe('DILARANG');
   });
+
+  it('Pemilik hanya boleh memutuskan resep bila ia tercatat sebagai apoteker penanggung jawab', async () => {
+    const setujui = () =>
+      uji.kirim('pemilik', 'POST', '/resep-terverifikasi', {
+        nama_dokter: 'dr. Contoh',
+        nama_pasien: 'Ibu Sari',
+        daftar_obat: [{ nama: 'Amoxicillin 500 mg', jumlah: '2 strip' }],
+      });
+    const atur = (isi: object) => uji.kirim('pemilik', 'PUT', '/pengaturan', isi);
+
+    expect((await setujui()).statusCode).toBe(403);
+    expect((await atur({ nama_apj: 'Apoteker Lain', nomor_sipa: 'SIPA-CONTOH-1' })).statusCode).toBe(200);
+    expect((await setujui()).statusCode).toBe(403);
+    expect((await atur({ nama_apj: 'Pemilik Contoh', nomor_sipa: '' })).statusCode).toBe(200);
+    expect((await setujui()).statusCode).toBe(403);
+    expect((await atur({ nama_apj: 'Pemilik Contoh', nomor_sipa: 'SIPA-CONTOH-1' })).statusCode).toBe(200);
+    expect((await setujui()).statusCode).toBe(201);
+  });
 });

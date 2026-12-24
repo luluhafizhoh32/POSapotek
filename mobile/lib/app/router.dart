@@ -504,6 +504,11 @@ class _CangkangUtamaState extends ConsumerState<CangkangUtama>
                   LucideIcons.shieldCheck,
                   () => const LayarKepatuhanFefo()
                 ),
+                (
+                  'Kajian Resep (Apoteker)',
+                  LucideIcons.sparkles,
+                  () => const LayarCekInteraksiAi()
+                ),
                 ('Pengguna', LucideIcons.users, () => const LayarPengguna()),
                 (
                   'Pengaturan',

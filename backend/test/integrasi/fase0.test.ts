@@ -29,7 +29,7 @@ describe('Fase 0: Skema, RLS, Hanya-Sisip, Penomoran, dan Kesehatan', () => {
     expect(res.json()).toEqual({ data: { status: 'ok', basis_data: 'ok' } });
   });
 
-  it('apotekBuat membuat apotek, pengaturan, 18 akun, dan pemilik dengan wajib_ganti_sandi=true', async () => {
+  it('apotekBuat membuat apotek, pengaturan, 19 akun, dan pemilik dengan wajib_ganti_sandi=true', async () => {
     const { apotekId, pemilikId } = await buatApotekDenganPemilik({
       kode: 'BKS01',
       nama: 'Apotek Contoh',
@@ -45,7 +45,7 @@ describe('Fase 0: Skema, RLS, Hanya-Sisip, Penomoran, dan Kesehatan', () => {
       const r = await client.query<{ cnt: string }>('SELECT count(*) AS cnt FROM akun');
       return Number(r.rows[0]?.cnt ?? 0);
     });
-    expect(jumlahAkun).toBe(18);
+    expect(jumlahAkun).toBe(19);
 
     const pool = getPool();
     const resUser = await pool.query<{ peran: string; wajib_ganti_sandi: boolean }>(

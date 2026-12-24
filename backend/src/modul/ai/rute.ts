@@ -5,10 +5,11 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { withApotek } from '../../db/withApotek.js';
 import { catatAudit } from '../../lib/audit.js';
-import { autentikasi, izinkanPeran } from '../../lib/authMiddleware.js';
+import { autentikasi, izinkanPemutusResep, izinkanPeran } from '../../lib/authMiddleware.js';
 import { GalatAplikasi } from '../../lib/galat.js';
 import { Jam } from '../../lib/jam.js';
 import { buatNomorDokumen } from '../../lib/nomor.js';
+import { sisaPadaResep, type JumlahDitebus, type ObatResep } from '../../lib/resep.js';
 import { validasiZod } from '../../lib/validasi.js';
 import { kirimNotifikasiKePeran } from '../notifikasi/layanan.js';
 import { zAlasan, zSatuanUsia, zUsia } from '../../lib/aturanValidasi.js';
@@ -30,6 +31,11 @@ const pathAturanInteraksi = path.resolve(
 const BASIS_INTERAKSI: AturanInteraksi[] = JSON.parse(
   fs.readFileSync(pathAturanInteraksi, 'utf8'),
 ) as AturanInteraksi[];
+
+function denganSisa(daftar: ObatResep[], ditebus: JumlahDitebus) {
+  const sisa = sisaPadaResep(daftar, ditebus);
+  return daftar.map((o, i) => ({ ...o, sisa: sisa[i] }));
+}
 
 const skemaCekInteraksi = z.object({
   daftar_obat: z.array(z.string().trim().min(1)).min(1).max(30),
@@ -500,7 +506,7 @@ PERTANYAAN (${u.peran}): ${pertanyaan}`;
 
   app.post(
     '/resep-terverifikasi',
-    { preHandler: [autentikasi, izinkanPeran(['apa'])] },
+    { preHandler: [autentikasi, izinkanPemutusResep] },
     async (request, reply) => {
       const body = validasiZod(skemaVerifikasiResep, request.body);
       if (
@@ -638,7 +644,7 @@ PERTANYAAN (${u.peran}): ${pertanyaan}`;
 
   app.post(
     '/resep-terverifikasi/tolak',
-    { preHandler: [autentikasi, izinkanPeran(['apa'])] },
+    { preHandler: [autentikasi, izinkanPemutusResep] },
     async (request, reply) => {
       const body = validasiZod(skemaTolakResep, request.body);
       const u = request.pengguna!;
@@ -780,7 +786,8 @@ PERTANYAAN (${u.peran}): ${pertanyaan}`;
           telepon_pasien: string | null;
           lampiran_id: string | null;
           catatan_kasir: string | null;
-          daftar_obat: unknown;
+          daftar_obat: ObatResep[];
+          jumlah_ditebus: JumlahDitebus;
           peringatan_ai: unknown;
           catatan_klinis: string | null;
           status: string;
@@ -794,7 +801,7 @@ PERTANYAAN (${u.peran}): ${pertanyaan}`;
         }>(
           `SELECT r.id, r.nomor_resep, r.nama_dokter, r.sip_dokter, r.tanggal_resep,
                   r.nama_pasien, r.telepon_pasien, r.lampiran_id, r.catatan_kasir,
-                  r.daftar_obat, r.peringatan_ai, r.catatan_klinis, r.status, r.alasan_penolakan,
+                  r.daftar_obat, r.jumlah_ditebus, r.peringatan_ai, r.catatan_klinis, r.status, r.alasan_penolakan,
                   p.nama_lengkap AS nama_apoteker, r.dikirim_pada, r.diverifikasi_pada,
                   r.penjualan_id, r.ditebus_pada, r.ditolak_pada
            FROM resep_terverifikasi r
@@ -815,7 +822,7 @@ PERTANYAAN (${u.peran}): ${pertanyaan}`;
           telepon_pasien: r.telepon_pasien,
           lampiran_id: r.lampiran_id,
           catatan_kasir: r.catatan_kasir,
-          daftar_obat: r.daftar_obat,
+          daftar_obat: denganSisa(r.daftar_obat, r.jumlah_ditebus),
           peringatan_ai: r.peringatan_ai,
           catatan_klinis: r.catatan_klinis,
           status: r.status,

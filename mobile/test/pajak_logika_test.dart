@@ -150,8 +150,8 @@ void main() {
     });
   });
 
-  group('KF-136 & AB-15: Selisih pembulatan PPN penerimaan mode lokal ke akun 5120', () {
-    test('total 3699630 dan nilaiBatch 3700000 -> 1140 debit 3700000, 5120 kredit 370, 2110 kredit 3699630', () {
+  group('KF-136 & AB-15: Selisih pembulatan PPN penerimaan mode lokal ke akun 5140', () {
+    test('total 3699630 dan nilaiBatch 3700000 -> 1140 debit 3700000, 5140 kredit 370, 2110 kredit 3699630', () {
       final j = buatBarisJurnalPenerimaan(
         total: 3699630,
         nilaiBatch: 3700000,
@@ -159,12 +159,12 @@ void main() {
       expect(apakahJurnalSeimbang(j), isTrue);
       expect(j.map((b) => (b.akunKode, b.debit, b.kredit)).toList(), [
         ('1140', 3700000, 0),
-        ('5120', 0, 370),
+        ('5140', 0, 370),
         ('2110', 0, 3699630),
       ]);
     });
 
-    test('total 100500 dan nilaiBatch 100000 -> 5120 debit 500 dan jurnal seimbang', () {
+    test('total 100500 dan nilaiBatch 100000 -> 5140 debit 500 dan jurnal seimbang', () {
       final j = buatBarisJurnalPenerimaan(
         total: 100500,
         nilaiBatch: 100000,
@@ -172,7 +172,7 @@ void main() {
       expect(apakahJurnalSeimbang(j), isTrue);
       expect(j.map((b) => (b.akunKode, b.debit, b.kredit)).toList(), [
         ('1140', 100000, 0),
-        ('5120', 500, 0),
+        ('5140', 500, 0),
         ('2110', 0, 100500),
       ]);
     });
@@ -284,8 +284,8 @@ void main() {
       final barisNs = (nsData['baris'] as List).cast<Map<String, dynamic>>();
       final baris1140 = barisNs.firstWhere((r) => r['akun_kode'] == '1140');
       expect((baris1140['debit'] as num).toInt(), equals(nilaiStokBatch));
-      final baris5120 = barisNs.firstWhere((r) => r['akun_kode'] == '5120');
-      expect((baris5120['kredit'] as num).toInt(), equals(370));
+      final baris5140 = barisNs.firstWhere((r) => r['akun_kode'] == '5140');
+      expect((baris5140['kredit'] as num).toInt(), equals(370));
     });
   });
 }

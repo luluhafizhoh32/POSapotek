@@ -567,7 +567,7 @@ export async function simpanPenerimaanLayanan(
       barisJurnalBeli.push({ akunId: petaAkun.get(kodeAkunKredit)!.id, debit: 0, kredit: totalFaktur });
       if (selisih !== 0) {
         barisJurnalBeli.push({
-          akunId: petaAkun.get('5120')!.id,
+          akunId: petaAkun.get('5140')!.id,
           debit: Math.max(0, -selisih),
           kredit: Math.max(0, selisih),
         });

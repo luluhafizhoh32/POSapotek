@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { tutupSemuaPool } from '../../src/db/pool.js';
+import { getMigratorPool, tutupSemuaPool } from '../../src/db/pool.js';
 import { Jam } from '../../src/lib/jam.js';
 import { bangunServer } from '../../src/server.js';
 import { siapkanApotekUji, unggahFoto, type ApotekUji } from '../bantu/apotekUji.js';
@@ -104,5 +104,32 @@ describe('KF-124: keputusan resep oleh apoteker', () => {
     });
     const kotakKasir = await uji.kirim('kasir', 'GET', '/notifikasi');
     expect(kotakKasir.json().data.map((n: { jenis: string }) => n.jenis)).toEqual(['resep_siap']);
+  });
+
+  it('resep tetap tersimpan bila notifikasinya gagal, dan kegagalannya tercatat', async () => {
+    const id = await kasirKirimResep();
+    await getMigratorPool().query(
+      `CREATE FUNCTION uji_gagal_notif() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'notifikasi sengaja gagal'; END $$;
+       CREATE TRIGGER uji_gagal_notif BEFORE INSERT ON notifikasi FOR EACH ROW EXECUTE FUNCTION uji_gagal_notif();`,
+    );
+    try {
+      const r = await uji.kirim('apoteker', 'POST', '/resep-terverifikasi', {
+        resep_masuk_id: id,
+        nama_dokter: 'dr. Contoh',
+        nama_pasien: 'Ibu Sari',
+        daftar_obat: obat,
+      });
+      expect(r.statusCode).toBe(201);
+    } finally {
+      await getMigratorPool().query(
+        `DROP TRIGGER uji_gagal_notif ON notifikasi; DROP FUNCTION uji_gagal_notif();`,
+      );
+    }
+    expect(await uji.baca(`SELECT status FROM resep_terverifikasi WHERE id = $1`, [id])).toEqual([
+      { status: 'siap_ditebus' },
+    ]);
+    expect(
+      await uji.baca(`SELECT hasil FROM jejak_audit WHERE aksi = 'notifikasi.kirim'`),
+    ).toEqual([{ hasil: 'gagal' }]);
   });
 });

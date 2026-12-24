@@ -86,7 +86,7 @@ Hak akses rilis 1 (B = boleh, L = lihat saja, — = tidak boleh):
 | Mencatat penjualan | B | — | — | — |
 | Riwayat penjualan | L (miliknya) | L | — | L |
 | Mengirim foto resep | B | — | — | — |
-| Memverifikasi atau menolak resep | — | B | — | — |
+| Memverifikasi atau menolak resep | — | B | — | B* |
 | Membuat Surat Pesanan | — | — | B | B |
 | Menandatangani Surat Pesanan | — | B | — | — |
 | Mencatat penerimaan barang | — | L | B | L |
@@ -97,6 +97,8 @@ Hak akses rilis 1 (B = boleh, L = lihat saja, — = tidak boleh):
 | Laporan penjualan dan keuangan | — | — | — | L |
 | Menutup periode akuntansi | — | — | — | B |
 | Pengguna dan pengaturan apotek | — | — | — | B |
+
+\* Pemilik hanya boleh memutuskan resep bila ia tercatat sebagai apoteker penanggung jawab (AB-03).
 
 Pemisahan tugas: pembuat SP tidak boleh menandatangani SP yang sama, dan pengaju pengurangan stok tidak boleh mengesahkan pengajuannya sendiri.
 
@@ -269,6 +271,14 @@ MAKA sistem menolak penyimpanan
 DAN menampilkan pesan bahwa resep harus diverifikasi apoteker
 ```
 
+```gherkin
+DIBERIKAN resep Amoxicillin 5 strip berstatus siap ditebus
+KETIKA kasir menjual 2 strip dari resep itu
+MAKA resep tetap siap ditebus dengan sisa 3 strip
+DAN sistem menolak penjualan yang melebihi 3 strip
+DAN resep berstatus ditebus setelah sisanya habis
+```
+
 - **KF-126** [Should] Sistem harus mengirim foto resep dan nama pasien dari kasir ke daftar tunggu apoteker. *(asal: C-04)*
 - **KF-127** [Should] Sistem harus mewajibkan alasan minimal 10 karakter saat apoteker menolak resep. *(asal: C-04; aturan: AB-03)*
 - **KF-102** [Should] Sistem harus menampilkan pasangan obat, tingkat risiko, dan saran bila daftar obat yang diperiksa apoteker cocok dengan basis aturan interaksi. *(asal: C-06; aturan: AB-03)*
@@ -405,7 +415,7 @@ AB-01 sampai AB-07 mengikuti MP6. Aturan baru dimulai dari AB-13 karena AB-08 sa
 
 - **AB-01** Obat dikeluarkan dengan prinsip FEFO. Batch tidak boleh dijual sejak tanggal kedaluwarsanya.
 - **AB-02** Obat resep wajib diverifikasi apoteker sebelum diserahkan.
-- **AB-03** Keputusan klinis dan otorisasi adalah wewenang apoteker. AI hanya memberi peringatan.
+- **AB-03** Keputusan klinis dan otorisasi adalah wewenang apoteker. Pemilik boleh memutuskan resep hanya bila ia tercatat sebagai apoteker penanggung jawab dan nomor SIPA-nya terisi. AI hanya memberi peringatan.
 - **AB-04** Batas konfirmasi QRIS adalah 15 menit. Aturan ini berlaku saat KF-149 dikerjakan.
 - **AB-05** Pemesanan dan penerimaan obat dari PBF memerlukan tanda tangan apoteker.
 - **AB-06** Setiap pergerakan stok tercatat dan terhubung ke dokumen sumbernya.
@@ -492,7 +502,7 @@ Aturan interaksi:
 | `penjualan` | `transaksi_penjualan` | 1 penjualan : N baris |
 | `baris_penjualan` | `detail_penjualan` | 1 baris : N pengambilan batch |
 | `pengambilan_batch` | `detail_penjualan.id_batch` | N pengambilan : 1 batch |
-| `resep_terverifikasi` | `resep` | 1 resep : 0..1 penjualan |
+| `resep_terverifikasi` | `resep` | 1 resep : 0..n penjualan |
 | `surat_pesanan` | `purchase_order` | 1 SP : N baris, N penerimaan |
 | `baris_surat_pesanan` | `detail_po` | N baris : 1 barang |
 | `penerimaan_barang` | `penerimaan_barang` | 1 penerimaan : N baris |
@@ -684,6 +694,7 @@ Contoh berlaku untuk apotek yang bukan PKP.
 | Pembayaran utang tunai | 2110 Utang Usaha | 1110 Kas |
 | Obat kedaluwarsa | 5130 Kerugian Kedaluwarsa | 1140 Persediaan |
 | Selisih kurang saat opname | 5120 Selisih Persediaan | 1140 Persediaan |
+| Selisih pembulatan PPN saat penerimaan | 5140 Selisih Pembulatan (dibalik bila lebih) | 1140 Persediaan (dibalik bila lebih) |
 | Retur ke PBF | 2110 Utang Usaha | 1140 Persediaan |
 
 SP tidak menghasilkan jurnal karena belum ada barang atau kas yang berpindah.

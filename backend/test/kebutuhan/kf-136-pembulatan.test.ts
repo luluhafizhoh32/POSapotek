@@ -51,12 +51,12 @@ describe('KF-136: selisih pembulatan PPN', () => {
       baris: [{ barang_id: barangId, nomor_batch: 'E', tanggal_kedaluwarsa: '2028-12-20', jumlah: 1000, harga_beli: 3_333, gabung_ke_batch_ada: gabung }],
     });
 
-  it('selisih dicatat ke 5120 dan nilai batch sama dengan akun 1140', async () => {
+  it('selisih dicatat ke 5140 dan nilai batch sama dengan akun 1140', async () => {
     const id = await siapkanParacetamol(1, 3_000);
     const pbf = await uji.kirim('gudang', 'POST', '/pemasok', { kode: 'PKP1', nama: 'PBF PKP' });
     expect((await terima(id, pbf.json().data.id, 'X1', false)).statusCode).toBe(201);
     const b = await jurnalTerakhir('penerimaan');
-    expect(b).toEqual([['1140', 3_700_000, 0], ['2110', 0, 3_699_630], ['5120', 0, 370]]);
+    expect(b).toEqual([['1140', 3_700_000, 0], ['2110', 0, 3_699_630], ['5140', 0, 370]]);
     expect(jumlah(b, 1)).toBe(jumlah(b, 2));
   });
 

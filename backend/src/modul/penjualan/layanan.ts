@@ -5,6 +5,7 @@ import type { KonteksPengguna } from '../../lib/authMiddleware.js';
 import { GalatAplikasi } from '../../lib/galat.js';
 import { hitungHashPermintaan } from '../../lib/idempotensi.js';
 import { Jam } from '../../lib/jam.js';
+import { tebusResep, type JumlahDitebus, type ObatResep } from '../../lib/resep.js';
 import { buatNomorDokumen } from '../../lib/nomor.js';
 import { hitungPpn } from '../../lib/pajak.js';
 import { ambilTarifAktifDiClient } from '../pajak/layanan.js';
@@ -473,6 +474,7 @@ export async function simpanPenjualanLayanan(
       let adaOverride = false;
 
       let butuhResep = false;
+      const barangWajibResep = new Set<number>();
       for (const item of barisTerurut) {
         const brgRes = await client.query<{
           id: string;
@@ -492,6 +494,7 @@ export async function simpanPenjualanLayanan(
           brg.golongan === 'prekursor'
         ) {
           butuhResep = true;
+          barangWajibResep.add(item.barang_id);
         }
 
         if (!brg.aktif) {
@@ -629,6 +632,8 @@ export async function simpanPenjualanLayanan(
         nama_dokter: string;
         nama_pasien: string;
         catatan_klinis: string | null;
+        jumlah_ditebus: JumlahDitebus;
+        selesai: boolean;
       } | null = null;
 
       if (butuhResep || input.resep_terverifikasi_id) {
@@ -641,55 +646,34 @@ export async function simpanPenjualanLayanan(
           tanggal_resep: Date | string | null;
           nama_dokter: string | null;
           nama_pasien: string;
-          daftar_obat: Array<{ barang_id?: number | null; nama?: string; jumlah?: string | number }>;
+          daftar_obat: ObatResep[];
+          jumlah_ditebus: JumlahDitebus;
           catatan_klinis: string | null;
           status: string;
-          penjualan_id: string | null;
         }>(
           `SELECT id, nomor_resep, tanggal_resep, nama_dokter, nama_pasien,
-                  daftar_obat, catatan_klinis, status, penjualan_id
+                  daftar_obat, jumlah_ditebus, catatan_klinis, status
            FROM resep_terverifikasi
            WHERE id = $1
            FOR UPDATE`,
           [input.resep_terverifikasi_id],
         );
         const rRow = rRes.rows[0];
-        if (!rRow || rRow.status !== 'siap_ditebus' || rRow.penjualan_id !== null) {
+        if (!rRow || rRow.status !== 'siap_ditebus') {
           throw new GalatAplikasi('RESEP_BELUM_DIVERIFIKASI');
         }
 
-        if (butuhResep) {
-          const daftarObatResep = Array.isArray(rRow.daftar_obat) ? rRow.daftar_obat : [];
-          for (const r of rencana) {
-            const brgGolRes = await client.query<{ golongan: string }>(
-              `SELECT golongan FROM barang WHERE id = $1`,
-              [r.barangId],
-            );
-            const gol = brgGolRes.rows[0]?.golongan ?? 'bebas';
-            if (
-              gol !== 'keras' &&
-              gol !== 'narkotika' &&
-              gol !== 'psikotropika' &&
-              gol !== 'prekursor'
-            ) {
-              continue;
-            }
-            const cocok = daftarObatResep.find((o) => {
-              if (o.barang_id && Number(o.barang_id) === r.barangId) return true;
-              const namaResep = String(o.nama ?? '').trim().toLowerCase();
-              const namaBrg = r.namaBarang.trim().toLowerCase();
-              return namaResep.length > 0 && (namaBrg.includes(namaResep) || namaResep.includes(namaBrg));
-            });
-            if (!cocok) {
-              throw new GalatAplikasi('RESEP_BELUM_DIVERIFIKASI');
-            }
-            const mQty = String(cocok.jumlah ?? '1').match(/\d+/);
-            const maksQty = mQty ? Number(mQty[0]) : 1;
-            if (r.jumlah > maksQty) {
-              throw new GalatAplikasi('RESEP_BELUM_DIVERIFIKASI');
-            }
-          }
-        }
+        const penebusan = tebusResep(
+          Array.isArray(rRow.daftar_obat) ? rRow.daftar_obat : [],
+          rRow.jumlah_ditebus,
+          rencana.map((r) => ({
+            barangId: r.barangId,
+            namaBarang: r.namaBarang,
+            jumlah: r.jumlah,
+            wajibResep: barangWajibResep.has(r.barangId),
+          })),
+        );
+        if (!penebusan) throw new GalatAplikasi('RESEP_BELUM_DIVERIFIKASI');
 
         resepTerverifikasiData = {
           id: Number(rRow.id),
@@ -698,6 +682,8 @@ export async function simpanPenjualanLayanan(
           nama_dokter: rRow.nama_dokter ?? '-',
           nama_pasien: rRow.nama_pasien,
           catatan_klinis: rRow.catatan_klinis,
+          jumlah_ditebus: penebusan.ditebus,
+          selesai: penebusan.selesai,
         };
       }
 
@@ -852,9 +838,18 @@ export async function simpanPenjualanLayanan(
         );
         await client.query(
           `UPDATE resep_terverifikasi
-           SET status = 'ditebus', penjualan_id = $1, ditebus_pada = $2
-           WHERE id = $3`,
-          [penjualanId, waktuIso, resepTerverifikasiData.id],
+           SET jumlah_ditebus = $1::jsonb,
+               status = CASE WHEN $2::boolean THEN 'ditebus' ELSE status END,
+               ditebus_pada = CASE WHEN $2::boolean THEN $3::timestamptz ELSE NULL END,
+               penjualan_id = $4
+           WHERE id = $5`,
+          [
+            JSON.stringify(resepTerverifikasiData.jumlah_ditebus),
+            resepTerverifikasiData.selesai,
+            waktuIso,
+            penjualanId,
+            resepTerverifikasiData.id,
+          ],
         );
       }
 

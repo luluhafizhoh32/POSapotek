@@ -2,6 +2,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { jwtVerify } from 'jose';
 import { getEnv } from '../config/env.js';
 import { getPool } from '../db/pool.js';
+import { withApotek } from '../db/withApotek.js';
 import { GalatAplikasi } from './galat.js';
 import { Jam } from './jam.js';
 
@@ -118,4 +119,26 @@ export function izinkanPeran(peranDiizinkan: PeranPengguna[]) {
       throw new GalatAplikasi('DILARANG');
     }
   };
+}
+
+/**
+ * AB-03: resep diputuskan apoteker. Pemilik hanya boleh bila ia sendiri tercatat sebagai
+ * apoteker penanggung jawab pada pengaturan apotek (nama sama dan nomor SIPA terisi).
+ */
+export async function izinkanPemutusResep(request: FastifyRequest, _reply: FastifyReply): Promise<void> {
+  const u = request.pengguna;
+  if (!u) throw new GalatAplikasi('TIDAK_TERAUTENTIKASI');
+  if (u.peran === 'apa') return;
+  if (u.peran === 'pemilik') {
+    const terdaftar = await withApotek(u.apotekId, async (client) => {
+      const r = await client.query(
+        `SELECT 1 FROM pengaturan_apotek
+         WHERE apotek_id = $1 AND lower(trim(nama_apj)) = lower(trim($2)) AND trim(COALESCE(nomor_sipa, '')) <> ''`,
+        [u.apotekId, u.namaLengkap],
+      );
+      return (r.rowCount ?? 0) > 0;
+    });
+    if (terdaftar) return;
+  }
+  throw new GalatAplikasi('DILARANG');
 }

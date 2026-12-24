@@ -236,7 +236,8 @@ class MesinLokalDb extends GeneratedDatabase {
         diverifikasi_oleh INTEGER,
         diverifikasi_pada TEXT,
         ditebus_pada TEXT,
-        penjualan_id INTEGER
+        penjualan_id INTEGER,
+        jumlah_ditebus_json TEXT NOT NULL DEFAULT '{}'
       )''',
       '''CREATE TABLE IF NOT EXISTS penerimaan (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -892,7 +893,8 @@ class MesinLokalDb extends GeneratedDatabase {
         diverifikasi_oleh INTEGER,
         diverifikasi_pada TEXT,
         ditebus_pada TEXT,
-        penjualan_id INTEGER
+        penjualan_id INTEGER,
+        jumlah_ditebus_json TEXT NOT NULL DEFAULT '{}'
       )''');
       await customStatement('''INSERT INTO resep_migrasi_baru
         (id, uuid, apotek_id, nomor_resep, nama_dokter, nama_pasien, usia_pasien, satuan_usia,
@@ -1007,11 +1009,12 @@ class MesinLokalDb extends GeneratedDatabase {
   }
 
   /// Pastikan 5 akun pajak standar (PPN Masukan, Utang PPN Keluaran, Utang PPN,
-  /// Utang PPh Final, Beban PPh Final UMKM) selalu ada pada database lama maupun baru.
+  /// Utang PPh Final, Beban PPh Final UMKM) dan akun Selisih Pembulatan selalu ada pada database lama maupun baru.
   Future<void> pastikanAkunPajakTersedia() async {
     try {
       final apoteks = await customSelect('SELECT id FROM apotek').get();
       const akunPajak = [
+        ('5140', 'Selisih Pembulatan', 'beban', 'debit'),
         ('1150', 'PPN Masukan', 'aset', 'debit'),
         ('2130', 'Utang PPN Keluaran', 'liabilitas', 'kredit'),
         ('2131', 'Utang PPN', 'liabilitas', 'kredit'),
@@ -1243,6 +1246,7 @@ class MesinLokalDb extends GeneratedDatabase {
         ('5110', 'Harga Pokok Penjualan (HPP)', 'beban', 'debit'),
         ('5120', 'Kerugian Pengurangan Stok', 'beban', 'debit'),
         ('5130', 'Beban Penyusutan', 'beban', 'debit'),
+        ('5140', 'Selisih Pembulatan', 'beban', 'debit'),
         ('5210', 'Beban Gaji & Tunjangan', 'beban', 'debit'),
         ('5220', 'Beban Sewa Tempat', 'beban', 'debit'),
         ('5230', 'Beban Listrik, Air & Internet', 'beban', 'debit'),

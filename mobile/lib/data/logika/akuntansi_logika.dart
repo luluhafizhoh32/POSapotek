@@ -74,9 +74,9 @@ List<BarisJurnalMurni> buatBarisJurnalPenerimaan({
     if (ppnMasukan > 0)
       BarisJurnalMurni(akunKode: '1150', debit: ppnMasukan, kredit: 0),
     if (selisih < 0)
-      BarisJurnalMurni(akunKode: '5120', debit: -selisih, kredit: 0),
+      BarisJurnalMurni(akunKode: '5140', debit: -selisih, kredit: 0),
     if (selisih > 0)
-      BarisJurnalMurni(akunKode: '5120', debit: 0, kredit: selisih),
+      BarisJurnalMurni(akunKode: '5140', debit: 0, kredit: selisih),
     BarisJurnalMurni(akunKode: akunKredit, debit: 0, kredit: total),
   ];
 }

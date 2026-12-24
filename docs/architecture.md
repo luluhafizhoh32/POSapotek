@@ -52,7 +52,7 @@ Bila satu langkah gagal, seluruh transaksi dibatalkan. Resep hanya berubah menja
 
 ## 4. Penerimaan barang dan PPN
 
-Bila apotek bukan PKP dan pemasoknya PKP, PPN masuk ke harga perolehan batch. Harga per satuan dibulatkan ke rupiah, sehingga nilai batch bisa berbeda sedikit dari total faktur. Akun 1140 dicatat sebesar nilai batch, utang atau kas sebesar total faktur, dan selisihnya masuk ke akun 5120.
+Bila apotek bukan PKP dan pemasoknya PKP, PPN masuk ke harga perolehan batch. Harga per satuan dibulatkan ke rupiah, sehingga nilai batch bisa berbeda sedikit dari total faktur. Akun 1140 dicatat sebesar nilai batch, utang atau kas sebesar total faktur, dan selisihnya masuk ke akun 5140.
 
 ## 5. Keamanan
 

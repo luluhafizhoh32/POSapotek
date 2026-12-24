@@ -25,6 +25,7 @@ export const AKUN_AWAL: Array<{
   { kode: '5110', nama: 'Harga Pokok Penjualan', tipe: 'beban', saldo_normal: 'debit' },
   { kode: '5120', nama: 'Selisih Persediaan', tipe: 'beban', saldo_normal: 'debit' },
   { kode: '5130', nama: 'Kerugian Kedaluwarsa', tipe: 'beban', saldo_normal: 'debit' },
+  { kode: '5140', nama: 'Selisih Pembulatan', tipe: 'beban', saldo_normal: 'debit' },
   { kode: '5210', nama: 'Beban Gaji', tipe: 'beban', saldo_normal: 'debit' },
   { kode: '5220', nama: 'Beban Utilitas', tipe: 'beban', saldo_normal: 'debit' },
   { kode: '5240', nama: 'Beban Penyusutan', tipe: 'beban', saldo_normal: 'debit' },

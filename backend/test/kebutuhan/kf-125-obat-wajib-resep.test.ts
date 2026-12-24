@@ -68,6 +68,22 @@ describe('KF-125: obat wajib resep ditolak tanpa resep siap ditebus', () => {
     expect(await uji.stokBatch('AMX-A')).toBe(18);
   });
 
+  it('resep dapat ditebus bertahap sampai jumlahnya habis', async () => {
+    const amx = await siapkanAmoxicillin();
+    const resep = await setujuiResep(amx, '5 strip');
+    const status = async () => {
+      const d = (await uji.kirim('kasir', 'GET', '/resep-terverifikasi')).json().data;
+      return [d[0].status, d[0].daftar_obat[0].sisa];
+    };
+    expect((await jual(amx, 2, resep)).statusCode).toBe(201);
+    expect(await status()).toEqual(['siap_ditebus', 3]);
+    expect((await jual(amx, 4, resep)).statusCode).toBe(422);
+    expect((await jual(amx, 3, resep)).statusCode).toBe(201);
+    expect(await status()).toEqual(['ditebus', 0]);
+    expect((await jual(amx, 1, resep)).statusCode).toBe(422);
+    expect(await uji.stokBatch('AMX-A')).toBe(15);
+  });
+
   it('menolak jumlah yang melebihi resep', async () => {
     const amx = await siapkanAmoxicillin();
     const resep = await setujuiResep(amx, '2 strip');

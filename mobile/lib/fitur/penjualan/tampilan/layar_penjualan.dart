@@ -187,10 +187,10 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
       final o = raw as Map<String, dynamic>;
       final nama = (o['nama'] as String? ?? '').trim();
       final barangId = (o['barang_id'] as num?)?.toInt();
-      final qtyMatch =
-          RegExp(r'\d+').firstMatch((o['jumlah'] ?? '1').toString());
+      final qtyMatch = RegExp(r'\d+')
+          .firstMatch((o['sisa'] ?? o['jumlah'] ?? '1').toString());
       final qty = int.tryParse(qtyMatch?.group(0) ?? '1') ?? 1;
-      if (nama.isEmpty && barangId == null) continue;
+      if (qty == 0 || (nama.isEmpty && barangId == null)) continue;
 
       ItemBarangPos? cocok;
       if (barangId != null) {
@@ -374,7 +374,9 @@ class _LayarPenjualanState extends ConsumerState<LayarPenjualan> {
                               obat
                                   .map((o) {
                                     final m = o as Map<String, dynamic>;
-                                    return '${m['nama']} (${m['jumlah'] ?? '1'})';
+                                    final sisa = m['sisa'];
+                                    return '${m['nama']} (${m['jumlah'] ?? '1'}'
+                                        '${sisa == null ? '' : ', sisa $sisa'})';
                                   })
                                   .join(', '),
                               style: TokenTipografi.keterangan,

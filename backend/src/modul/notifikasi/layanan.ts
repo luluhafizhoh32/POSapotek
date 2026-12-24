@@ -1,6 +1,7 @@
 import type pg from 'pg';
 import { z } from 'zod';
 import { withApotek } from '../../db/withApotek.js';
+import { catatAudit } from '../../lib/audit.js';
 import type { PeranPengguna } from '../../lib/authMiddleware.js';
 import { GalatAplikasi } from '../../lib/galat.js';
 import { Jam } from '../../lib/jam.js';
@@ -106,8 +107,8 @@ export async function tandaiSemuaDibacaLayanan(
 
 /**
  * Mengirim satu notifikasi ke setiap pengguna aktif berperan tertentu, di dalam transaksi pemanggil.
- * Galat sengaja tidak ditelan: di PostgreSQL satu perintah gagal membatalkan seluruh transaksi,
- * sehingga `.catch(() => {})` hanya menyembunyikan penyebabnya.
+ * Notifikasi yang gagal tidak membatalkan resepnya: hanya bagian ini yang dikembalikan lewat SAVEPOINT,
+ * lalu kegagalannya dicatat di jejak audit supaya tidak tersembunyi.
  */
 export async function kirimNotifikasiKePeran(
   client: pg.PoolClient,
@@ -121,21 +122,36 @@ export async function kirimNotifikasiKePeran(
     tautanId: number;
   },
 ): Promise<void> {
-  await client.query(
-    `INSERT INTO notifikasi
-       (apotek_id, penerima_id, jenis, judul, isi, tautan_tipe, tautan_id, dibuat_pada)
-     SELECT apotek_id, id, $3, $4, $5, $6, $7, $8
-     FROM pengguna
-     WHERE apotek_id = $1 AND peran = $2 AND aktif = true`,
-    [
-      data.apotekId,
-      data.peran,
-      data.jenis,
-      data.judul,
-      data.isi,
-      data.tautanTipe,
-      String(data.tautanId),
-      Jam.sekarang().toISO(),
-    ],
-  );
+  await client.query('SAVEPOINT kirim_notifikasi');
+  try {
+    await client.query(
+      `INSERT INTO notifikasi
+         (apotek_id, penerima_id, jenis, judul, isi, tautan_tipe, tautan_id, dibuat_pada)
+       SELECT apotek_id, id, $3, $4, $5, $6, $7, $8
+       FROM pengguna
+       WHERE apotek_id = $1 AND peran = $2 AND aktif = true`,
+      [
+        data.apotekId,
+        data.peran,
+        data.jenis,
+        data.judul,
+        data.isi,
+        data.tautanTipe,
+        String(data.tautanId),
+        Jam.sekarang().toISO(),
+      ],
+    );
+    await client.query('RELEASE SAVEPOINT kirim_notifikasi');
+  } catch (galat) {
+    await client.query('ROLLBACK TO SAVEPOINT kirim_notifikasi');
+    await catatAudit(client, {
+      apotekId: data.apotekId,
+      penggunaId: null,
+      aksi: 'notifikasi.kirim',
+      entitas: data.tautanTipe,
+      entitasId: data.tautanId,
+      hasil: 'gagal',
+      detail: { jenis: data.jenis, sebab: galat instanceof Error ? galat.message : String(galat) },
+    });
+  }
 }
