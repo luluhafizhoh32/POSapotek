@@ -124,6 +124,33 @@ void main() {
           .cast<Map<String, dynamic>>()
           .firstWhere((r) => (r['id'] as num).toInt() == resepId);
       expect(resepTersimpan['status'], 'siap_ditebus');
+
+      // Keputusan tim #2: Pemilik ditolak 403 sebelum tercatat sebagai APJ ber-SIPA,
+      // lalu diterima setelah nama_apj sama dengan namanya dan nomor_sipa terisi.
+      final resPemilikSebelum = await dio.post(
+        '/resep-terverifikasi',
+        data: payloadResep,
+        options: Options(headers: {'Authorization': 'Bearer $tokPemilik'}),
+      );
+      expect(resPemilikSebelum.statusCode, 403);
+
+      final putApj = await dio.put(
+        '/pengaturan',
+        data: {
+          'nama_apj': 'Pemilik Apotek',
+          'nomor_sipa': '19900101/SIPA-14.03/2026/001',
+        },
+        options: Options(headers: {'Authorization': 'Bearer $tokPemilik'}),
+      );
+      expect(putApj.statusCode, 200);
+
+      final resPemilikApj = await dio.post(
+        '/resep-terverifikasi',
+        data: payloadResep,
+        options: Options(headers: {'Authorization': 'Bearer $tokPemilik'}),
+      );
+      expect(resPemilikApj.statusCode, 201,
+          reason: 'Pemilik yang tercatat sebagai APJ ber-SIPA boleh menyetujui resep');
     },
   );
 }

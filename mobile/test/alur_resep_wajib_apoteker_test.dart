@@ -214,4 +214,107 @@ void main() {
     expect(gagalUlang.statusCode, 422);
     expect(gagalUlang.data['galat']['kode'], 'RESEP_BELUM_DIVERIFIKASI');
   });
+
+  test('KF-125: Resep 5 strip ditebus bertahap (jual 2 -> sisa 3 siap_ditebus, jual 4 ditolak, jual 3 -> ditebus)', () async {
+    final tokenKasir = await masuk('kasir1', 'Kasir123!');
+    final tokenApa = await masuk('apoteker1', 'Apoteker123!');
+
+    final brgRes = await dio.get(
+      '/barang',
+      queryParameters: {'q': 'Amoxicillin'},
+      options: Options(headers: {'Authorization': 'Bearer $tokenKasir'}),
+    );
+    final amox = (brgRes.data['data'] as List).cast<Map<String, dynamic>>().first;
+    final amoxId = (amox['id'] as num).toInt();
+
+    // Apoteker verifikasi resep 5 strip Amoxicillin
+    final verifRes = await dio.post(
+      '/resep-terverifikasi',
+      data: {
+        'nama_dokter': 'dr. Lestari',
+        'sip_dokter': '503/SIP/2026/009',
+        'tanggal_resep': '2026-12-25',
+        'nama_pasien': 'Bapak Budi',
+        'daftar_obat': [
+          {
+            'barang_id': amoxId,
+            'nama': amox['nama'],
+            'dosis': '3x1 sesudah makan',
+            'jumlah': '5 strip',
+          },
+        ],
+        'peringatan_ai': [],
+      },
+      options: Options(headers: {'Authorization': 'Bearer $tokenApa'}),
+    );
+    expect(verifRes.statusCode, 201);
+    final resepId = (verifRes.data['data']['id'] as num).toInt();
+
+    Future<Map<String, dynamic>> ambilResep() async {
+      final listRes = await dio.get(
+        '/resep-terverifikasi',
+        options: Options(headers: {'Authorization': 'Bearer $tokenApa'}),
+      );
+      expect(listRes.statusCode, 200);
+      return (listRes.data['data'] as List)
+          .cast<Map<String, dynamic>>()
+          .firstWhere((r) => (r['id'] as num).toInt() == resepId);
+    }
+
+    // 1. Jual 2 strip -> berhasil, status tetap siap_ditebus dan sisa 3
+    final jual2 = await dio.post(
+      '/penjualan',
+      data: {
+        'baris': [
+          {'barang_id': amoxId, 'jumlah': 2},
+        ],
+        'cara_bayar': 'tunai',
+        'uang_diterima': 50000,
+        'resep_terverifikasi_id': resepId,
+      },
+      options: Options(headers: {'Authorization': 'Bearer $tokenKasir'}),
+    );
+    expect(jual2.statusCode, 201);
+
+    final setelah2 = await ambilResep();
+    expect(setelah2['status'], 'siap_ditebus');
+    final obatSetelah2 = (setelah2['daftar_obat'] as List).cast<Map<String, dynamic>>();
+    expect((obatSetelah2.first['sisa'] as num).toInt(), 3);
+
+    // 2. Menjual 4 strip (melebihi sisa 3) -> ditolak 422
+    final jual4 = await dio.post(
+      '/penjualan',
+      data: {
+        'baris': [
+          {'barang_id': amoxId, 'jumlah': 4},
+        ],
+        'cara_bayar': 'tunai',
+        'uang_diterima': 100000,
+        'resep_terverifikasi_id': resepId,
+      },
+      options: Options(headers: {'Authorization': 'Bearer $tokenKasir'}),
+    );
+    expect(jual4.statusCode, 422);
+    expect(jual4.data['galat']['kode'], 'RESEP_BELUM_DIVERIFIKASI');
+
+    // 3. Menjual 3 strip (menghabiskan sisa) -> berhasil dan status menjadi ditebus
+    final jual3 = await dio.post(
+      '/penjualan',
+      data: {
+        'baris': [
+          {'barang_id': amoxId, 'jumlah': 3},
+        ],
+        'cara_bayar': 'tunai',
+        'uang_diterima': 100000,
+        'resep_terverifikasi_id': resepId,
+      },
+      options: Options(headers: {'Authorization': 'Bearer $tokenKasir'}),
+    );
+    expect(jual3.statusCode, 201);
+
+    final setelah3 = await ambilResep();
+    expect(setelah3['status'], 'ditebus');
+    final obatSetelah3 = (setelah3['daftar_obat'] as List).cast<Map<String, dynamic>>();
+    expect((obatSetelah3.first['sisa'] as num).toInt(), 0);
+  });
 }
