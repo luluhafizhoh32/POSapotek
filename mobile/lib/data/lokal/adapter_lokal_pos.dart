@@ -400,7 +400,7 @@ class AdapterLokalPos implements HttpClientAdapter {
         return await _handleTerimaResep(apotekId, userId, _bodyMap(options.data));
       }
       if (method == 'POST' && path == '/resep-terverifikasi') {
-        if (peran != 'apa' && peran != 'pemilik') {
+        if (peran != 'apa') {
           return _galat(403, 'TIDAK_DIIZINKAN', 'Hanya Apoteker yang dapat memverifikasi resep.');
         }
         return await _handleSimpanResep(apotekId, userId, _bodyMap(options.data), ditolak: false);

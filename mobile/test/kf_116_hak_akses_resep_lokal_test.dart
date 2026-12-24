@@ -1,0 +1,89 @@
+import 'package:dio/dio.dart';
+import 'package:drift/drift.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pharmapos_mobile/data/lokal/adapter_lokal_pos.dart';
+import 'package:pharmapos_mobile/data/lokal/mesin_lokal_db.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'KF-116: Mode lokal menolak Pemilik, Kasir, dan Gudang menyetujui resep (403); hanya Apoteker diizinkan',
+    () async {
+      driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+      final db = MesinLokalDb.memori();
+      addTearDown(db.close);
+
+      final apotekId = await db.setupApotekLokal(
+        namaApotek: 'Apotek Uji KF-116',
+        ownerUsername: 'pemilik1',
+        ownerNama: 'Pemilik Apotek',
+        ownerSandi: 'Demo12345',
+        isiDataDemo: false,
+      );
+      await db.pastikanAkunDemoTersedia(apotekId);
+
+      final adapter = AdapterLokalPos(db);
+      final dio = Dio(
+        BaseOptions(
+          baseUrl: 'http://lokal/api/v1',
+          validateStatus: (_) => true,
+        ),
+      )..httpClientAdapter = adapter;
+
+      Future<String> masuk(String username) async {
+        final res = await dio.post('/auth/masuk', data: {
+          'username': username,
+          'kata_sandi': 'Demo12345',
+        });
+        expect(res.statusCode, 200, reason: 'Login $username harus berhasil');
+        return (res.data as Map<String, dynamic>)['data']['token_akses'] as String;
+      }
+
+      final payloadResep = {
+        'nama_dokter': 'dr. Andi Wijaya',
+        'sip_dokter': '503/SIP/2026/116',
+        'tanggal_resep': '2026-12-24',
+        'nama_pasien': 'Budi Santoso',
+        'daftar_obat': [
+          {'nama': 'Amoxicillin 500 mg', 'dosis': '3x1', 'jumlah': '2 strip'},
+        ],
+        'peringatan_ai': [],
+      };
+
+      // DIBERIKAN pengguna berperan pemilik pada mode lokal
+      // KETIKA ia menyetujui resep
+      // MAKA permintaan ditolak dengan kode 403
+      final tokPemilik = await masuk('pemilik1');
+      final resPemilik = await dio.post(
+        '/resep-terverifikasi',
+        data: payloadResep,
+        options: Options(headers: {'Authorization': 'Bearer $tokPemilik'}),
+      );
+      expect(resPemilik.statusCode, 403,
+          reason: 'Pemilik tidak boleh menyetujui resep (PRD Bab 4 / AB-03)');
+      expect(resPemilik.data['galat']?['kode'], 'TIDAK_DIIZINKAN');
+
+      // Kasir dan Gudang juga wajib ditolak 403
+      for (final user in const ['kasir1', 'gudang1']) {
+        final tok = await masuk(user);
+        final res = await dio.post(
+          '/resep-terverifikasi',
+          data: payloadResep,
+          options: Options(headers: {'Authorization': 'Bearer $tok'}),
+        );
+        expect(res.statusCode, 403, reason: '$user tidak boleh menyetujui resep');
+      }
+
+      // Apoteker (apa) tetap diizinkan menyetujui resep
+      final tokApa = await masuk('apoteker1');
+      final resApa = await dio.post(
+        '/resep-terverifikasi',
+        data: payloadResep,
+        options: Options(headers: {'Authorization': 'Bearer $tokApa'}),
+      );
+      expect(resApa.statusCode, anyOf(200, 201),
+          reason: 'Apoteker (apa) harus diizinkan menyetujui resep');
+    },
+  );
+}

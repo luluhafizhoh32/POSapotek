@@ -35,9 +35,9 @@ FROM apotek a
 CROSS JOIN (
   VALUES
     ('1150', 'PPN Masukan', 'aset', 'debit'),
-    ('2130', 'Utang PPN Keluaran', 'liabilitas', 'kredit'),
-    ('2131', 'Utang PPN', 'liabilitas', 'kredit'),
-    ('2140', 'Utang PPh Final', 'liabilitas', 'kredit'),
+    ('2130', 'Utang PPN Keluaran', 'kewajiban', 'kredit'),
+    ('2131', 'Utang PPN', 'kewajiban', 'kredit'),
+    ('2140', 'Utang PPh Final', 'kewajiban', 'kredit'),
     ('5310', 'Beban PPh Final UMKM', 'beban', 'debit')
 ) AS v(kode, nama, tipe, saldo_normal)
 ON CONFLICT (apotek_id, kode) DO NOTHING;

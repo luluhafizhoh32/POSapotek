@@ -150,8 +150,8 @@ void main() {
   late MesinLokalDb dbLokal;
   late BasisDataLokal dbCache;
   late AdapterLokalPos adapterAsli;
-  final _skrg = DateTime.now();
-  final acuan = DateTime(_skrg.year, _skrg.month, _skrg.day, 16, 0);
+  final skrg = DateTime.now();
+  final acuan = DateTime(skrg.year, skrg.month, skrg.day, 16, 0);
 
   final rootDir = Directory.current.parent.path;
   final mentahDir = Directory('$rootDir/docs/manual/gambar/mentah');
