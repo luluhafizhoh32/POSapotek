@@ -1,8 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:dio/dio.dart';
+import 'package:drift/drift.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pharmapos_mobile/data/logika/akuntansi_logika.dart';
 import 'package:pharmapos_mobile/data/logika/pajak_logika.dart';
+import 'package:pharmapos_mobile/data/lokal/adapter_lokal_pos.dart';
+import 'package:pharmapos_mobile/data/lokal/mesin_lokal_db.dart';
 
 Map<String, dynamic> _muatFixturePajak() {
   for (final p in const ['../shared/fixture_pajak.json', 'shared/fixture_pajak.json']) {
@@ -143,6 +147,145 @@ void main() {
       expect(r.ppnMasukanDikreditkan, 0);
       expect(r.ppnFaktur, 0);
       expect(r.totalFaktur, 100000);
+    });
+  });
+
+  group('KF-136 & AB-15: Selisih pembulatan PPN penerimaan mode lokal ke akun 5120', () {
+    test('total 3699630 dan nilaiBatch 3700000 -> 1140 debit 3700000, 5120 kredit 370, 2110 kredit 3699630', () {
+      final j = buatBarisJurnalPenerimaan(
+        total: 3699630,
+        nilaiBatch: 3700000,
+      );
+      expect(apakahJurnalSeimbang(j), isTrue);
+      expect(j.map((b) => (b.akunKode, b.debit, b.kredit)).toList(), [
+        ('1140', 3700000, 0),
+        ('5120', 0, 370),
+        ('2110', 0, 3699630),
+      ]);
+    });
+
+    test('total 100500 dan nilaiBatch 100000 -> 5120 debit 500 dan jurnal seimbang', () {
+      final j = buatBarisJurnalPenerimaan(
+        total: 100500,
+        nilaiBatch: 100000,
+      );
+      expect(apakahJurnalSeimbang(j), isTrue);
+      expect(j.map((b) => (b.akunKode, b.debit, b.kredit)).toList(), [
+        ('1140', 100000, 0),
+        ('5120', 500, 0),
+        ('2110', 0, 100500),
+      ]);
+    });
+
+    test('Adapter lokal: apotek non-PKP + pemasok PKP 1.000 unit @ 3.333 -> saldo 1140 == stok * harga_beli batch', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+      final db = MesinLokalDb.memori();
+      addTearDown(db.close);
+
+      final apotekId = await db.setupApotekLokal(
+        namaApotek: 'Apotek Uji Pembulatan',
+        ownerUsername: 'owner',
+        ownerNama: 'Pemilik',
+        ownerSandi: 'Owner1234!',
+        isiDataDemo: false,
+      );
+      await db.pastikanAkunDemoTersedia(apotekId);
+
+      final dio = Dio(BaseOptions(
+        baseUrl: 'http://lokal/api/v1',
+        validateStatus: (_) => true,
+      ))..httpClientAdapter = AdapterLokalPos(db);
+
+      Future<String> masuk(String u, String s) async {
+        final res = await dio.post('/auth/masuk', data: {'username': u, 'kata_sandi': s});
+        expect(res.statusCode, 200);
+        return (res.data['data'] as Map)['token_akses'] as String;
+      }
+
+      final tokOwner = await masuk('owner', 'Owner1234!');
+      final tokGudang = await masuk('gudang1', 'Demo12345');
+
+      // Pastikan apotek non-PKP
+      final putCfg = await dio.put(
+        '/pengaturan',
+        data: {'status_pkp': false},
+        options: Options(headers: {'Authorization': 'Bearer $tokOwner'}),
+      );
+      expect(putCfg.statusCode, 200);
+
+      // Buat pemasok PKP & barang uji
+      final resPmk = await dio.post(
+        '/pemasok',
+        data: {'kode': 'PBF-BULAT', 'nama': 'PT PBF Pembulatan', 'status_pkp': true},
+        options: Options(headers: {'Authorization': 'Bearer $tokOwner'}),
+      );
+      expect(resPmk.statusCode, 201);
+      final pmkId = (resPmk.data['data']['id'] as num).toInt();
+
+      final resBrg = await dio.post(
+        '/barang',
+        data: {
+          'nama': 'Obat Uji Pembulatan',
+          'kategori': 'generik',
+          'golongan': 'bebas',
+          'satuan': 'strip',
+          'harga_jual': 5000,
+          'stok_minimum': 10,
+        },
+        options: Options(headers: {'Authorization': 'Bearer $tokOwner'}),
+      );
+      expect(resBrg.statusCode, 201);
+      final brgId = (resBrg.data['data']['id'] as num).toInt();
+
+      // Terima 1.000 unit seharga Rp3.333 dari pemasok PKP (tarif PPN bawaan 12% x 11/12 = 11%)
+      final resPo = await dio.post(
+        '/penerimaan',
+        data: {
+          'pemasok_id': pmkId,
+          'nomor_faktur': 'FAK-BULAT-01',
+          'tanggal_faktur': '2026-12-25',
+          'cara_bayar': 'tempo',
+          'baris': [
+            {
+              'barang_id': brgId,
+              'nomor_batch': 'B-BULAT-1',
+              'tanggal_kedaluwarsa': '2028-12-25',
+              'jumlah': 1000,
+              'harga_beli': 3333,
+            },
+          ],
+        },
+        options: Options(headers: {'Authorization': 'Bearer $tokGudang'}),
+      );
+      expect(resPo.statusCode, 201);
+
+      // Hitung nilai stok * harga_beli pada batch_barang
+      final batchRows = await db.customSelect(
+        'SELECT stok, harga_beli FROM batch_barang WHERE barang_id = ?',
+        variables: [Variable.withInt(brgId)],
+      ).get();
+      expect(batchRows.length, 1);
+      final nilaiStokBatch =
+          batchRows.first.read<int>('stok') * batchRows.first.read<int>('harga_beli');
+      expect(nilaiStokBatch, 3700000);
+
+      // Cek saldo akun 1140 di Neraca Saldo == nilaiStokBatch dan Neraca Saldo seimbang
+      final now = DateTime.now();
+      final periode = '${now.year}-${now.month.toString().padLeft(2, '0')}';
+      final nsRes = await dio.get(
+        '/laporan-keuangan/neraca-saldo',
+        queryParameters: {'periode': periode},
+        options: Options(headers: {'Authorization': 'Bearer $tokOwner'}),
+      );
+      expect(nsRes.statusCode, 200);
+      final nsData = nsRes.data['data'] as Map<String, dynamic>;
+      expect(nsData['seimbang'], isTrue);
+      final barisNs = (nsData['baris'] as List).cast<Map<String, dynamic>>();
+      final baris1140 = barisNs.firstWhere((r) => r['akun_kode'] == '1140');
+      expect((baris1140['debit'] as num).toInt(), equals(nilaiStokBatch));
+      final baris5120 = barisNs.firstWhere((r) => r['akun_kode'] == '5120');
+      expect((baris5120['kredit'] as num).toInt(), equals(370));
     });
   });
 }

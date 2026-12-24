@@ -61,15 +61,22 @@ List<BarisJurnalMurni> buatBarisJurnalPenerimaan({
   required int total,
   int ppnMasukan = 0,
   String caraBayar = 'tempo',
+  int? nilaiBatch,
 }) {
   final persediaanNeto = total - ppnMasukan;
+  final persediaan = nilaiBatch ?? persediaanNeto;
+  final selisih = persediaan - persediaanNeto;
   final akunKredit =
       caraBayar == 'tunai' ? '1110' : (caraBayar == 'transfer' ? '1120' : '2110');
   return [
-    if (persediaanNeto > 0)
-      BarisJurnalMurni(akunKode: '1140', debit: persediaanNeto, kredit: 0),
+    if (persediaan > 0)
+      BarisJurnalMurni(akunKode: '1140', debit: persediaan, kredit: 0),
     if (ppnMasukan > 0)
       BarisJurnalMurni(akunKode: '1150', debit: ppnMasukan, kredit: 0),
+    if (selisih < 0)
+      BarisJurnalMurni(akunKode: '5120', debit: -selisih, kredit: 0),
+    if (selisih > 0)
+      BarisJurnalMurni(akunKode: '5120', debit: 0, kredit: selisih),
     BarisJurnalMurni(akunKode: akunKredit, debit: 0, kredit: total),
   ];
 }

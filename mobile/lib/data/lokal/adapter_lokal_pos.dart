@@ -2070,6 +2070,7 @@ class AdapterLokalPos implements HttpClientAdapter {
           Variable.withInt(userId),
         ],
       );
+      int nilaiBatch = 0;
       final saranPenataan = <Map<String, dynamic>>[];
       for (final b in baris) {
         final brgId = (b['barang_id'] as num).toInt();
@@ -2081,6 +2082,7 @@ class AdapterLokalPos implements HttpClientAdapter {
         final beliBatch = rincianBeli.dikapitalisasiKePersediaan
             ? (beliSebelumPpn * (1.0 + tarifEfektif)).round()
             : beliSebelumPpn;
+        nilaiBatch += jml * beliBatch;
 
         // Ambil batch aktif lama SEBELUM insert untuk menyusun saran penataan rak FEFO
         final brgInfo = (await db.customSelect(
@@ -2223,6 +2225,7 @@ class AdapterLokalPos implements HttpClientAdapter {
           total: total,
           ppnMasukan: ppnMasukan,
           caraBayar: caraBayar,
+          nilaiBatch: nilaiBatch,
         ),
       );
       await db.catatAuditLokal(
