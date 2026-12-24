@@ -5,6 +5,7 @@ coverage/
 .env
 backend/.env
 /data/
+backend/data/lampiran/
 *.log
 .dart_tool/
 mobile/build/
