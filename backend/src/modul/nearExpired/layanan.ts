@@ -73,7 +73,7 @@ export async function hitungNearExpiredDiClient(
       stok: r.stok,
       nilai,
     };
-    if (r.sisa_hari < 0) {
+    if (r.sisa_hari <= 0) {
       sudahKedaluwarsa.push(item);
     } else {
       mendekati.push(item);

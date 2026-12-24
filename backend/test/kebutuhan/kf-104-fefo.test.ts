@@ -47,17 +47,17 @@ describe('KF-104: stok diambil dari batch dengan ED terdekat', () => {
     expect(await uji.stokBatch('B')).toBe(15);
   });
 
-  it('batch yang sudah kedaluwarsa dilewati, batch yang habis masanya hari ini masih dijual', async () => {
+  it('batch yang lewat atau habis masanya hari ini tidak dijual, batch yang habis besok masih dijual', async () => {
     const id = await uji.buatBarang({ kode: 'FEF', nama: 'Obat FEFO 2', harga_jual: 5_000 });
     await uji.saldoAwal([
       { barang_id: id, nomor_batch: 'LEWAT', tanggal_kedaluwarsa: '2026-12-22', jumlah: 5, harga_beli: 3_000 },
       { barang_id: id, nomor_batch: 'HARI-INI', tanggal_kedaluwarsa: '2026-12-23', jumlah: 5, harga_beli: 3_000 },
+      { barang_id: id, nomor_batch: 'BESOK', tanggal_kedaluwarsa: '2026-12-24', jumlah: 5, harga_beli: 3_000 },
     ]);
     expect((await jual(id, 5)).statusCode).toBe(201);
-    expect(await uji.stokBatch('LEWAT')).toBe(5);
-    expect(await uji.stokBatch('HARI-INI')).toBe(0);
-    const ditolak = await jual(id, 1);
-    expect(ditolak.statusCode).toBe(422);
+    expect(await uji.stokBatch('BESOK')).toBe(0);
+    expect((await jual(id, 1)).statusCode).toBe(422);
+    expect(await uji.stokBatch('HARI-INI')).toBe(5);
     expect(await uji.stokBatch('LEWAT')).toBe(5);
   });
 

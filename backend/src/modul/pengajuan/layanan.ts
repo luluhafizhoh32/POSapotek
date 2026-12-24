@@ -229,7 +229,7 @@ export async function buatPengajuanLayanan(
 
         if (input.alasan === 'kedaluwarsa') {
           const tglExp = Jam.keTanggalWib(batch.tanggal_kedaluwarsa);
-          if (tglExp >= hariIni) {
+          if (tglExp > hariIni) {
             throw new GalatAplikasi('ALASAN_TIDAK_SESUAI', { indeks: i });
           }
         }

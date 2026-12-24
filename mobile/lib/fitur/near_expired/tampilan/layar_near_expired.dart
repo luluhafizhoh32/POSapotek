@@ -106,7 +106,7 @@ class _LayarNearExpiredState extends ConsumerState<LayarNearExpired> {
                     child: Column(
                       children: [
                         Text(
-                          sisaHari < 0 ? 'ED' : '$sisaHari',
+                          sisaHari <= 0 ? 'ED' : '$sisaHari',
                           style: TokenTipografi.angkaTabular(
                                   TokenTipografi.subjudul)
                               .copyWith(
@@ -117,7 +117,7 @@ class _LayarNearExpiredState extends ConsumerState<LayarNearExpired> {
                           ),
                         ),
                         Text(
-                          sisaHari < 0 ? 'Lewat' : 'hari',
+                          sisaHari <= 0 ? 'Lewat' : 'hari',
                           style: TokenTipografi.keterangan.copyWith(
                             fontSize: 10,
                             color: isExpired
@@ -170,7 +170,7 @@ class _LayarNearExpiredState extends ConsumerState<LayarNearExpired> {
                               MaterialPageRoute(
                                 builder: (_) => LayarBuatPengajuan(
                                   alasanAwal:
-                                      sisaHari < 0 ? 'kedaluwarsa' : 'rusak',
+                                      sisaHari <= 0 ? 'kedaluwarsa' : 'rusak',
                                   batchIdAwal: (item['batch_id'] as num).toInt(),
                                   jumlahAwal: (item['stok'] as num).toInt(),
                                 ),

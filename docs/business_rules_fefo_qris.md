@@ -23,7 +23,7 @@ flowchart LR
 ### 1.1 Landasan Regulasi Farmasi
 Sesuai **Permenkes No. 73 Tahun 2016** tentang Standar Pelayanan Kefarmasian di Apotek dan **CDOB**:
 1. Pengeluaran obat wajib mengutamakan **tanggal kedaluwarsa terdekat** (*First Expired, First Out* / FEFO), bukan sekadar urutan masuk.
-2. Obat yang telah melewati tanggal kedaluwarsa wajib diblokir dari penjualan.
+2. Obat wajib diblokir dari penjualan sejak tanggal kedaluwarsanya. Hari terakhir yang boleh dijual adalah sehari sebelumnya.
 3. Apotek wajib menyelenggarakan **Kartu Stok** (manual atau elektronik) yang memuat nama obat, tanggal, nomor dokumen, nomor batch, tanggal kedaluwarsa, jumlah masuk, jumlah keluar, sisa berjalan, dan paraf/petugas.
 
 ### 1.2 Algoritma Alokasi FEFO (`alokasiStokFefo`)
@@ -36,7 +36,7 @@ Langkah alokasi untuk permintaan kuantitas `Q` pada `barang_id`:
    ```sql
    SELECT id, nomor_batch, tanggal_kedaluwarsa, harga_beli, stok
    FROM batch_barang
-   WHERE barang_id = $1 AND stok > 0 AND tanggal_kedaluwarsa >= $2::date
+   WHERE barang_id = $1 AND stok > 0 AND tanggal_kedaluwarsa > $2::date
    ORDER BY tanggal_kedaluwarsa ASC, id ASC
    FOR UPDATE;
    ```

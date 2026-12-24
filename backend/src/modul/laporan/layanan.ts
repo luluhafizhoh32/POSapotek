@@ -195,7 +195,7 @@ export async function hitungFastSlowDiClient(
      LEFT JOIN (
        SELECT barang_id, SUM(stok) AS stok_total
        FROM batch_barang
-       WHERE tanggal_kedaluwarsa >= $3::date
+       WHERE tanggal_kedaluwarsa > $3::date
        GROUP BY barang_id
      ) s ON s.barang_id = b.id
      WHERE b.aktif = true
@@ -259,7 +259,7 @@ export async function hitungDefektaDiClient(client: import('pg').PoolClient) {
      LEFT JOIN (
        SELECT barang_id, SUM(stok) AS stok_total
        FROM batch_barang
-       WHERE tanggal_kedaluwarsa >= $1::date
+       WHERE tanggal_kedaluwarsa > $1::date
        GROUP BY barang_id
      ) s ON s.barang_id = b.id
      WHERE b.aktif = true

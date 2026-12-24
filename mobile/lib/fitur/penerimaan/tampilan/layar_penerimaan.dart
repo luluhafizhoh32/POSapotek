@@ -1706,7 +1706,7 @@ class _LayarPenerimaanState extends ConsumerState<LayarPenerimaan> {
                       VarianStatus.danger,
                       AppColors.danger,
                       AppColors.dangerBg,
-                      sisa < 0 ? 'Kedaluwarsa' : 'Sisa $sisa hari'
+                      sisa <= 0 ? 'Kedaluwarsa' : 'Sisa $sisa hari'
                     )
                   : sisa <= 90
                       ? (
