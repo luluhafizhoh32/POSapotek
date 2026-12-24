@@ -130,7 +130,21 @@ describe('PharmaPOS v2.1: Resep Golongan Khusus, SP + TTD APA, Utang AP, Buku Be
         uang_diterima: 25000,
       },
     });
-    expect(gagal.statusCode).toBe(400);
+    expect(gagal.statusCode).toBe(422);
+    expect(gagal.json().galat.kode).toBe('RESEP_BELUM_DIVERIFIKASI');
+
+    const resep = await app.inject({
+      method: 'POST',
+      url: '/api/v1/resep-terverifikasi',
+      headers: { authorization: `Bearer ${tokenApa}` },
+      payload: {
+        nomor_resep: 'RSP-2026-001',
+        nama_dokter: 'dr. Rina Kusuma, Sp.PD',
+        nama_pasien: 'Pasien Uji',
+        daftar_obat: [{ barang_id: barangPsikoId, nama: 'Alprazolam 0.5 mg', jumlah: '2 strip' }],
+      },
+    });
+    expect(resep.statusCode).toBe(201);
 
     const sukses = await app.inject({
       method: 'POST',
@@ -143,12 +157,7 @@ describe('PharmaPOS v2.1: Resep Golongan Khusus, SP + TTD APA, Utang AP, Buku Be
         baris: [{ barang_id: barangPsikoId, jumlah: 2 }],
         cara_bayar: 'tunai',
         uang_diterima: 50000,
-        resep: {
-          nomor_resep: 'RSP-2026-001',
-          tanggal_resep: '2026-11-22',
-          nama_dokter: 'dr. Rina Kusuma, Sp.PD',
-          nama_pasien: 'Pasien Uji',
-        },
+        resep_terverifikasi_id: resep.json().data.id,
       },
     });
     expect(sukses.statusCode).toBe(201);

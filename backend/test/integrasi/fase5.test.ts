@@ -117,12 +117,45 @@ describe('Fase 5: Laporan Operasional, Golongan Khusus CSV, Audit, dan Worker Jo
     });
     const tokenK = await masuk('kasir_lap', 'KasirBaru1', '10.5.0.3');
 
+    // Codeine golongan narkotika: penjualannya wajib memakai resep yang sudah diverifikasi apoteker (KF-125)
     await app.inject({
+      method: 'POST',
+      url: '/api/v1/pengguna',
+      headers: { authorization: `Bearer ${tokenP}` },
+      payload: { username: 'apa_lap', nama_lengkap: 'APA Lap', peran: 'apa', kata_sandi_awal: 'Rahasia123' },
+    });
+    const tA1 = await masuk('apa_lap', 'Rahasia123', '10.5.0.4');
+    await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/ganti-sandi',
+      headers: { authorization: `Bearer ${tA1}` },
+      payload: { kata_sandi_lama: 'Rahasia123', kata_sandi_baru: 'ApaBaru123' },
+    });
+    const tokenA = await masuk('apa_lap', 'ApaBaru123', '10.5.0.5');
+    const resep = await app.inject({
+      method: 'POST',
+      url: '/api/v1/resep-terverifikasi',
+      headers: { authorization: `Bearer ${tokenA}` },
+      payload: {
+        nama_dokter: 'dr. Contoh',
+        nama_pasien: 'Pasien Contoh',
+        daftar_obat: [{ barang_id: brgNark, nama: 'Codeine 10 mg', jumlah: '2 tablet' }],
+      },
+    });
+    expect(resep.statusCode).toBe(201);
+
+    const jual = await app.inject({
       method: 'POST',
       url: '/api/v1/penjualan',
       headers: { authorization: `Bearer ${tokenK}`, 'idempotency-key': crypto.randomUUID() },
-      payload: { baris: [{ barang_id: brgNark, jumlah: 2 }], cara_bayar: 'tunai', uang_diterima: 10000 },
+      payload: {
+        baris: [{ barang_id: brgNark, jumlah: 2 }],
+        cara_bayar: 'tunai',
+        uang_diterima: 10000,
+        resep_terverifikasi_id: resep.json().data.id,
+      },
     });
+    expect(jual.statusCode).toBe(201);
 
     // Laporan omzet
     const omz = await app.inject({
