@@ -424,6 +424,7 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
   void _bukaDetailRiwayat(Map<String, dynamic> r) {
     final obat = (r['daftar_obat'] as List?) ?? const [];
     final peringatan = (r['peringatan_ai'] as List?) ?? const [];
+    final namaApoteker = (r['nama_apoteker'] ?? '').toString().trim();
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -462,6 +463,13 @@ class _LayarCekInteraksiAiState extends ConsumerState<LayarCekInteraksiAi> {
                 'Waktu: ${formatTanggalJam(r['diverifikasi_pada'])}',
                 style: TokenTipografi.keterangan,
               ),
+              if (namaApoteker.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(
+                  'Diputuskan oleh: $namaApoteker',
+                  style: TokenTipografi.keterangan,
+                ),
+              ],
               if (r['alasan_penolakan'] != null &&
                   '${r['alasan_penolakan']}'.isNotEmpty) ...[
                 const SizedBox(height: TokenJarak.j3),

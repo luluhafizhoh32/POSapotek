@@ -487,7 +487,7 @@ class _LayarBukuBesarState extends ConsumerState<LayarBukuBesar> {
                                           style: TokenTipografi.tabel),
                                       const SizedBox(height: 4),
                                       Text(
-                                        'Debit (Bertambah): ${formatRupiah((b['debit'] as num).toInt())}  ·  Kredit (Berkurang): ${formatRupiah((b['kredit'] as num).toInt())}',
+                                        'Debit: ${formatRupiah((b['debit'] as num).toInt())} · Kredit: ${formatRupiah((b['kredit'] as num).toInt())}',
                                         style: TokenTipografi.keterangan,
                                       ),
                                     ],
