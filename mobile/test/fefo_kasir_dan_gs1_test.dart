@@ -372,8 +372,8 @@ void main() {
           {'barang_id': brgId, 'jumlah': 15},
         ],
       });
-      expect(resLebih.statusCode, 400);
-      expect(resLebih.data['galat']['kode'], 'VALIDASI_GAGAL');
+      expect(resLebih.statusCode, 422);
+      expect(resLebih.data['galat']['kode'], 'STOK_TIDAK_CUKUP');
 
       // 1b. Penjualan langsung memilih batch ED hari ini lewat batch_dipilih_id -> ditolak BATCH_KEDALUWARSA
       final resPilihEdHariIni = await dioKasir.post('/penjualan', data: {
@@ -423,6 +423,88 @@ void main() {
           .read<int>('stok');
       expect(stokHariIni, 10);
       expect(stokBesok, 5);
+    });
+
+    // KF-104
+    test('KF-104: penjualan melebihi stok layak jual (6 > 5 strip) ditolak 422 STOK_TIDAK_CUKUP dan stok tetap 5', () async {
+      final db = MesinLokalDb.memori();
+      addTearDown(db.close);
+
+      final apotekId = await db.setupApotekLokal(
+        namaApotek: 'Apotek Uji Stok Kurang',
+        ownerUsername: 'pemilik1',
+        ownerNama: 'Pemilik',
+        ownerSandi: 'Demo12345',
+      );
+      await db.pastikanAkunDemoTersedia(apotekId);
+
+      final waktu = DateTime(2026, 12, 25, 10, 0);
+      final adapter = AdapterLokalPos(db, jam: () => waktu);
+
+      Future<Dio> login(String u) async {
+        final d = Dio(BaseOptions(
+          baseUrl: 'http://lokal/api/v1',
+          validateStatus: (_) => true,
+        ))..httpClientAdapter = adapter;
+        final res = await d.post('/auth/masuk', data: {'username': u, 'kata_sandi': 'Demo12345'});
+        expect(res.statusCode, 200);
+        d.options.headers['Authorization'] = 'Bearer ${res.data['data']['token_akses']}';
+        return d;
+      }
+
+      final dioGudang = await login('gudang1');
+      final dioKasir = await login('kasir1');
+
+      // DIBERIKAN stok layak jual 5 strip
+      final brgRes = await dioGudang.post('/barang', data: {
+        'nama': 'Paracetamol 500mg Uji Stok',
+        'kategori': 'generik',
+        'golongan': 'bebas',
+        'satuan': 'strip',
+        'harga_jual': 5000,
+        'stok_minimum': 2,
+      });
+      expect(brgRes.statusCode, 201);
+      final brgId = (brgRes.data['data']['id'] as num).toInt();
+
+      await db.buatBatchDenganMutasi(
+        apotekId: apotekId,
+        barangId: brgId,
+        nomorBatch: 'PCT-STOK-5',
+        tanggalKedaluwarsa: '2027-06-30',
+        hargaBeli: 3000,
+        stokAwal: 5,
+        jenis: 'saldo_awal',
+        waktuIso: waktu.toIso8601String(),
+      );
+
+      // KETIKA kasir menjual 6 strip
+      final res = await dioKasir.post('/penjualan', data: {
+        'cara_bayar': 'tunai',
+        'uang_diterima': 50000,
+        'baris': [
+          {'barang_id': brgId, 'jumlah': 6},
+        ],
+      });
+
+      // MAKA penjualan ditolak dengan status 422 dan kode STOK_TIDAK_CUKUP
+      expect(res.statusCode, 422);
+      expect(res.data['galat']['kode'], 'STOK_TIDAK_CUKUP');
+
+      // DAN stok tetap 5 strip serta tidak ada penjualan tersimpan
+      final stokAkhir = (await db.customSelect(
+        "SELECT stok FROM batch_barang WHERE nomor_batch = 'PCT-STOK-5'",
+      ).get())
+          .first
+          .read<int>('stok');
+      expect(stokAkhir, 5);
+
+      final jumlahPenjualan = (await db.customSelect(
+        'SELECT COUNT(*) AS cnt FROM penjualan',
+      ).get())
+          .first
+          .read<int>('cnt');
+      expect(jumlahPenjualan, 0);
     });
   });
 }

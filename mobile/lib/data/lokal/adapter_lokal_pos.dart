@@ -1613,8 +1613,12 @@ class AdapterLokalPos implements HttpClientAdapter {
           jumlahDiminta: qty,
           hariIniIso: hariIni,
         );
+        // KF-104: stok layak jual tidak mencukupi -> 422 STOK_TIDAK_CUKUP
         if (!alokasi.ok) {
-          throw StateError('Stok tidak mencukupi untuk barang #$brgId.');
+          throw GalatValidasiLokal(
+            'Stok tidak mencukupi untuk $namaBrg.',
+            kode: 'STOK_TIDAK_CUKUP',
+          );
         }
 
         final daftarAmbil = <({
